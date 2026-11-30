@@ -647,7 +647,8 @@ contrato versionado: **440 públicas** (321 rutas) y **44 internas** (todas con
   está en `.gitignore` y **nunca** se versiona (R-GA-4).
 
 Claves: `DATABASE_URL`/`POSTGRES_*`, `RABBITMQ_URL` (+ `RABBITMQ_USER/PASSWORD`),
-`JWT_SECRET` (+ TTLs), `INTERNAL_API_KEY`, `ADMIN_EMAIL/ADMIN_PASSWORD`,
+`JWT_SECRET` (+ TTLs, `JWT_KEYS`/`JWT_ACTIVE_KID` para rotación con `kid`),
+`INTERNAL_API_KEY`, `ADMIN_EMAIL/ADMIN_PASSWORD`,
 `COMMISSION_RATE`, `OUTBOX_TABLA` (por servicio, ej. `orders.outbox`),
 `*_SERVICE_URL` (URLs internas), `CORS_ORIGINS`, `FRONTEND_URL` (enlaces de
 invitación), `LOG_LEVEL`, las de almacenamiento (`MINIO_ROOT_USER/PASSWORD`,

@@ -14,6 +14,7 @@ para que las decisiones no se diluyan (R-DO-7).
 | Cobro de plataforma | Plan `empresario_plus` USD 35/mes para >1 negocio, cobro manual | [ADR-0046](./adr/0046-suscripcion-plataforma-expansion.md) |
 | Onboarding | Alta autenticada e idempotente con estado y token fresco | [ADR-0047](./adr/0047-onboarding-idempotente.md) |
 | Regiones tributarias | Selección por pack/tenant, manifiesto fiscal y resolución fail-closed | [ADR-0049](./adr/0049-regiones-tributarias.md), [runbook](./runbook-regiones-tributarias.md) |
+| Rotación JWT | `kid` en el header, mapa `JWT_KEYS`/`JWT_ACTIVE_KID` y ventana de convivencia sin cortar sesiones | [ADR-0055](./adr/0055-rotacion-claves-jwt.md), [runbook](./runbook-gateway-auth.md) |
 | Cierre fiscal multirregión | Series por empresa/región, catálogo de tasas, exenciones, retenciones, declaraciones por tenant, formato de moneda y adaptador DGI de referencia | [ADR-0049](./adr/0049-regiones-tributarias.md) |
 
 ## Backlog priorizado
@@ -46,7 +47,7 @@ para que las decisiones no se diluyan (R-DO-7).
 | 2 | **Scopes de API keys + auditoría de eventos** | La key solo tiene `rol`; rotación manual; `creado_por`/`ultimo_uso_en`, sin eventos de auditoría | Integrador tercero o requisito de mínimo privilegio | Columna `scopes text[]` (o tabla), incluir en JWT, enforce en gateway/servicios, registrar creación/rotación/revocación/uso en `identity.auditoria` | Una key con scopes limitados no puede llamar rutas fuera de su alcance; la auditoría muestra cada evento |
 | 3 | **SSRF hardening de webhooks** | Valida esquema/host; no bloquea IP privada ni DNS rebinding | Primer webhook a un destino no confiable o auditoría de seguridad | Resolver DNS y rechazar rangos privados/loopback/link-local, permitir allowlist por tenant, egress proxy | Alta de `http://127.0.0.1` rechazada; allowlist documentada |
 | 4 | **Circuit breaker, reintentos y timeout por ruta en gateway** | 502 de transporte sin estado abierto ni presupuesto por ruta | Latencia de un upstream afectando al resto | Estados cerrado/abierto/semiabierto, retry idempotente y timeout por destino | Un upstream caído no arrastra al gateway y se recupera solo |
-| 5 | **Rotación de claves JWT (`kid`)** | HS256 único, sin `kid` ni rotación | Necesidad de rotar el secreto sin invalidar sesiones | `kid` en header, mapa de claves activas/antiguas y ventana de convivencia | Rotar el secreto sin cortar sesiones válidas |
+| 5 | **Rotación de claves JWT (`kid`)** | Implementado (ADR-0055): `kid` en header, mapa `JWT_KEYS` y compatibilidad con tokens sin `kid` | Necesidad de rotar el secreto sin invalidar sesiones | `kid` en header, mapa de claves activas/antiguas y ventana de convivencia | Rotar el secreto sin cortar sesiones válidas |
 
 ### P2 — Escala horizontal
 
@@ -84,5 +85,5 @@ para que las decisiones no se diluyan (R-DO-7).
    incidente o límite medido), no por completitud.
 2. Toda capacidad nueva sigue el proceso de ADR-0001: migración aditiva + ADR +
    OpenAPI + `features.rs` + guard + tests.
-3. Los ítems de seguridad (PITR, scopes, SSRF, `kid`) se revisan en cada
+3. Los ítems de seguridad (PITR, scopes, SSRF) se revisan en cada
    promoción a producción.

@@ -317,7 +317,7 @@ pub async fn reenviar(State(state): State<AppState>, request: Request) -> Respon
         metodo.as_str(),
         &ruta,
         politica,
-        &state.config.jwt_secret,
+        &state.config.jwt_claves,
     ) {
         Ok(auth) => auth,
         Err(error) => return error.into_response(),
