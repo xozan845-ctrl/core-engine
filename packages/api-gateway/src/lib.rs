@@ -5,6 +5,7 @@ pub mod config;
 pub mod diagnostics;
 pub mod errors;
 pub mod http;
+pub mod jwt_keys;
 pub mod logs;
 pub mod metrics;
 pub mod policy;

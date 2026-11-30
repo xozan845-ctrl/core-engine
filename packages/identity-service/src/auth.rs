@@ -5,6 +5,7 @@
 //! `identity.sesiones` (R-GW-4): el refresh lleva `jti` para poder revocarlo.
 
 use crate::errors::ApiError;
+use crate::jwt_keys::ClavesJwt;
 use axum::http::HeaderMap;
 use jsonwebtoken::{decode, encode, Algorithm, DecodingKey, EncodingKey, Header, Validation};
 use serde::{Deserialize, Serialize};
@@ -214,12 +215,15 @@ fn base_payload(usuario: &UsuarioToken, tipo: &str, ttl_segundos: u64) -> TokenP
 
 pub fn crear_access_token(
     usuario: &UsuarioToken,
-    secreto: &str,
+    claves: &ClavesJwt,
     ttl_segundos: u64,
 ) -> Result<String, ApiError> {
     let payload = base_payload(usuario, "access", ttl_segundos);
+    let (kid, secreto) = claves.firma_activa();
+    let mut header = Header::new(Algorithm::HS256);
+    header.kid = kid.map(str::to_string);
     encode(
-        &Header::new(Algorithm::HS256),
+        &header,
         &payload,
         &EncodingKey::from_secret(secreto.as_bytes()),
     )
@@ -228,21 +232,27 @@ pub fn crear_access_token(
 
 pub fn crear_refresh_token(
     usuario: &UsuarioToken,
-    secreto: &str,
+    claves: &ClavesJwt,
     ttl_segundos: u64,
     jti: &str,
 ) -> Result<String, ApiError> {
     let mut payload = base_payload(usuario, "refresh", ttl_segundos);
     payload.jti = Some(jti.to_string());
+    let (kid, secreto) = claves.firma_activa();
+    let mut header = Header::new(Algorithm::HS256);
+    header.kid = kid.map(str::to_string);
     encode(
-        &Header::new(Algorithm::HS256),
+        &header,
         &payload,
         &EncodingKey::from_secret(secreto.as_bytes()),
     )
     .map_err(|_| ApiError::interno())
 }
 
-pub fn verificar_token(token: &str, secreto: &str) -> Result<TokenPayload, ApiError> {
+pub fn verificar_token(token: &str, claves: &ClavesJwt) -> Result<TokenPayload, ApiError> {
+    let secreto = claves
+        .secreto_para(token)
+        .ok_or_else(|| ApiError::no_autorizado("El token es invalido o expiro."))?;
     let mut validacion = Validation::new(Algorithm::HS256);
     validacion.validate_exp = true;
     decode::<TokenPayload>(
@@ -258,14 +268,14 @@ pub fn verificar_token(token: &str, secreto: &str) -> Result<TokenPayload, ApiEr
 /// segundos (el contrato TS devuelve 900, no un timestamp).
 pub fn crear_sesion(
     usuario: &UsuarioToken,
-    secreto: &str,
+    claves: &ClavesJwt,
     access_ttl: u64,
     refresh_ttl: u64,
     jti: &str,
 ) -> Result<Sesion, ApiError> {
     Ok(Sesion {
-        access_token: crear_access_token(usuario, secreto, access_ttl)?,
-        refresh_token: crear_refresh_token(usuario, secreto, refresh_ttl, jti)?,
+        access_token: crear_access_token(usuario, claves, access_ttl)?,
+        refresh_token: crear_refresh_token(usuario, claves, refresh_ttl, jti)?,
         expira_en: access_ttl,
         usuario: UsuarioSesion {
             id: usuario.id.clone(),
@@ -398,6 +408,10 @@ mod tests {
 
     const SECRETO: &str = "secreto-de-prueba";
 
+    fn claves() -> ClavesJwt {
+        ClavesJwt::solo_legado(SECRETO)
+    }
+
     fn usuario() -> UsuarioToken {
         UsuarioToken {
             id: "11111111-1111-4111-8111-111111111111".into(),
@@ -415,8 +429,8 @@ mod tests {
 
     #[test]
     fn debe_firmar_y_verificar_un_access_token() {
-        let token = crear_access_token(&usuario(), SECRETO, 900).expect("token");
-        let payload = verificar_token(&token, SECRETO).expect("payload");
+        let token = crear_access_token(&usuario(), &claves(), 900).expect("token");
+        let payload = verificar_token(&token, &claves()).expect("payload");
         assert_eq!(payload.sub, usuario().id);
         assert_eq!(payload.tipo, "access");
         assert_eq!(
@@ -435,16 +449,38 @@ mod tests {
 
     #[test]
     fn debe_incluir_jti_solo_en_el_refresh() {
-        let token = crear_refresh_token(&usuario(), SECRETO, 604_800, "sesion-1").expect("token");
-        let payload = verificar_token(&token, SECRETO).expect("payload");
+        let token = crear_refresh_token(&usuario(), &claves(), 604_800, "sesion-1").expect("token");
+        let payload = verificar_token(&token, &claves()).expect("payload");
         assert_eq!(payload.tipo, "refresh");
         assert_eq!(payload.jti.as_deref(), Some("sesion-1"));
     }
 
     #[test]
+    fn debe_firmar_con_la_clave_activa_e_incluir_kid() {
+        let claves = ClavesJwt::desde_json(
+            SECRETO,
+            Some(r#"{"vieja":"secreto-viejo","nueva":"secreto-nuevo"}"#),
+            Some("nueva"),
+        )
+        .expect("claves");
+        let token = crear_access_token(&usuario(), &claves, 900).expect("token");
+        let header = jsonwebtoken::decode_header(&token).expect("header");
+        assert_eq!(header.kid.as_deref(), Some("nueva"));
+        let payload = verificar_token(&token, &claves).expect("payload");
+        assert_eq!(payload.tipo, "access");
+
+        let heredado = crear_access_token(&usuario(), &ClavesJwt::solo_legado(SECRETO), 900)
+            .expect("token legado");
+        assert!(jsonwebtoken::decode_header(&heredado)
+            .expect("header")
+            .kid
+            .is_none());
+    }
+
+    #[test]
     fn debe_rechazar_un_token_con_otro_secreto() {
-        let token = crear_access_token(&usuario(), SECRETO, 900).expect("token");
-        let error = verificar_token(&token, "otro").expect_err("invalido");
+        let token = crear_access_token(&usuario(), &claves(), 900).expect("token");
+        let error = verificar_token(&token, &ClavesJwt::solo_legado("otro")).expect_err("invalido");
         assert_eq!(error.codigo, "NO_AUTORIZADO");
     }
 
