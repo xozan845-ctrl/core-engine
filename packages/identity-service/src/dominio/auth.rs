@@ -11,6 +11,7 @@ use crate::config::Config;
 use crate::dominio::sesiones::Sesiones;
 use crate::dominio::usuarios::{CrearUsuario, Usuario, Usuarios};
 use crate::errors::ApiError;
+use crate::jwt_keys::ClavesJwt;
 use axum::http::StatusCode;
 use chrono::{Duration, Utc};
 use serde_json::Value;
@@ -20,7 +21,7 @@ use uuid::Uuid;
 pub struct Auth {
     usuarios: Arc<Usuarios>,
     sesiones: Arc<Sesiones>,
-    secreto: String,
+    claves: ClavesJwt,
     access_ttl: u64,
     refresh_ttl: u64,
     exigir_correo_verificado: bool,
@@ -31,7 +32,7 @@ impl Auth {
         Self {
             usuarios,
             sesiones,
-            secreto: config.jwt_secret.clone(),
+            claves: config.jwt_claves.clone(),
             access_ttl: config.access_ttl_segundos(),
             refresh_ttl: config.refresh_ttl_segundos(),
             exigir_correo_verificado: config.exigir_correo_verificado,
@@ -100,7 +101,7 @@ impl Auth {
     }
 
     pub async fn refrescar(&self, refresh_token: &str) -> Result<Sesion, ApiError> {
-        let payload = verificar_token(refresh_token, &self.secreto)
+        let payload = verificar_token(refresh_token, &self.claves)
             .map_err(|_| ApiError::no_autorizado("El refresh_token es invalido o expiro."))?;
         if payload.tipo != "refresh" {
             return Err(ApiError::no_autorizado("El token no es de refresco."));
@@ -148,7 +149,7 @@ impl Auth {
                 "El id de negocio no es un UUID valido.",
             ));
         }
-        let payload = verificar_token(refresh_token, &self.secreto)
+        let payload = verificar_token(refresh_token, &self.claves)
             .map_err(|_| ApiError::no_autorizado("El refresh_token es invalido o expiro."))?;
         if payload.tipo != "refresh" || payload.sub != usuario_id {
             return Err(ApiError::no_autorizado(
@@ -214,7 +215,7 @@ impl Auth {
         let Some(token) = refresh_token.filter(|valor| !valor.trim().is_empty()) else {
             return self.sesiones.revocar_todas(usuario_id).await;
         };
-        let Ok(payload) = verificar_token(token, &self.secreto) else {
+        let Ok(payload) = verificar_token(token, &self.claves) else {
             return Ok(0);
         };
         if payload.tipo == "refresh"
@@ -306,13 +307,8 @@ impl Auth {
 
     fn emitir(&self, usuario: &Usuario, jti: &str) -> Result<Sesion, ApiError> {
         let token = a_token(usuario);
-        let mut sesion = crear_sesion_jwt(
-            &token,
-            &self.secreto,
-            self.access_ttl,
-            self.refresh_ttl,
-            jti,
-        )?;
+        let mut sesion =
+            crear_sesion_jwt(&token, &self.claves, self.access_ttl, self.refresh_ttl, jti)?;
         sesion.usuario.avatar_objeto_id = usuario.avatar_objeto_id.clone();
         sesion.usuario.avatar_url = usuario.avatar_url.clone();
         Ok(sesion)

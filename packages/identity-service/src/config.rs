@@ -5,6 +5,7 @@
 //! producción un secreto ausente detiene el arranque, nunca se degrada a un
 //! valor conocido.
 
+use crate::jwt_keys::ClavesJwt;
 use crate::purga::ServicioPurga;
 use base64::Engine;
 use sha2::{Digest, Sha256};
@@ -28,6 +29,7 @@ pub struct Config {
     pub rabbitmq_url: Option<String>,
     pub outbox_tabla: String,
     pub jwt_secret: String,
+    pub jwt_claves: ClavesJwt,
     pub jwt_access_ttl: String,
     pub jwt_refresh_ttl: String,
     pub frontend_url: String,
@@ -104,6 +106,13 @@ impl Config {
             None => PUERTO_IDENTITY,
         };
 
+        let jwt_secret = requerido_en_produccion("JWT_SECRET", JWT_SECRET_DEFAULT)?;
+        let jwt_keys = leer("JWT_KEYS");
+        let jwt_active_kid = leer("JWT_ACTIVE_KID");
+        let jwt_claves =
+            ClavesJwt::desde_json(&jwt_secret, jwt_keys.as_deref(), jwt_active_kid.as_deref())
+                .map_err(|error| ConfigError::Invalida(error.variable(), error.to_string()))?;
+
         Ok(Self {
             puerto,
             servicio: leer("SERVICIO").unwrap_or_else(|| NOMBRE_SERVICIO.to_string()),
@@ -111,7 +120,8 @@ impl Config {
             database_url: leer("DATABASE_URL"),
             rabbitmq_url: leer("RABBITMQ_URL"),
             outbox_tabla: leer("OUTBOX_TABLA").unwrap_or_else(|| "identity.outbox".to_string()),
-            jwt_secret: requerido_en_produccion("JWT_SECRET", JWT_SECRET_DEFAULT)?,
+            jwt_secret,
+            jwt_claves,
             jwt_access_ttl: leer("JWT_ACCESS_TTL")
                 .unwrap_or_else(|| JWT_ACCESS_TTL_DEFAULT.to_string()),
             jwt_refresh_ttl: leer("JWT_REFRESH_TTL")
@@ -313,6 +323,7 @@ mod tests {
         assert_eq!(config.servicio, NOMBRE_SERVICIO);
         assert_eq!(config.outbox_tabla, "identity.outbox");
         assert_eq!(config.jwt_secret, JWT_SECRET_DEFAULT);
+        assert_eq!(config.jwt_claves.firma_activa(), (None, JWT_SECRET_DEFAULT));
         assert_eq!(config.admin_email, ADMIN_EMAIL_DEFAULT);
         assert_eq!(config.jwt_access_ttl, "900s");
         assert!(!config.produccion);
@@ -351,6 +362,23 @@ mod tests {
         let explicito =
             Config::from_pairs([("AUTH_EXIGIR_CORREO_VERIFICADO", "true")]).expect("config");
         assert!(explicito.exigir_correo_verificado);
+    }
+
+    #[test]
+    fn debe_parsear_el_llavero_jwt_con_kid() {
+        let config = Config::from_pairs([
+            ("JWT_SECRET", "legado"),
+            ("JWT_KEYS", r#"{"vieja":"s-vieja","nueva":"s-nueva"}"#),
+            ("JWT_ACTIVE_KID", "nueva"),
+        ])
+        .expect("config");
+        assert_eq!(config.jwt_claves.firma_activa(), (Some("nueva"), "s-nueva"));
+    }
+
+    #[test]
+    fn debe_rechazar_un_llavero_jwt_invalido() {
+        let error = Config::from_pairs([("JWT_KEYS", r#"{"k":"s"}"#)]).expect_err("activa");
+        assert!(matches!(error, ConfigError::Invalida("JWT_ACTIVE_KID", _)));
     }
 
     #[test]

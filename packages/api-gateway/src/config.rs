@@ -1,5 +1,6 @@
 //! Configuración del gateway (puerto, secreto JWT, destinos y diagnóstico).
 
+use crate::jwt_keys::ClavesJwt;
 use std::collections::HashMap;
 use std::env;
 
@@ -11,6 +12,7 @@ pub struct Config {
     pub puerto: u16,
     pub servicio: String,
     pub jwt_secret: String,
+    pub jwt_claves: ClavesJwt,
     pub internal_api_key: Option<String>,
     pub cors_origins: Vec<String>,
     pub diagnosticos_publicos: bool,
@@ -67,6 +69,11 @@ impl Config {
             None if produccion => return Err(ConfigError::Faltante("JWT_SECRET")),
             None => "dev_secret".to_string(),
         };
+        let jwt_keys = leer("JWT_KEYS");
+        let jwt_active_kid = leer("JWT_ACTIVE_KID");
+        let jwt_claves =
+            ClavesJwt::desde_json(&jwt_secret, jwt_keys.as_deref(), jwt_active_kid.as_deref())
+                .map_err(|error| ConfigError::Invalida(error.variable(), error.to_string()))?;
         let puerto = match leer("PORT") {
             Some(valor) => valor
                 .parse::<u16>()
@@ -82,6 +89,7 @@ impl Config {
             puerto,
             servicio: leer("SERVICIO").unwrap_or_else(|| NOMBRE_SERVICIO.to_string()),
             jwt_secret,
+            jwt_claves,
             internal_api_key: leer("INTERNAL_API_KEY"),
             cors_origins: leer("CORS_ORIGINS")
                 .map(|valor| {
@@ -171,6 +179,7 @@ mod tests {
         let config = Config::from_pairs(Vec::<(&str, &str)>::new()).expect("config");
         assert_eq!(config.puerto, PUERTO_GATEWAY);
         assert_eq!(config.jwt_secret, "dev_secret");
+        assert_eq!(config.jwt_claves.firma_activa(), (None, "dev_secret"));
         assert_eq!(config.identity_url, "http://identity-service:3001");
         assert_eq!(config.analytics_url, "http://analytics-service:3016");
         assert_eq!(config.proxy_timeout_ms, 30_000);
@@ -183,6 +192,23 @@ mod tests {
             Config::from_pairs([("NODE_ENV", "production")]).expect_err("jwt"),
             ConfigError::Faltante("JWT_SECRET")
         );
+    }
+
+    #[test]
+    fn debe_parsear_el_llavero_jwt_con_kid() {
+        let config = Config::from_pairs([
+            ("JWT_SECRET", "legado"),
+            ("JWT_KEYS", r#"{"vieja":"s-vieja","nueva":"s-nueva"}"#),
+            ("JWT_ACTIVE_KID", "nueva"),
+        ])
+        .expect("config");
+        assert_eq!(config.jwt_claves.firma_activa(), (Some("nueva"), "s-nueva"));
+    }
+
+    #[test]
+    fn debe_rechazar_un_llavero_jwt_invalido() {
+        let error = Config::from_pairs([("JWT_KEYS", r#"{"k":"s"}"#)]).expect_err("activa");
+        assert!(matches!(error, ConfigError::Invalida("JWT_ACTIVE_KID", _)));
     }
 
     #[test]
