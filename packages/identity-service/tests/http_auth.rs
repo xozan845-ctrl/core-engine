@@ -1612,7 +1612,7 @@ async fn debe_crear_listar_y_canjear_api_keys() {
     assert_eq!(token["data"]["expires_in"], 900);
     let payload = identity_service::auth::verificar_token(
         token["data"]["access_token"].as_str().expect("jwt"),
-        "secreto-de-prueba",
+        &identity_service::jwt_keys::ClavesJwt::solo_legado("secreto-de-prueba"),
     )
     .expect("jwt");
     assert_eq!(payload.rol, "operativo");
@@ -4570,7 +4570,11 @@ async fn debe_hacer_onboarding_idempotente_y_devolver_token_con_tenant() {
     let token = creado["data"]["access_token"]
         .as_str()
         .expect("access_token");
-    let payload = identity_service::auth::verificar_token(token, "secreto-de-prueba").expect("jwt");
+    let payload = identity_service::auth::verificar_token(
+        token,
+        &identity_service::jwt_keys::ClavesJwt::solo_legado("secreto-de-prueba"),
+    )
+    .expect("jwt");
     assert_eq!(payload.rol, "empresario");
     assert_eq!(payload.tenant_id.as_deref(), Some(empresa_id.as_str()));
 

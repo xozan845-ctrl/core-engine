@@ -46,7 +46,9 @@ capacidades, tenants, temas o partes).
 | `PORT` | No | `3001` | Puerto HTTP |
 | `SERVICIO` | No | `identity-service` | Etiqueta de logs/métricas |
 | `NODE_ENV` | No | — | `production` exige secretos |
-| `JWT_SECRET` | **Sí en producción** | `dev_secret` | Firma HS256 |
+| `JWT_SECRET` | **Sí en producción** | `dev_secret` | Firma HS256 y clave heredada para tokens sin `kid` |
+| `JWT_KEYS` | No | — | JSON `{kid: secreto}` con las claves aceptadas para rotación |
+| `JWT_ACTIVE_KID` | Sí si hay `JWT_KEYS` | — | `kid` con el que se firman los tokens nuevos |
 | `JWT_ACCESS_TTL` | No | `900s` | Acepta `s`, `m`, `h`, `d`; valor inválido cae a 7 d por compatibilidad |
 | `JWT_REFRESH_TTL` | No | `7d` | Idem |
 | `ADMIN_EMAIL` | **Sí en producción** | admin de desarrollo | Seed idempotente |
@@ -164,6 +166,10 @@ internos son objetos concretos (`Storage`, `Stores`).
   usuario tiene acceso; `GET /auth/negocios` lista los disponibles.
 
 ### Claims del JWT
+
+El encabezado incluye `kid` cuando `JWT_KEYS`/`JWT_ACTIVE_KID` están definidos;
+sin ellos se firma sin `kid` con `JWT_SECRET` (compatibilidad). El gateway
+resuelve el secreto por `kid` y rechaza los desconocidos.
 
 | Claim | Contenido |
 |---|---|
@@ -493,7 +499,7 @@ empresas, tema, partes y configuración operativa.
 
 | Síntoma | Causa probable |
 |---|---|
-| `401` en todas las rutas | `JWT_SECRET` distinto entre gateway e identity |
+| `401` en todas las rutas | `JWT_SECRET` distinto entre gateway e identity, o `kid` ausente en `JWT_KEYS` |
 | `403 CAPACIDAD_NO_ACTIVA` en un servicio | Capacidad no activada en empresa/negocio |
 | Refresh inválido tras reinicio | Sesión revocada o `jti` no persistido |
 | Invitación “no válida” | Token vencido (72 h), ya usado o revocado |

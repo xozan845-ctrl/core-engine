@@ -7,6 +7,7 @@ use crate::auth::{crear_access_token, UsuarioContexto, UsuarioToken};
 use crate::config::Config;
 use crate::db::{iso_ms, uuid_texto, Db};
 use crate::errors::ApiError;
+use crate::jwt_keys::ClavesJwt;
 use axum::http::StatusCode;
 use base64::Engine;
 use chrono::{DateTime, Duration, Utc};
@@ -65,7 +66,7 @@ pub struct CrearApiKey {
 
 pub struct ApiKeys {
     db: Arc<Db>,
-    secreto: String,
+    claves: ClavesJwt,
     access_ttl: u64,
 }
 
@@ -73,7 +74,7 @@ impl ApiKeys {
     pub fn nueva(db: Arc<Db>, config: &Config) -> Self {
         Self {
             db,
-            secreto: config.jwt_secret.clone(),
+            claves: config.jwt_claves.clone(),
             access_ttl: config.access_ttl_segundos(),
         }
     }
@@ -233,7 +234,7 @@ impl ApiKeys {
             permisos: Vec::new(),
         };
         Ok(TokenApiKey {
-            access_token: crear_access_token(&usuario, &self.secreto, self.access_ttl)?,
+            access_token: crear_access_token(&usuario, &self.claves, self.access_ttl)?,
             token_type: "Bearer".to_string(),
             expires_in: self.access_ttl,
         })

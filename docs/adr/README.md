@@ -62,6 +62,7 @@ este índice evita mezclar las decisiones nuevas con las ADR históricas.
 | [0051](./0051-funciones-dominio-como-api-transitoria.md) | Aceptado (implementado; transitorio) | Funciones de dominio en el esquema dueño para eliminar DML cross-schema preservando atomicidad |
 | [0053](./0053-cobro-centralizado-dispersion-diaria.md) | Aceptado (implementado; dispersión pendiente de sandbox) | Cobro centralizado en la plataforma, fee de pasarela como costo y payout diario a negocio/vendedor |
 | [0054](./0054-rls-obligatorio.md) | Aceptado (implementado) | RLS obligatorio, sin bypass de app, FORCE RLS y pruebas negativas A/B |
+| [0055](./0055-rotacion-claves-jwt.md) | Aceptado (implementado) | Rotación de claves JWT con `kid`, mapa `JWT_KEYS` y compatibilidad con tokens sin `kid` |
 
 ## Convención
 

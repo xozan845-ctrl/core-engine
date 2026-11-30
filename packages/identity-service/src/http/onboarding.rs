@@ -383,7 +383,7 @@ fn token_fresco(usuario: &Usuario, config: &Config) -> Result<(String, u64), Api
         negocio_id: usuario.negocio_id.clone(),
         permisos: usuario.permisos.clone(),
     };
-    let access = crear_access_token(&token, &config.jwt_secret, ttl)?;
+    let access = crear_access_token(&token, &config.jwt_claves, ttl)?;
     Ok((access, ttl))
 }
 
