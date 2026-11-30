@@ -42,7 +42,9 @@ reescritura y sus invariantes están en
 |---|---|---|---|
 | `PORT` | No | `8080` | Puerto de escucha |
 | `SERVICIO` | No | `api-gateway` | Etiqueta `servicio` en métricas y logs |
-| `JWT_SECRET` | **Sí en producción** (`NODE_ENV=production`) | `dev_secret` en dev | Firma/validación HS256 |
+| `JWT_SECRET` | **Sí en producción** (`NODE_ENV=production`) | `dev_secret` en dev | Firma/validación HS256 y clave heredada para tokens sin `kid` |
+| `JWT_KEYS` | No | — | JSON `{kid: secreto}` con las claves aceptadas para rotación |
+| `JWT_ACTIVE_KID` | Sí si hay `JWT_KEYS` | — | `kid` de la clave activa; debe existir en `JWT_KEYS` |
 | `NODE_ENV` | No | — | `production` activa el *fail-fast* de `JWT_SECRET` |
 | `ENTORNO` | No | vacío | `stage`/`staging` selecciona la lista de readiness de stage; cualquier otro valor usa la de producción (12 servicios desde ADR-0053) |
 | `INTERNAL_API_KEY` | Recomendada | — | Habilita `/ready`, `/metrics`, `/docs*` cuando el diagnóstico no es público |
@@ -116,7 +118,10 @@ Microservicio destino
 
 ### Token esperado
 
-- Firma **HS256** con `JWT_SECRET` compartido con `identity-service`.
+- Firma **HS256** con `JWT_SECRET` compartido con `identity-service`. Si el
+  token trae `kid`, el secreto se resuelve en `JWT_KEYS`; un `kid` desconocido
+  se rechaza con `401`. Los tokens sin `kid` siguen validándose con
+  `JWT_SECRET` durante la transición de rotación.
 - Debe tener `tipo = "access"`; un refresh token se rechaza con `401`
   (`NO_AUTORIZADO`).
 - `exp` se valida siempre (`Validation::validate_exp = true`).
@@ -412,7 +417,9 @@ Cobertura de los casos de borde:
 - `policy`: rutas públicas, deny-by-default, independencia por método, roles
   de negocios/capacidades/media.
 - `auth`: aceptación y propagación de claims, rechazo de refresh y de rol
-  insuficiente.
+  insuficiente, verificación por `kid` y rechazo de claves desconocidas.
+- `jwt_keys`: resolución de clave activa, mapa `{kid: secreto}` y modo heredado
+  sin `kid`.
 - `rate_limit`: ventana, agotamiento, aislamiento por IP y clasificación de
   login/media.
 - `readiness`: selección de lista por entorno y mapeo a HTTP.
@@ -448,7 +455,8 @@ hay que reconstruir la imagen**; en CI lo verifica el gate G-8.
 
 ### Checklist de producción
 
-- [ ] `JWT_SECRET` idéntico al de `identity-service`.
+- [ ] `JWT_SECRET` idéntico al de `identity-service` (o `JWT_KEYS` +
+      `JWT_ACTIVE_KID` idénticos si se rota con `kid`).
 - [ ] `INTERNAL_API_KEY` definida y `DIAGNOSTICOS_PUBLICOS`/`READY_PUBLIC`
       apagados.
 - [ ] `CORS_ORIGINS` con los dominios reales (nunca `*`; el código no soporta
@@ -472,8 +480,9 @@ hay que reconstruir la imagen**; en CI lo verifica el gate G-8.
 - **Sin destino para `analytics-service`** en `proxy::destinos`.
 - **Readiness secuencial** y con lista hardcodeada; un servicio nuevo exige
   tocar `readiness.rs`.
-- La autenticación solo entiende HS256 y el payload de `identity`; no hay
-  rotación de claves ni `kid`.
+- La autenticación solo entiende HS256 y el payload de `identity`; la rotación
+  de claves usa `kid` + `JWT_KEYS`/`JWT_ACTIVE_KID`, sin JWKS ni algoritmos
+  asimétricos.
 
 ---
 
