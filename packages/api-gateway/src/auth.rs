@@ -1,6 +1,7 @@
 //! Verificación JWT HS256 y aplicación de la política de acceso en el borde.
 
 use crate::errors::ApiError;
+use crate::jwt_keys::ClavesJwt;
 use crate::policy::{Politica, ROLES};
 use axum::http::HeaderMap;
 use jsonwebtoken::{decode, Algorithm, DecodingKey, Validation};
@@ -30,7 +31,10 @@ pub struct TokenPayload {
     pub permisos: Vec<String>,
 }
 
-pub fn verificar_token(token: &str, secreto: &str) -> Result<TokenPayload, ApiError> {
+pub fn verificar_token(token: &str, claves: &ClavesJwt) -> Result<TokenPayload, ApiError> {
+    let secreto = claves
+        .secreto_para(token)
+        .ok_or_else(|| ApiError::no_autorizado("Token invalido o expirado."))?;
     let mut validacion = Validation::new(Algorithm::HS256);
     validacion.validate_exp = true;
     let clave = DecodingKey::from_secret(secreto.as_bytes())
@@ -47,7 +51,7 @@ pub fn aplicar_auth(
     metodo: &str,
     ruta: &str,
     politica: Option<&Politica>,
-    secreto: &str,
+    claves: &ClavesJwt,
 ) -> Result<HashMap<String, String>, ApiError> {
     let autorizacion = headers
         .get("authorization")
@@ -62,7 +66,7 @@ pub fn aplicar_auth(
         return Ok(HashMap::new());
     }
     let token = &autorizacion[7..];
-    let payload = verificar_token(token, secreto)?;
+    let payload = verificar_token(token, claves)?;
     if payload.tipo != "access" {
         return Err(ApiError::no_autorizado(
             "Token de refresco no es valido para acceso.",
@@ -134,6 +138,28 @@ mod tests {
         .expect("token")
     }
 
+    fn token_con_kid(kid: &str, secret: &str, rol: &str) -> String {
+        let payload = serde_json::json!({
+            "sub": "u-1",
+            "email": "u@test.dev",
+            "rol": rol,
+            "tipo": "access",
+            "exp": chrono::Utc::now().timestamp() + 3600,
+        });
+        let mut header = Header::new(Algorithm::HS256);
+        header.kid = Some(kid.to_string());
+        encode(
+            &header,
+            &payload,
+            &EncodingKey::from_secret(secret.as_bytes()).expect("secret key"),
+        )
+        .expect("token")
+    }
+
+    fn claves() -> ClavesJwt {
+        ClavesJwt::solo_legado("secreto")
+    }
+
     #[test]
     fn debe_verificar_y_propagar_el_contexto() {
         let token = token("secreto", "empresario", "access");
@@ -143,7 +169,7 @@ mod tests {
             "GET",
             "/api/v2/catalog/items",
             Some(politica),
-            "secreto",
+            &claves(),
         )
         .expect_err("sin token");
         assert_eq!(headers.codigo, "NO_AUTORIZADO");
@@ -158,7 +184,7 @@ mod tests {
             "GET",
             "/api/v2/catalog/items",
             Some(politica),
-            "secreto",
+            &claves(),
         )
         .expect("auth");
         assert_eq!(inyectadas.get("x-user-id").map(String::as_str), Some("u-1"));
@@ -192,7 +218,7 @@ mod tests {
                 "GET",
                 "/api/v2/finanzas/resumen",
                 Some(politica),
-                "secreto"
+                &claves()
             )
             .expect_err("rol")
             .codigo,
@@ -211,8 +237,61 @@ mod tests {
             "GET",
             "/api/v2/finanzas/resumen",
             Some(politica),
-            "secreto"
+            &claves()
         )
         .is_err());
+    }
+
+    #[test]
+    fn debe_verificar_tokens_con_kid_y_rechazar_kid_desconocido() {
+        let claves = ClavesJwt::desde_json(
+            "legado",
+            Some(r#"{"vieja":"secreto-viejo","nueva":"secreto-nuevo"}"#),
+            Some("nueva"),
+        )
+        .expect("claves");
+        let politica = encontrar_politica("/api/v2/catalog/items", "GET").expect("politica");
+        let mut map = HeaderMap::new();
+        map.insert(
+            "authorization",
+            format!(
+                "Bearer {}",
+                token_con_kid("vieja", "secreto-viejo", "empresario")
+            )
+            .parse()
+            .expect("header"),
+        );
+        let inyectadas = aplicar_auth(
+            &map,
+            "GET",
+            "/api/v2/catalog/items",
+            Some(politica),
+            &claves,
+        )
+        .expect("auth con kid");
+        assert_eq!(
+            inyectadas.get("x-user-rol").map(String::as_str),
+            Some("empresario")
+        );
+
+        let mut desconocido = HeaderMap::new();
+        desconocido.insert(
+            "authorization",
+            format!(
+                "Bearer {}",
+                token_con_kid("otra", "secreto-viejo", "empresario")
+            )
+            .parse()
+            .expect("header"),
+        );
+        let error = aplicar_auth(
+            &desconocido,
+            "GET",
+            "/api/v2/catalog/items",
+            Some(politica),
+            &claves,
+        )
+        .expect_err("kid desconocido");
+        assert_eq!(error.codigo, "NO_AUTORIZADO");
     }
 }

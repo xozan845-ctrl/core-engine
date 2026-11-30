@@ -13,6 +13,7 @@ use identity_service::dominio::regiones::Regiones;
 use identity_service::dominio::sesiones::Sesiones;
 use identity_service::dominio::usuarios::{CrearUsuario, FiltroUsuarios, Usuarios};
 use identity_service::email::{Email, EmailMessage};
+use identity_service::jwt_keys::ClavesJwt;
 use identity_service::storage::Storage;
 use std::sync::{Arc, Mutex};
 use tokio::sync::Mutex as AsyncMutex;
@@ -155,7 +156,11 @@ async fn debe_registrar_login_refrescar_y_revocar_la_sesion() {
     };
     let correo = correo();
     let sesion = ctx.auth.registrar(datos(&correo)).await.expect("registro");
-    let payload = verificar_token(&sesion.access_token, "secreto-de-prueba").expect("token");
+    let payload = verificar_token(
+        &sesion.access_token,
+        &ClavesJwt::solo_legado("secreto-de-prueba"),
+    )
+    .expect("token");
     assert_eq!(payload.tipo, "access");
     assert_eq!(payload.rol, "comprador");
     assert_eq!(payload.email, correo);
@@ -174,7 +179,11 @@ async fn debe_registrar_login_refrescar_y_revocar_la_sesion() {
         .await
         .expect("refresh");
     assert_eq!(refrescada.usuario.id, sesion.usuario.id);
-    let payload = verificar_token(&refrescada.refresh_token, "secreto-de-prueba").expect("jwt");
+    let payload = verificar_token(
+        &refrescada.refresh_token,
+        &ClavesJwt::solo_legado("secreto-de-prueba"),
+    )
+    .expect("jwt");
     assert_eq!(payload.tipo, "refresh");
     assert!(payload.jti.is_some());
 
