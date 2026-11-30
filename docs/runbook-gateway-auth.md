@@ -85,9 +85,11 @@ del encabezado. Los tokens sin `kid` siguen validándose con `JWT_SECRET`.
    JWT_ACTIVE_KID=2026-11
    ```
 
-3. Despliega primero `identity-service` y después el gateway (o al mismo
-   tiempo). Los access tokens nuevos llevan `kid=2026-11`; los antiguos
-   `kid=2026-05` y los previos sin `kid` siguen funcionando.
+3. Despliega primero el gateway con el mapa que ya incluye la clave nueva y
+   después `identity-service`; o ambos a la vez. Así el gateway acepta los
+   tokens con el `kid` nuevo antes de que `identity` empiece a emitirlos. Los
+   access tokens nuevos llevan `kid=2026-11`; los antiguos `kid=2026-05` y los
+   previos sin `kid` siguen funcionando.
 4. Mantén la clave anterior al menos `JWT_REFRESH_TTL` (7 días por defecto)
    para no invalidar refresh tokens vigentes. Pasado ese plazo, retírala del
    mapa y vuelve a desplegar.
