@@ -1,6 +1,7 @@
 //! Proxy HTTP hacia los microservicios y tabla de destinos (Tabla 21).
 
 use crate::auth::aplicar_auth;
+use crate::circuit_breaker::Permiso;
 use crate::config::Config;
 use crate::errors::ApiError;
 use crate::policy::encontrar_politica;
@@ -21,8 +22,51 @@ use uuid::Uuid;
 /// cubre uploads pequeños y evita que un POST grande tumbe el perímetro.
 const MAX_CUERPO_BYTES: usize = 2 * 1024 * 1024;
 
+/// Espera antes del único reintento permitido. El fallo típico
+/// (`connection refused`/reset) no mejora con más espera y un backoff largo
+/// solo alarga la respuesta al cliente.
+const RETRY_BACKOFF: Duration = Duration::from_millis(25);
+
 fn cuerpo_excede(longitud: usize) -> bool {
     longitud > MAX_CUERPO_BYTES
+}
+
+fn metodo_idempotente(metodo: &Method) -> bool {
+    matches!(
+        metodo.as_str(),
+        "GET" | "HEAD" | "OPTIONS" | "PUT" | "DELETE"
+    )
+}
+
+fn error_reintentable(error: &reqwest::Error) -> bool {
+    // Un timeout no se reintenta: el upstream pudo haber procesado la
+    // petición y el gateway no debe amplificar la carga. Los errores de
+    // conexión/request sí implican que no hubo respuesta.
+    !error.is_timeout() && (error.is_connect() || error.is_request())
+}
+
+async fn enviar_intento(
+    state: &AppState,
+    metodo: &Method,
+    url: &str,
+    headers: &HeaderMap,
+    cuerpo: &[u8],
+    timeout: Duration,
+) -> Result<reqwest::Response, reqwest::Error> {
+    let peticion = state
+        .http
+        .request(
+            reqwest::Method::from_bytes(metodo.as_str().as_bytes()).unwrap_or(reqwest::Method::GET),
+            url,
+        )
+        .headers(headers.clone())
+        .timeout(timeout);
+    let peticion = if cuerpo.is_empty() {
+        peticion
+    } else {
+        peticion.body(cuerpo.to_vec())
+    };
+    peticion.send().await
 }
 
 pub struct Destino {
@@ -385,21 +429,49 @@ pub async fn reenviar(State(state): State<AppState>, request: Request) -> Respon
     );
 
     let url = format!("{}{}", destino.url, ruta_query);
-    let cliente = state.http.clone();
-    let peticion = cliente
-        .request(
-            reqwest::Method::from_bytes(metodo.as_str().as_bytes()).unwrap_or(reqwest::Method::GET),
-            &url,
+    let timeout_ms = state.config.timeout_para(destino.nombre);
+    let timeout = Duration::from_millis(timeout_ms);
+    if let Permiso::Rechazado { reintento_en_seg } = state.circuito.permitir(destino.nombre) {
+        let mut response = ApiError::nueva(
+            "CIRCUITO_ABIERTO",
+            "El servicio de destino esta temporalmente fuera de servicio; intente de nuevo en unos segundos.",
+            StatusCode::SERVICE_UNAVAILABLE,
         )
-        .headers(headers)
-        .timeout(Duration::from_millis(state.config.proxy_timeout_ms));
-    let peticion = if cuerpo.is_empty() {
-        peticion
+        .con_detalles(serde_json::json!({
+            "servicio": destino.nombre,
+            "reintente_en_seg": reintento_en_seg,
+        }))
+        .into_response();
+        response.headers_mut().insert(
+            header::RETRY_AFTER,
+            HeaderValue::from_str(&reintento_en_seg.to_string())
+                .unwrap_or_else(|_| HeaderValue::from_static("1")),
+        );
+        return response;
+    }
+
+    let reintentos = if metodo_idempotente(&metodo) {
+        state.config.proxy_reintentos
     } else {
-        peticion.body(cuerpo)
+        0
     };
-    match peticion.send().await {
+    let mut intento = 0;
+    let resultado = loop {
+        match enviar_intento(&state, &metodo, &url, &headers, &cuerpo, timeout).await {
+            Ok(respuesta) => break Ok(respuesta),
+            Err(error) if intento < reintentos && error_reintentable(&error) => {
+                intento += 1;
+                state
+                    .metrics
+                    .incrementar_contador("core_engine_gateway_upstream_retries_total");
+                tokio::time::sleep(RETRY_BACKOFF).await;
+            }
+            Err(error) => break Err(error),
+        }
+    };
+    match resultado {
         Ok(respuesta) => {
+            state.circuito.registrar_exito(destino.nombre);
             let estado = respuesta.status();
             let cabeceras = respuesta.headers().clone();
             let cuerpo = respuesta.bytes_stream();
@@ -423,26 +495,29 @@ pub async fn reenviar(State(state): State<AppState>, request: Request) -> Respon
             }
             salida
         }
-        Err(error) if error.is_timeout() => ApiError::nueva(
-            "DESTINO_TIMEOUT",
-            format!(
-                "El servicio de destino no respondio en {} ms.",
-                state.config.proxy_timeout_ms
-            ),
-            StatusCode::GATEWAY_TIMEOUT,
-        )
-        .con_detalles(serde_json::json!({
-            "servicio": destino.nombre,
-            "timeout_ms": state.config.proxy_timeout_ms,
-        }))
-        .into_response(),
-        Err(_) => ApiError::nueva(
-            "DESTINO_NO_DISPONIBLE",
-            "El servicio de destino no respondio (circuit breaker del gateway).",
-            StatusCode::BAD_GATEWAY,
-        )
-        .con_detalles(serde_json::json!({ "servicio": destino.nombre }))
-        .into_response(),
+        Err(error) if error.is_timeout() => {
+            state.circuito.registrar_fallo(destino.nombre);
+            ApiError::nueva(
+                "DESTINO_TIMEOUT",
+                format!("El servicio de destino no respondio en {timeout_ms} ms."),
+                StatusCode::GATEWAY_TIMEOUT,
+            )
+            .con_detalles(serde_json::json!({
+                "servicio": destino.nombre,
+                "timeout_ms": timeout_ms,
+            }))
+            .into_response()
+        }
+        Err(_) => {
+            state.circuito.registrar_fallo(destino.nombre);
+            ApiError::nueva(
+                "DESTINO_NO_DISPONIBLE",
+                "El servicio de destino no esta disponible.",
+                StatusCode::BAD_GATEWAY,
+            )
+            .con_detalles(serde_json::json!({ "servicio": destino.nombre }))
+            .into_response()
+        }
     }
 }
 
@@ -573,5 +648,38 @@ mod tests {
             Some("analytics")
         );
         assert!(encontrar_destino(&destinos, "/api/v2/no-existe", "GET").is_none());
+    }
+
+    #[test]
+    fn debe_reintentar_solo_los_metodos_idempotentes() {
+        assert!(metodo_idempotente(&Method::GET));
+        assert!(metodo_idempotente(&Method::HEAD));
+        assert!(metodo_idempotente(&Method::OPTIONS));
+        assert!(metodo_idempotente(&Method::PUT));
+        assert!(metodo_idempotente(&Method::DELETE));
+        assert!(!metodo_idempotente(&Method::POST));
+        assert!(!metodo_idempotente(&Method::PATCH));
+    }
+
+    #[test]
+    fn debe_elegir_el_timeout_configurado_para_cada_destino() {
+        let config = Config::from_pairs([
+            ("PROXY_UPSTREAM_TIMEOUT_MS", "3000"),
+            ("PROXY_UPSTREAM_TIMEOUTS_MS", r#"{"identity":750}"#),
+        ])
+        .expect("config");
+        assert_eq!(config.timeout_para("identity"), 750);
+        assert_eq!(config.timeout_para("orders"), 3_000);
+    }
+
+    #[test]
+    fn los_destinos_configurados_coinciden_con_los_nombres_conocidos() {
+        let destinos = destinos(&config());
+        let mut reales: Vec<_> = destinos.iter().map(|destino| destino.nombre).collect();
+        reales.sort_unstable();
+        reales.dedup();
+        let mut conocidos = crate::config::DESTINOS_CONOCIDOS.to_vec();
+        conocidos.sort_unstable();
+        assert_eq!(reales, conocidos);
     }
 }

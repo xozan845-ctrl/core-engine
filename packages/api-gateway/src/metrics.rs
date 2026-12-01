@@ -18,6 +18,12 @@ struct Etiquetas {
     ruta: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct EtiquetasGauge {
+    nombre: String,
+    etiquetas: BTreeMap<String, String>,
+}
+
 #[derive(Debug, Default, Clone)]
 struct Histograma {
     buckets: [u64; 7],
@@ -33,6 +39,7 @@ struct Inner {
     latencia: BTreeMap<Etiquetas, Histograma>,
     contadores: BTreeMap<String, u64>,
     gauges: BTreeMap<String, f64>,
+    gauges_etiquetados: BTreeMap<EtiquetasGauge, f64>,
 }
 
 pub struct Metrics {
@@ -111,6 +118,30 @@ impl Metrics {
         inner.gauges.insert(nombre.to_string(), valor);
     }
 
+    /// Gauge con etiquetas de cardinalidad acotada, para estados por destino.
+    pub fn registrar_gauge_etiquetado(&self, nombre: &str, etiquetas: &[(&str, &str)], valor: f64) {
+        assert!(
+            nombre.starts_with("core_engine_")
+                && !nombre.ends_with("_total")
+                && nombre.matches('_').count() >= 3,
+            "Métrica inválida: {nombre}. Usa core_engine_<subsistema>_<nombre>_<unidad>."
+        );
+        assert!(
+            !etiquetas.is_empty(),
+            "El gauge {nombre} necesita al menos una etiqueta."
+        );
+        let etiquetas = etiquetas
+            .iter()
+            .map(|(clave, valor)| (clave.to_string(), valor.to_string()))
+            .collect();
+        let clave = EtiquetasGauge {
+            nombre: nombre.to_string(),
+            etiquetas,
+        };
+        let mut inner = self.inner.lock().expect("metricas");
+        inner.gauges_etiquetados.insert(clave, valor);
+    }
+
     pub fn salud(&self) -> MetricaSalud {
         MetricaSalud {
             servicio: self.servicio.clone(),
@@ -151,6 +182,7 @@ impl Metrics {
                 "# HELP {nombre} Gauge de negocio: {nombre}\n# TYPE {nombre} gauge\n{nombre} {valor}\n"
             ));
         }
+        salida.push_str(&gauges_etiquetados_texto(&inner.gauges_etiquetados));
         salida
     }
 }
@@ -214,6 +246,28 @@ fn histograma_texto(datos: &BTreeMap<Etiquetas, Histograma>, servicio: &str) -> 
             etiquetas_texto(etiquetas, servicio, None),
             histograma.total
         ));
+    }
+    salida
+}
+
+fn gauges_etiquetados_texto(datos: &BTreeMap<EtiquetasGauge, f64>) -> String {
+    let mut salida = String::new();
+    let mut nombre_actual: Option<&str> = None;
+    for (clave, valor) in datos {
+        if nombre_actual != Some(clave.nombre.as_str()) {
+            nombre_actual = Some(clave.nombre.as_str());
+            salida.push_str(&format!(
+                "# HELP {} Gauge de negocio: {}\n# TYPE {} gauge\n",
+                clave.nombre, clave.nombre, clave.nombre
+            ));
+        }
+        let etiquetas = clave
+            .etiquetas
+            .iter()
+            .map(|(nombre, valor)| format!("{}=\"{}\"", nombre, escapar(valor)))
+            .collect::<Vec<_>>()
+            .join(",");
+        salida.push_str(&format!("{}{{{}}} {}\n", clave.nombre, etiquetas, valor));
     }
     salida
 }
@@ -351,5 +405,22 @@ mod tests {
         let metrics = Metrics::nueva("scheduling-service");
         metrics.registrar_peticion("GET", "/x", 42, 1);
         assert!(metrics.texto().contains("estado=\"desconocido\""));
+    }
+
+    #[test]
+    fn debe_exponer_gauges_con_etiquetas_y_una_sola_cabecera() {
+        let metrics = Metrics::nueva("api-gateway");
+        let nombre = "core_engine_gateway_circuit_breaker_state";
+        metrics.registrar_gauge_etiquetado(nombre, &[("destino", "orders")], 1.0);
+        metrics.registrar_gauge_etiquetado(nombre, &[("destino", "identity")], 0.0);
+        let texto = metrics.texto();
+        assert!(texto.contains("core_engine_gateway_circuit_breaker_state{destino=\"orders\"} 1"));
+        assert!(texto.contains("core_engine_gateway_circuit_breaker_state{destino=\"identity\"} 0"));
+        assert_eq!(
+            texto
+                .matches("# TYPE core_engine_gateway_circuit_breaker_state gauge")
+                .count(),
+            1
+        );
     }
 }
