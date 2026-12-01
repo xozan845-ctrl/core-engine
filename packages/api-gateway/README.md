@@ -51,7 +51,12 @@ reescritura y sus invariantes están en
 | `CORS_ORIGINS` | No | vacío | Lista separada por comas; sin coincidencia no se emite CORS |
 | `DIAGNOSTICOS_PUBLICOS` | No | `false` | `true` abre `/docs`, `/docs-json`, `/docs-yaml`, `/metrics` sin clave (solo dev) |
 | `READY_PUBLIC` | No | `false` | `true` abre `/ready` sin clave (solo dev/CI) |
-| `PROXY_UPSTREAM_TIMEOUT_MS` | No | `30000` | Timeout de la llamada al servicio destino |
+| `PROXY_UPSTREAM_TIMEOUT_MS` | No | `30000` | Timeout por defecto de la llamada al servicio destino |
+| `PROXY_UPSTREAM_TIMEOUTS_MS` | No | — | JSON `{destino: ms}` con overrides de timeout; un destino desconocido o un valor cero falla al arrancar |
+| `PROXY_RETRIES` | No | `1` | Reintentos para métodos idempotentes ante fallo de conexión (`0`–`3`) |
+| `CIRCUIT_BREAKER_ENABLED` | No | `true` | `false` desactiva el circuit breaker (interruptor de emergencia) |
+| `CIRCUIT_BREAKER_FAILURES` | No | `5` | Fallos de transporte consecutivos para abrir un destino (`1`–`100`) |
+| `CIRCUIT_BREAKER_COOLDOWN_MS` | No | `30000` | Ventana abierta antes de permitir una sonda semiabierta |
 | `READY_CACHE_MS` | No | `5000` | TTL de la caché del resultado de `/ready` |
 | `IDENTITY_SERVICE_URL` | No | `http://identity-service:3001` | Destino |
 | `ITEM_SERVICE_URL` | No | `http://item-service:3015` | Destino |
@@ -94,7 +99,8 @@ axum (fallback → pasarela)
   │      c. encontrar_destino(ruta, método)    → 404 si no hay patrón
   │      d. bufferiza el cuerpo (excepto GET/HEAD/OPTIONS)
   │      e. construye cabeceras limpias (no reenvía las del cliente)
-  │      f. reqwest con timeout, redirects manuales, streaming de respuesta
+  │      f. circuit breaker del destino → 503 si está abierto
+  │      g. reqwest con timeout por destino, retry idempotente y streaming
   ├─ 6. métricas + x-request-id + CORS + hardening en la respuesta
   ▼
 Microservicio destino
@@ -308,11 +314,21 @@ Implementación **en memoria por proceso**, con ventanas fijas de 60 s y clave
 - `Content-Type`/`Accept` se fijan a JSON salvo media pública, donde se usa
   `application/octet-stream` / `image/*,video/*`.
 - Solo se reenvía `Range` en media pública (soporte de vídeo/imagen parcial).
-- Timeout de upstream: `PROXY_UPSTREAM_TIMEOUT_MS` (30 s por defecto). Al
-  expirar: `504 DESTINO_TIMEOUT` con `{servicio, timeout_ms}`. Cualquier otro
-  error de red: `502 DESTINO_NO_DISPONIBLE` con `{servicio}`.
-- El gateway no reintenta peticiones no idempotentes; un fallo de red se
-  propaga como `502`.
+- Timeout de upstream: `PROXY_UPSTREAM_TIMEOUT_MS` (30 s por defecto) con
+  overrides por destino en `PROXY_UPSTREAM_TIMEOUTS_MS`
+  (`{"identity":5000,"orders":10000}`). Al expirar: `504 DESTINO_TIMEOUT` con
+  `{servicio, timeout_ms}`. Cualquier otro error de red: `502
+  DESTINO_NO_DISPONIBLE` con `{servicio}`.
+- **Circuit breaker por destino** en memoria (ADR-0056). Cerrado → abierto tras
+  `CIRCUIT_BREAKER_FAILURES` fallos de transporte/timeout consecutivos; abierto
+  rechaza en caliente con `503 CIRCUITO_ABIERTO` + `Retry-After` durante
+  `CIRCUIT_BREAKER_COOLDOWN_MS`; después permite una sonda y se cierra si
+  responde. Una respuesta HTTP (incluso `5xx`) cuenta como destino alcanzable.
+  `CIRCUIT_BREAKER_ENABLED=false` lo desactiva.
+- **Reintento idempotente:** solo `GET`, `HEAD`, `OPTIONS`, `PUT` y `DELETE`,
+  solo ante error de conexión/envío y solo `PROXY_RETRIES` veces (1 por
+  defecto, máximo 3, espera de 25 ms). Los timeouts y `POST`/`PATCH` no se
+  reintentan.
 
 ---
 
@@ -341,7 +357,8 @@ Con detalles opcionales:
 | `NO_ENCONTRADO` | 404 | Ruta fuera de `/api/v2`, sin destino o diagnóstico oculto |
 | `DEMASIADAS_PETICIONES` | 429 | Rate limit |
 | `HTTP_413` | 413 | Cuerpo demasiado grande al bufferizar |
-| `DESTINO_TIMEOUT` | 504 | Upstream sin respuesta en el timeout |
+| `CIRCUITO_ABIERTO` | 503 | Circuit breaker abierto; incluye `Retry-After` |
+| `DESTINO_TIMEOUT` | 504 | Upstream sin respuesta en el timeout del destino |
 | `DESTINO_NO_DISPONIBLE` | 502 | Error de conexión con upstream |
 | `ERROR_INTERNO` | 500 | Fallo no clasificado |
 
@@ -378,8 +395,15 @@ con timeout de **1500 ms** por servicio y cachea el resultado `READY_CACHE_MS`.
 | `core_engine_http_server_errors_total` | counter | idem (5xx) |
 | `core_engine_http_relevant_client_errors_total` | counter | idem (401, 403, 409) |
 | `core_engine_http_request_duration_seconds` | histogram | idem + `le` |
+| `core_engine_gateway_circuit_breaker_state` | gauge | `destino` (`0` cerrado, `1` abierto, `2` semiabierto) |
+| `core_engine_gateway_circuit_breaker_open_total` | counter | — |
+| `core_engine_gateway_circuit_breaker_rejected_total` | counter | — |
+| `core_engine_gateway_upstream_retries_total` | counter | — |
 
 Buckets: `0.05, 0.1, 0.2, 0.4, 0.8, 1.6, 3.2` segundos.
+
+La alerta `GatewayCircuitoAbierto` (2 min) se dispara cuando el gauge de estado
+de cualquier destino vale `1`; el runbook es el de observabilidad.
 
 La ruta se **parametriza** (UUID/números → `:id`) para evitar cardinalidad
 infinita. Los contadores/gauges de negocio deben llamarse
@@ -426,7 +450,14 @@ Cobertura de los casos de borde:
 - `diagnostics`: cierre de `/ready`, `/metrics`, `/docs`; `health` siempre
   abierto.
 - `proxy`: enrutado por servicio y método, prioridad de `logistics` sobre
-  `orders` en `PATCH /orders/:id/estado`, 404 sin destino.
+  `orders` en `PATCH /orders/:id/estado`, 404 sin destino, timeout por destino
+  y clasificación de métodos idempotentes.
+- `circuit_breaker`: apertura por umbral, rechazo en caliente, sonda
+  semiabierta, cierre por éxito, reapertura por fallo, aislamiento por destino
+  y métricas de estado.
+- `tests/resiliencia.rs`: upstream TCP real; el circuito se abre sin tocar el
+  upstream, se recupera con una sonda y un `GET` se reintenta una vez mientras
+  un `POST` no se reintenta.
 - `http`: `/health`, `/metrics` protegido, `/docs` con clave, `/ready`.
 
 Los tests no requieren PostgreSQL ni RabbitMQ.
@@ -463,7 +494,10 @@ hay que reconstruir la imagen**; en CI lo verifica el gate G-8.
       comodines).
 - [ ] `ENTORNO=stage` solo en staging (la lista de readiness es la misma desde
       ADR-0053, pero stage mantiene su configuración propia).
-- [ ] Timeout de upstream alineado con el SLA del servicio más lento.
+- [ ] Timeout de upstream alineado con el SLA de cada servicio
+      (`PROXY_UPSTREAM_TIMEOUTS_MS` para los lentos).
+- [ ] `CIRCUIT_BREAKER_*` revisado; `CIRCUIT_BREAKER_ENABLED=false` solo como
+      rollback temporal.
 - [ ] TLS terminado antes del gateway (Traefik/Dockploy); el gateway no hace
       TLS.
 - [ ] Una sola réplica o límites aceptados como “por réplica” (rate limit en
@@ -474,9 +508,12 @@ hay que reconstruir la imagen**; en CI lo verifica el gate G-8.
 ## 15. Límites conocidos y deudas
 
 - **Rate limit no distribuido** y en memoria: se reinicia con el proceso.
-- **Sin circuit breaker real**: el “circuit breaker” del mensaje 502 es un
-  error de transporte, no un estado abierto con recuperación.
-- **Sin reintentos** ni presupuesto de timeout por ruta.
+- **Circuit breaker no distribuido**: cada réplica mantiene su propio estado.
+  Con varias réplicas haría falta un backend compartido, igual que para el
+  rate limit.
+- **Reintentos solo de transporte idempotente**: no cubren `5xx` de aplicación
+  ni `POST`/`PATCH`; la idempotencia de negocio sigue viviendo en cada
+  servicio (`Idempotency-Key`).
 - **Sin destino para `analytics-service`** en `proxy::destinos`.
 - **Readiness secuencial** y con lista hardcodeada; un servicio nuevo exige
   tocar `readiness.rs`.
