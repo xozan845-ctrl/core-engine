@@ -72,6 +72,18 @@ groups:
           description: "Posible contención de stock, idempotencia o concurrencia."
           runbook_url: "https://github.com/xozan845-ctrl/core-engine/blob/develop/docs/runbook-observabilidad.md"
 
+  - name: core-engine-gateway
+    rules:
+      - alert: GatewayCircuitoAbierto
+        expr: core_engine_gateway_circuit_breaker_state{job="core-engine-servicios"} == 1
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Circuit breaker abierto hacia {{ $labels.destino }}"
+          description: "El gateway rechaza tráfico hacia {{ $labels.destino }} porque el destino no responde; revisar el servicio y el upstream."
+          runbook_url: "https://github.com/xozan845-ctrl/core-engine/blob/develop/docs/runbook-observabilidad.md"
+
   - name: core-engine-outbox
     rules:
       - alert: OutboxBacklog

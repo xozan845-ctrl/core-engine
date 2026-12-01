@@ -1,6 +1,7 @@
 //! `api-gateway` en Rust — reescritura con paridad de contrato (ADR-0015).
 
 pub mod auth;
+pub mod circuit_breaker;
 pub mod config;
 pub mod diagnostics;
 pub mod errors;
