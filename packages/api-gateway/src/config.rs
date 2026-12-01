@@ -7,6 +7,27 @@ use std::env;
 pub const NOMBRE_SERVICIO: &str = "api-gateway";
 pub const PUERTO_GATEWAY: u16 = 3000;
 
+/// Nombres válidos en `PROXY_UPSTREAM_TIMEOUTS_MS`. El test de `proxy.rs`
+/// comprueba que coincidan con los destinos reales para que un typo falle al
+/// arrancar en vez de ignorarse en silencio.
+pub const DESTINOS_CONOCIDOS: [&str; 15] = [
+    "orders",
+    "identity",
+    "storage",
+    "inventory",
+    "pricing",
+    "item",
+    "stores",
+    "scheduling",
+    "logistics",
+    "commissions",
+    "finance",
+    "field",
+    "intelligence",
+    "notifications",
+    "analytics",
+];
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
     pub puerto: u16,
@@ -19,6 +40,13 @@ pub struct Config {
     pub ready_publico: bool,
     pub entorno: String,
     pub proxy_timeout_ms: u64,
+    /// Overrides de timeout por destino; el resto usa `proxy_timeout_ms`.
+    pub proxy_timeouts_ms: HashMap<String, u64>,
+    /// Reintentos para métodos idempotentes ante fallo de conexión.
+    pub proxy_reintentos: u32,
+    pub circuito_habilitado: bool,
+    pub circuito_umbral_fallos: u32,
+    pub circuito_enfriamiento_ms: u64,
     pub ready_cache_ms: u64,
     /// Si el gateway está detrás de un proxy de confianza, usa
     /// `X-Forwarded-For` para resolver la IP del cliente. Si no, ignora esa
@@ -80,8 +108,32 @@ impl Config {
                 .map_err(|_| ConfigError::Invalida("PORT", valor))?,
             None => PUERTO_GATEWAY,
         };
-        let proxy_timeout_ms = entero_positivo(leer("PROXY_UPSTREAM_TIMEOUT_MS"), 30_000)?;
-        let ready_cache_ms = entero_positivo(leer("READY_CACHE_MS"), 5_000)?;
+        let proxy_timeout_ms = entero_positivo(
+            leer("PROXY_UPSTREAM_TIMEOUT_MS"),
+            30_000,
+            "PROXY_UPSTREAM_TIMEOUT_MS",
+        )?;
+        let proxy_timeouts_ms = timeouts_por_destino(leer("PROXY_UPSTREAM_TIMEOUTS_MS"))?;
+        let proxy_reintentos =
+            entero_en_rango(leer("PROXY_RETRIES"), 1, 0, 3, "PROXY_RETRIES")? as u32;
+        let circuito_habilitado = booleano(
+            leer("CIRCUIT_BREAKER_ENABLED"),
+            true,
+            "CIRCUIT_BREAKER_ENABLED",
+        )?;
+        let circuito_umbral_fallos = entero_en_rango(
+            leer("CIRCUIT_BREAKER_FAILURES"),
+            5,
+            1,
+            100,
+            "CIRCUIT_BREAKER_FAILURES",
+        )? as u32;
+        let circuito_enfriamiento_ms = entero_positivo(
+            leer("CIRCUIT_BREAKER_COOLDOWN_MS"),
+            30_000,
+            "CIRCUIT_BREAKER_COOLDOWN_MS",
+        )?;
+        let ready_cache_ms = entero_positivo(leer("READY_CACHE_MS"), 5_000, "READY_CACHE_MS")?;
         let confiar_en_forwarded = leer("TRUST_FORWARDED_FOR")
             .map(|valor| valor.eq_ignore_ascii_case("true"))
             .unwrap_or(false);
@@ -108,6 +160,11 @@ impl Config {
                 .unwrap_or(false),
             entorno: leer("ENTORNO").unwrap_or_default(),
             proxy_timeout_ms,
+            proxy_timeouts_ms,
+            proxy_reintentos,
+            circuito_habilitado,
+            circuito_umbral_fallos,
+            circuito_enfriamiento_ms,
             ready_cache_ms,
             confiar_en_forwarded,
             identity_url: url_servicio(&leer, "IDENTITY_SERVICE_URL", "identity", 3001),
@@ -137,6 +194,13 @@ impl Config {
             analytics_url: url_servicio(&leer, "ANALYTICS_SERVICE_URL", "analytics", 3016),
         })
     }
+
+    pub fn timeout_para(&self, destino: &str) -> u64 {
+        self.proxy_timeouts_ms
+            .get(destino)
+            .copied()
+            .unwrap_or(self.proxy_timeout_ms)
+    }
 }
 
 fn url_servicio(
@@ -151,15 +215,68 @@ fn url_servicio(
         .to_string()
 }
 
-fn entero_positivo(valor: Option<String>, por_defecto: u64) -> Result<u64, ConfigError> {
+fn entero_positivo(
+    valor: Option<String>,
+    por_defecto: u64,
+    variable: &'static str,
+) -> Result<u64, ConfigError> {
+    entero_en_rango(valor, por_defecto, 1, u64::MAX, variable)
+}
+
+fn entero_en_rango(
+    valor: Option<String>,
+    por_defecto: u64,
+    minimo: u64,
+    maximo: u64,
+    variable: &'static str,
+) -> Result<u64, ConfigError> {
     match valor {
         Some(valor) => valor
             .parse::<u64>()
             .ok()
-            .filter(|numero| *numero > 0)
-            .ok_or(ConfigError::Invalida("numero", valor)),
+            .filter(|numero| (minimo..=maximo).contains(numero))
+            .ok_or(ConfigError::Invalida(variable, valor)),
         None => Ok(por_defecto),
     }
+}
+
+fn booleano(
+    valor: Option<String>,
+    por_defecto: bool,
+    variable: &'static str,
+) -> Result<bool, ConfigError> {
+    let Some(valor) = valor else {
+        return Ok(por_defecto);
+    };
+    let normalizado = valor.to_ascii_lowercase();
+    match normalizado.as_str() {
+        "true" => Ok(true),
+        "false" => Ok(false),
+        _ => Err(ConfigError::Invalida(variable, valor)),
+    }
+}
+
+fn timeouts_por_destino(valor: Option<String>) -> Result<HashMap<String, u64>, ConfigError> {
+    let Some(valor) = valor else {
+        return Ok(HashMap::new());
+    };
+    let mapa: HashMap<String, u64> = serde_json::from_str(&valor)
+        .map_err(|_| ConfigError::Invalida("PROXY_UPSTREAM_TIMEOUTS_MS", valor.clone()))?;
+    for (destino, ms) in &mapa {
+        if *ms == 0 {
+            return Err(ConfigError::Invalida(
+                "PROXY_UPSTREAM_TIMEOUTS_MS",
+                format!("{destino}=0"),
+            ));
+        }
+        if !DESTINOS_CONOCIDOS.contains(&destino.as_str()) {
+            return Err(ConfigError::Invalida(
+                "PROXY_UPSTREAM_TIMEOUTS_MS",
+                format!("destino desconocido: {destino}"),
+            ));
+        }
+    }
+    Ok(mapa)
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -183,6 +300,12 @@ mod tests {
         assert_eq!(config.identity_url, "http://identity-service:3001");
         assert_eq!(config.analytics_url, "http://analytics-service:3016");
         assert_eq!(config.proxy_timeout_ms, 30_000);
+        assert!(config.proxy_timeouts_ms.is_empty());
+        assert_eq!(config.proxy_reintentos, 1);
+        assert!(config.circuito_habilitado);
+        assert_eq!(config.circuito_umbral_fallos, 5);
+        assert_eq!(config.circuito_enfriamiento_ms, 30_000);
+        assert_eq!(config.timeout_para("orders"), 30_000);
         assert_eq!(config.ready_cache_ms, 5_000);
     }
 
@@ -225,5 +348,73 @@ mod tests {
         );
         assert_eq!(config.identity_url, "http://identity:4001");
         assert_eq!(config.entorno, "stage");
+    }
+
+    #[test]
+    fn debe_parsear_la_resiliencia_del_proxy() {
+        let config = Config::from_pairs([
+            ("PROXY_UPSTREAM_TIMEOUT_MS", "2000"),
+            (
+                "PROXY_UPSTREAM_TIMEOUTS_MS",
+                r#"{"identity":500,"orders":8000}"#,
+            ),
+            ("PROXY_RETRIES", "2"),
+            ("CIRCUIT_BREAKER_ENABLED", "false"),
+            ("CIRCUIT_BREAKER_FAILURES", "3"),
+            ("CIRCUIT_BREAKER_COOLDOWN_MS", "1500"),
+        ])
+        .expect("config");
+        assert_eq!(config.proxy_timeout_ms, 2_000);
+        assert_eq!(config.timeout_para("identity"), 500);
+        assert_eq!(config.timeout_para("orders"), 8_000);
+        assert_eq!(config.timeout_para("storage"), 2_000);
+        assert_eq!(config.proxy_reintentos, 2);
+        assert!(!config.circuito_habilitado);
+        assert_eq!(config.circuito_umbral_fallos, 3);
+        assert_eq!(config.circuito_enfriamiento_ms, 1_500);
+    }
+
+    #[test]
+    fn debe_rechazar_timeouts_por_destino_invalidos() {
+        for valor in ["no-json", r#"{"orders":0}"#, r#"{"otro":1000}"#] {
+            let error = Config::from_pairs([("PROXY_UPSTREAM_TIMEOUTS_MS", valor)])
+                .expect_err("timeout invalido");
+            assert!(matches!(
+                error,
+                ConfigError::Invalida("PROXY_UPSTREAM_TIMEOUTS_MS", _)
+            ));
+        }
+    }
+
+    #[test]
+    fn debe_rechazar_reintentos_fuera_de_rango() {
+        for valor in ["-1", "4", "muchos"] {
+            let error = Config::from_pairs([("PROXY_RETRIES", valor)]).expect_err("reintentos");
+            assert!(matches!(error, ConfigError::Invalida("PROXY_RETRIES", _)));
+        }
+    }
+
+    #[test]
+    fn debe_rechazar_el_booleano_del_circuito_invalido() {
+        let error = Config::from_pairs([("CIRCUIT_BREAKER_ENABLED", "si")]).expect_err("booleano");
+        assert!(matches!(
+            error,
+            ConfigError::Invalida("CIRCUIT_BREAKER_ENABLED", _)
+        ));
+    }
+
+    #[test]
+    fn debe_rechazar_umbral_y_enfriamiento_invalidos() {
+        let umbral = Config::from_pairs([("CIRCUIT_BREAKER_FAILURES", "0")]).expect_err("umbral");
+        assert!(matches!(
+            umbral,
+            ConfigError::Invalida("CIRCUIT_BREAKER_FAILURES", _)
+        ));
+        let enfriamiento =
+            Config::from_pairs([("CIRCUIT_BREAKER_COOLDOWN_MS", "0")]).expect_err("enfriamiento");
+        assert!(matches!(
+            enfriamiento,
+            ConfigError::Invalida("CIRCUIT_BREAKER_COOLDOWN_MS", _)
+        ));
     }
 }
