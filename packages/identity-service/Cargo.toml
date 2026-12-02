@@ -20,7 +20,7 @@ data-encoding = "2"
 futures-util = "0.3"
 hmac = "0.12"
 http-body-util = "0.1"
-jsonschema = { version = "0.61", default-features = false }
+jsonschema = { version = "0.63", default-features = false }
 jsonwebtoken = "9"
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "rustls-tls"] }
 rand = "0.10"
