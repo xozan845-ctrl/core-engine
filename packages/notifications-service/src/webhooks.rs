@@ -14,6 +14,7 @@ use hmac::{Hmac, KeyInit, Mac};
 use serde_json::{json, Value};
 use sha2::Sha256;
 use sqlx::Row;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 use uuid::Uuid;
@@ -49,8 +50,12 @@ impl Webhooks {
             .timeout(Duration::from_millis(timeout_ms.max(1)))
             // Un webhook no debe poder redirigirse a la red interna.
             .redirect(reqwest::redirect::Policy::none())
+            // Filtra la IP en el momento de la conexión, no solo al dar de
+            // alta la URL: así un nombre que cambia a una IP privada después
+            // del alta (DNS rebinding) tampoco alcanza la red interna.
+            .dns_resolver(Arc::new(ResolverWebhook { permitir_loopback }))
             .build()
-            .unwrap_or_else(|_| reqwest::Client::new());
+            .expect("no se pudo construir el cliente HTTP de webhooks");
         Self {
             db,
             cliente,
@@ -419,6 +424,89 @@ impl Webhooks {
     }
 }
 
+/// Resolvedor DNS que descarta direcciones internas en el momento de la
+/// conexión (R-DS-5). No basta con validar la URL al darla de alta: un nombre
+/// puede resolver a una IP pública y, más tarde, a loopback o a la red privada
+/// (DNS rebinding).
+struct ResolverWebhook {
+    permitir_loopback: bool,
+}
+
+impl reqwest::dns::Resolve for ResolverWebhook {
+    fn resolve(&self, nombre: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let host = nombre.as_str().to_string();
+        let permitir_loopback = self.permitir_loopback;
+        Box::pin(async move {
+            let direcciones = tokio::net::lookup_host((host.as_str(), 0))
+                .await
+                .map_err(|error| -> Box<dyn std::error::Error + Send + Sync> { Box::new(error) })?;
+            let permitidas: Vec<SocketAddr> = direcciones
+                .filter(|direccion| es_ip_publica(direccion.ip(), permitir_loopback))
+                .collect();
+            if permitidas.is_empty() {
+                return Err(Box::new(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "El webhook resuelve a una dirección interna o reservada (R-DS-5).",
+                ))
+                    as Box<dyn std::error::Error + Send + Sync>);
+            }
+            Ok(Box::new(permitidas.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
+
+/// Una dirección es alcanzable desde Internet solo si no pertenece a rangos
+/// loopback, privados, link-local, de documentación o reservados.
+fn es_ip_publica(ip: IpAddr, permitir_loopback: bool) -> bool {
+    if permitir_loopback && ip.is_loopback() {
+        return true;
+    }
+    match ip {
+        IpAddr::V4(v4) => es_ipv4_publica(v4),
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => (permitir_loopback && v4.is_loopback()) || es_ipv4_publica(v4),
+            None => es_ipv6_publica(v6),
+        },
+    }
+}
+
+fn es_ipv4_publica(ip: Ipv4Addr) -> bool {
+    let [a, b, c, _] = ip.octets();
+    !(ip.is_loopback()
+        || ip.is_private()
+        || ip.is_link_local()
+        || ip.is_unspecified()
+        || ip.is_multicast()
+        || ip.is_broadcast()
+        || a == 0
+        || (a == 100 && (64..=127).contains(&b))
+        || (a == 192 && b == 0 && (c == 0 || c == 2))
+        || (a == 192 && b == 88 && c == 99)
+        || (a == 198 && (b == 18 || b == 19))
+        || (a == 198 && b == 51 && c == 100)
+        || (a == 203 && b == 0 && c == 113)
+        || a >= 240)
+}
+
+fn es_ipv6_publica(ip: Ipv6Addr) -> bool {
+    let segmentos = ip.segments();
+    !(ip.is_loopback()
+        || ip.is_unspecified()
+        || ip.is_multicast()
+        || ip.is_unique_local()
+        || ip.is_unicast_link_local()
+        || (segmentos[0] == 0x2001 && segmentos[1] == 0x0db8)
+        || (segmentos[0] & 0xffc0) == 0xfec0
+        || (segmentos[0] == 0x0064 && segmentos[1] == 0xff9b)
+        || es_ipv6_ipv4_compatible(segmentos))
+}
+
+fn es_ipv6_ipv4_compatible(segmentos: [u16; 8]) -> bool {
+    segmentos[..6].iter().all(|segmento| *segmento == 0)
+        && (segmentos[6] != 0 || segmentos[7] > 1)
+        && segmentos[5] != 0xffff
+}
+
 fn validar_url(
     url: &str,
     https_obligatorio: bool,
@@ -697,6 +785,7 @@ pub fn firma_de(secreto: &str, cuerpo: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reqwest::dns::Resolve as _;
     use serde_json::json;
 
     #[test]
@@ -740,6 +829,70 @@ mod tests {
         assert!(validar_url("ftp://erp.example.com/hook", false, false).is_err());
         assert!(validar_url("https://user:pass@erp.example.com", false, false).is_err());
         assert!(validar_url("corto", false, false).is_err());
+    }
+
+    #[test]
+    fn bloquea_direcciones_internas_y_permite_publicas() {
+        for ip in [
+            "127.0.0.1",
+            "10.1.2.3",
+            "172.16.0.1",
+            "192.168.1.10",
+            "169.254.169.254",
+            "0.0.0.0",
+            "224.0.0.1",
+            "255.255.255.255",
+            "100.64.0.1",
+            "192.0.0.10",
+            "192.0.2.10",
+            "198.18.0.1",
+            "198.51.100.7",
+            "203.0.113.9",
+            "::1",
+            "fe80::1",
+            "fc00::1",
+            "2001:db8::1",
+            "::ffff:127.0.0.1",
+            "::ffff:10.0.0.1",
+            "64:ff9b::7f00:1",
+        ] {
+            let ip: IpAddr = ip.parse().expect("ip");
+            assert!(!es_ip_publica(ip, false), "{ip} debería bloquearse");
+        }
+        for ip in [
+            "8.8.8.8",
+            "1.1.1.1",
+            "93.184.216.34",
+            "2606:4700:4700::1111",
+        ] {
+            let ip: IpAddr = ip.parse().expect("ip");
+            assert!(es_ip_publica(ip, false), "{ip} debería permitirse");
+        }
+        assert!(es_ip_publica("127.0.0.1".parse().expect("ip"), true));
+        assert!(es_ip_publica("::1".parse().expect("ip"), true));
+    }
+
+    #[tokio::test]
+    async fn el_resolver_rechaza_nombres_que_resuelven_a_loopback() {
+        let resolver = ResolverWebhook {
+            permitir_loopback: false,
+        };
+        let nombre: reqwest::dns::Name = "localhost".parse().expect("nombre");
+        assert!(resolver.resolve(nombre).await.is_err());
+
+        let resolver = ResolverWebhook {
+            permitir_loopback: true,
+        };
+        let nombre: reqwest::dns::Name = "localhost".parse().expect("nombre");
+        let direcciones: Vec<SocketAddr> = resolver
+            .resolve(nombre)
+            .await
+            .expect("resolver localhost")
+            .collect();
+        assert!(!direcciones.is_empty());
+        assert!(direcciones
+            .iter()
+            .all(|direccion| direccion.ip().is_loopback()));
     }
 
     #[test]
