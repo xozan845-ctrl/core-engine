@@ -16,6 +16,7 @@ para que las decisiones no se diluyan (R-DO-7).
 | Regiones tributarias | Selección por pack/tenant, manifiesto fiscal y resolución fail-closed | [ADR-0049](./adr/0049-regiones-tributarias.md), [runbook](./runbook-regiones-tributarias.md) |
 | Rotación JWT | `kid` en el header, mapa `JWT_KEYS`/`JWT_ACTIVE_KID` y ventana de convivencia sin cortar sesiones | [ADR-0055](./adr/0055-rotacion-claves-jwt.md), [runbook](./runbook-gateway-auth.md) |
 | Resiliencia del gateway | Circuit breaker por destino, reintento idempotente y timeout por destino | [ADR-0056](./adr/0056-resiliencia-proxy-gateway.md) |
+| Readiness real | `/ready` con `SELECT 1` en los 15 servicios con BD y gateway sondeando `/ready` de los 15 en paralelo | [Cierre readiness](./audits/2026-12-03-cierre-readiness.md), R-MS-11 |
 | Cierre fiscal multirregión | Series por empresa/región, catálogo de tasas, exenciones, retenciones, declaraciones por tenant, formato de moneda y adaptador DGI de referencia | [ADR-0049](./adr/0049-regiones-tributarias.md) |
 
 ## Backlog priorizado

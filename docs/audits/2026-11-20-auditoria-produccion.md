@@ -13,6 +13,11 @@
 - **Regla de este documento:** cada afirmación lleva archivo:línea o comando
   reproducible. Lo que no se pudo verificar se declara como no verificado.
 
+> **Actualización 2026-12-03:** la readiness real ya cubre los 15 servicios con
+> BD y el gateway consulta `/ready` (no `/health`) de todos ellos, incluidos
+> `notifications`, `analytics` y `market-intelligence`. Ver
+> [`2026-12-03-cierre-readiness.md`](./2026-12-03-cierre-readiness.md).
+
 ---
 
 ## 1. Veredicto
