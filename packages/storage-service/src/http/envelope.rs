@@ -9,9 +9,10 @@ use axum::response::Response;
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
 
-const RUTAS_SIN_ENVELOPE: [&str; 5] = [
+const RUTAS_SIN_ENVELOPE: [&str; 6] = [
     "/internal",
     "/health",
+    "/ready",
     "/metrics",
     "/docs",
     "/api/v2/storage/public",
@@ -87,6 +88,8 @@ mod tests {
     fn debe_excluir_infraestructura_y_media_publica() {
         assert!(!ruta_lleva_envelope("/api/v2/storage/public/objetos/x"));
         assert!(!ruta_lleva_envelope("/internal/storage/tenants/x"));
+        assert!(!ruta_lleva_envelope("/health"));
+        assert!(!ruta_lleva_envelope("/ready"));
         assert!(ruta_lleva_envelope("/api/v2/storage/objetos"));
     }
 }

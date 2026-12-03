@@ -38,6 +38,10 @@ impl Buckets {
         }
     }
 
+    pub fn db(&self) -> &Arc<Db> {
+        &self.db
+    }
+
     pub fn nombre_bucket(&self, tenant_id: &str) -> String {
         format!("{}{}", self.config.bucket_prefix, tenant_id).to_lowercase()
     }

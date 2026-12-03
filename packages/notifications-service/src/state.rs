@@ -27,6 +27,12 @@ impl AppState {
         }
     }
 
+    pub fn db(&self) -> Result<&Arc<Db>, axum::http::StatusCode> {
+        self.db
+            .as_ref()
+            .ok_or(axum::http::StatusCode::SERVICE_UNAVAILABLE)
+    }
+
     pub fn plantillas(&self) -> Result<&Arc<Plantillas>, axum::http::StatusCode> {
         self.plantillas
             .as_ref()
