@@ -9,6 +9,10 @@
 > **Actualización 2026-11-25:** los 4 hallazgos P1 de escritura cross-schema y el
 > `/ready` de `orders`, `inventory`, `identity` y `finance` se cerraron. Ver
 > [`2026-11-25-cierre-fase1.md`](./2026-11-25-cierre-fase1.md).
+>
+> **Actualización 2026-12-03:** el hallazgo A5 queda cerrado en los 11 servicios
+> restantes; el gateway consulta `/ready` de los 15 servicios con BD. Ver
+> [`2026-12-03-cierre-readiness.md`](./2026-12-03-cierre-readiness.md).
 
 ---
 

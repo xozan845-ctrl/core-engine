@@ -14,9 +14,10 @@ use http_body_util::BodyExt;
 use serde_json::{json, Value};
 
 /// Rutas que no usan el envelope: infraestructura, docs y binarios públicos.
-const RUTAS_SIN_ENVELOPE: [&str; 5] = [
+const RUTAS_SIN_ENVELOPE: [&str; 6] = [
     "/internal",
     "/health",
+    "/ready",
     "/metrics",
     "/docs",
     "/api/v2/storage/public",
@@ -123,6 +124,7 @@ mod tests {
     fn debe_excluir_las_rutas_de_infraestructura() {
         assert!(!ruta_lleva_envelope("/internal/partes"));
         assert!(!ruta_lleva_envelope("/health"));
+        assert!(!ruta_lleva_envelope("/ready"));
         assert!(!ruta_lleva_envelope("/metrics"));
         assert!(!ruta_lleva_envelope("/docs"));
         assert!(ruta_lleva_envelope("/api/v2/field/rutas"));

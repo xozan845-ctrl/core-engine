@@ -6,7 +6,7 @@ existente (R-AF-2). **No puede crecer**: `npm run baseline:guard` rechaza una
 entrada nueva y la suite `services-contract` falla si una entrada ya no
 corresponde a un hallazgo real (debe retirarse en el mismo PR que la corrige).
 
-Total: **29** entradas.
+Total: **18** entradas.
 
 ## cross-schema
 
@@ -39,21 +39,3 @@ Archivos que aún leen variables de entorno fuera de `config.rs`/`db.rs` (R-MS-5
 | `orders-service` | `pagos/webhooks.rs` |
 | `orders-service` | `pasarelas/pagadito.rs` |
 | `orders-service` | `pasarelas/tilopay.rs` |
-
-## readiness
-
-Servicios con base de datos que aún no exponen `/ready` (503 si una dependencia no está lista).
-
-| Servicio | Detalle |
-|---|---|
-| `analytics-service` | `ready` |
-| `commissions-service` | `ready` |
-| `field-service` | `ready` |
-| `item-service` | `ready` |
-| `logistics-service` | `ready` |
-| `market-intelligence-service` | `ready` |
-| `notifications-service` | `ready` |
-| `pricing-service` | `ready` |
-| `scheduling-service` | `ready` |
-| `storage-service` | `ready` |
-| `stores-service` | `ready` |
