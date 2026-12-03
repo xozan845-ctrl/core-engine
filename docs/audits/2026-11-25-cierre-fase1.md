@@ -63,3 +63,7 @@ Fase 2.
    de reserva de series con bloqueo.
 4. Añadir AsyncAPI y checks de las reglas críticas sin cobertura (R-AR-2..4,
    R-DI-2..5, R-DB-2..5).
+
+> **Actualización 2026-12-03:** el pendiente 1 (`/ready` en los 11 servicios
+> restantes) está cerrado; ver
+> [`2026-12-03-cierre-readiness.md`](./2026-12-03-cierre-readiness.md).
