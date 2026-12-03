@@ -22,11 +22,31 @@ export default defineSuite({
   rules: ['R-DS-5'],
   mode: 'repo',
   run: ({ test, assert }) => {
-    test('R-DS-5: el webhook bloquea loopback, privadas y redirecciones', () => {
+    test('R-DS-5: el webhook bloquea loopback, privadas, link-local y DNS rebinding', () => {
       const fuente = readText(WEBHOOKS);
       assert.match(fuente, /is_loopback/, 'no bloquea loopback');
       assert.match(fuente, /is_private/, 'no bloquea rangos privados IPv4');
       assert.match(fuente, /is_link_local/, 'no bloquea link-local');
+      assert.match(
+        fuente,
+        /dns_resolver\(/,
+        'el cliente no filtra la IP en el momento de la conexión',
+      );
+      assert.match(
+        fuente,
+        /struct ResolverWebhook/,
+        'no hay resolvedor DNS propio para DNS rebinding',
+      );
+      assert.match(
+        fuente,
+        /es_ip_publica/,
+        'no filtra direcciones internas resueltas por DNS',
+      );
+      assert.match(
+        fuente,
+        /to_ipv4_mapped/,
+        'no cubre IPv4 mapeada dentro de IPv6',
+      );
       assert.match(
         fuente,
         /redirect\(reqwest::redirect::Policy::none\(\)\)/,
