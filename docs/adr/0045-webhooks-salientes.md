@@ -45,8 +45,12 @@ de entregas.
 6. **Seguridad y ciclo de vida.**
    - En producción `WEBHOOK_HTTPS_OBLIGATORIO=true` exige HTTPS.
    - La exportación/purga del tenant incluye webhooks, entregas y plantillas.
-   - La validación de IP privada/DNS rebinding queda como endurecimiento
-     posterior (ver backlog); el alta es una operación de administrador.
+   - **Actualización 2026-12-03:** el filtro de IP privada/DNS rebinding está
+     implementado en el resolvedor DNS del cliente de webhooks
+     (`ResolverWebhook`): se rechazan loopback, privadas, link-local, CGNAT,
+     documentación, IPv6 ULA/NAT64 y IPv4 mapeada en el momento de la conexión.
+     La allowlist por tenant y el proxy de egreso siguen en el backlog; ver
+     [`2026-12-03-endurecimiento-ssrf-webhooks.md`](../audits/2026-12-03-endurecimiento-ssrf-webhooks.md).
 
 ## Consecuencias
 
