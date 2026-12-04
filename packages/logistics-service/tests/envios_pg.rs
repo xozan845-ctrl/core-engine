@@ -171,6 +171,7 @@ fn orden(order_id: &str, empresas: &[&str]) -> OrdenExterna {
                 producto_nombre: "Cafe".to_string(),
                 precio_unitario_cents: 1_500,
                 fulfillment: None,
+                vendedor_id: None,
             })
             .collect(),
         total: "30.00".to_string(),

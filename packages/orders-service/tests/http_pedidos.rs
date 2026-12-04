@@ -40,6 +40,15 @@ fn comprador() -> [(&'static str, &'static str); 3] {
     ]
 }
 
+fn vendedor() -> [(&'static str, &'static str); 4] {
+    [
+        ("x-user-id", "22222222-2222-2222-2222-222222222222"),
+        ("x-user-rol", "vendedor"),
+        ("x-user-email", "vendedor@test.dev"),
+        ("x-tenant", "11111111-1111-1111-1111-111111111111"),
+    ]
+}
+
 #[tokio::test]
 async fn debe_denegar_una_ruta_admin_a_un_comprador() {
     let mut request = Request::get("/api/v2/orders/admin/todas");
@@ -53,6 +62,66 @@ async fn debe_denegar_una_ruta_admin_a_un_comprador() {
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
     let valor: Value = serde_json::from_str(&cuerpo(response).await).expect("json");
     assert_eq!(valor["codigo"], "ACCESO_DENEGADO");
+}
+
+#[tokio::test]
+async fn debe_denegar_las_rutas_de_vendedor_a_un_comprador() {
+    for ruta in ["/api/v2/orders/cotizaciones", "/api/v2/orders/vendedor"] {
+        let mut request = Request::post(ruta).header("content-type", "application/json");
+        for (clave, valor) in comprador() {
+            request = request.header(clave, valor);
+        }
+        let response = app()
+            .oneshot(request.body(Body::from("{}")).expect("request"))
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{ruta}");
+    }
+}
+
+#[tokio::test]
+async fn debe_validar_la_cotizacion_antes_de_dependencias() {
+    let mut request =
+        Request::post("/api/v2/orders/cotizaciones").header("content-type", "application/json");
+    for (clave, valor) in vendedor() {
+        request = request.header(clave, valor);
+    }
+    let response = app()
+        .oneshot(
+            request
+                .body(Body::from(
+                    r#"{"items":[{"oferta_id":"44444444-4444-4444-4444-444444444444","cantidad":1}]}"#,
+                ))
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let valor: Value = serde_json::from_str(&cuerpo(response).await).expect("json");
+    assert_eq!(valor["codigo"], "VALIDACION");
+    assert_eq!(valor["detalles"][0]["campo"], "cliente_parte_id");
+}
+
+#[tokio::test]
+async fn debe_validar_la_venta_de_vendedor_antes_de_dependencias() {
+    let mut request =
+        Request::post("/api/v2/orders/vendedor").header("content-type", "application/json");
+    for (clave, valor) in vendedor() {
+        request = request.header(clave, valor);
+    }
+    let response = app()
+        .oneshot(
+            request
+                .body(Body::from(
+                    r#"{"items":[{"oferta_id":"44444444-4444-4444-4444-444444444444","cantidad":0}]}"#,
+                ))
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let valor: Value = serde_json::from_str(&cuerpo(response).await).expect("json");
+    assert_eq!(valor["codigo"], "VALIDACION");
 }
 
 #[tokio::test]
