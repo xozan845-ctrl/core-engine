@@ -57,9 +57,10 @@ flowchart LR
 3. **`promote.yml`** (manual) mueve una release publicada a `stage` o `prod`
    **por digest** (`@sha256:`), sin reconstruir (`R-CD-3`), con `dry_run` por defecto
    (`R-CD-8`) y `environment` como gate de producción (`R-CD-6`).
-4. **`deploy.yml`** (manual) arranca el compose del entorno y ejecuta el smoke
+4. **`deploy.yml`** (manual) levanta un stack efímero y ejecuta el smoke
    `GET /health` del gateway (`R-CD-12`): en `dev` construye; en `stage`/`prod`
-   consume `docker-compose.stage.yml` (stage) / `docker-compose.yml` (prod) de GHCR.
+   consume las imágenes de GHCR. **No despliega el host de producción**: eso se
+   hace con **Redeploy** en Dockploy después de `promote.yml`.
 
 ## Recetas
 
@@ -74,7 +75,9 @@ gh workflow run deploy.yml  -f environment=stage
 
 # 3) Promover a producción tras validar stage
 gh workflow run promote.yml -f environment=prod -f source=v1.0.0
-gh workflow run deploy.yml  -f environment=prod
+# 4) Redeploy manual en Dockploy -> environment "produccion"
+# 5) Verificar que el host quedó en la versión promovida
+npm run prod:drift
 ```
 
 ## Entornos y variables

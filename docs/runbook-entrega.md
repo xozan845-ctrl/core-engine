@@ -19,12 +19,12 @@ está repartido entre [`.github/README.md`](../.github/README.md),
 ```mermaid
 flowchart LR
     A[rama develop] -->|PR| B[staging]
-    B -->|push| SI["stage-images.yml\n14 imágenes :stage"]
+    B -->|push| SI["stage-images.yml\n16 imágenes :stage"]
     B -->|PR, CI verde| C[main]
-    C -->|git tag vX.Y.Z| R["release.yml\n14 imágenes + digests"]
+    C -->|git tag vX.Y.Z| R["release.yml\n16 imágenes + digests"]
     R -->|"promote.yml env=prod, source=vX.Y.Z"| P["GHCR :prod"]
-    SI --> DS[deploy.yml env=stage → docker-compose.stage.yml]
-    P --> DP[deploy.yml env=prod → docker-compose.yml]
+    SI --> DS["deploy.yml env=stage → stack efímero"]
+    P --> DP["Dockploy produccion → Redeploy manual"]
 ```
 
 Cada servicio se publica y se promueve con su propia imagen:
@@ -33,12 +33,15 @@ Cada servicio se publica y se promueve con su propia imagen:
 ghcr.io/xozan845-ctrl/core-engine-<servicio>:<tag|stage|prod>
 ```
 
-Servicios: `api-gateway`, `identity-service`, `item-service`, `stores-service`,
-`orders-service`, `logistics-service`, `scheduling-service`, `commissions-service`,
-`finance-service`, `field-service`, `market-intelligence-service`, `storage-service`,
-`notifications-service`, `analytics-service`
-(15 imágenes; `commissions` solo se despliega en stage y `market-intelligence` en
-stage y producción desde la Fase 6).
+Servicios: `api-gateway`, `identity-service`, `item-service`, `inventory-service`,
+`pricing-service`, `stores-service`, `orders-service`, `logistics-service`,
+`scheduling-service`, `commissions-service`, `finance-service`, `field-service`,
+`market-intelligence-service`, `storage-service`, `notifications-service`,
+`analytics-service` (16 imágenes en total).
+
+> `deploy.yml env=prod` levanta un stack **efímero en el runner** para validar
+> el compose; no despliega el host de producción. Producción se redespliega en
+> Dockploy después de que `promote.yml` mueva `:prod`.
 
 ---
 
@@ -101,28 +104,57 @@ artefacto, y **no** despliega.
 
 ---
 
-## 5. Paso 3 — Deploy (validar el arranque)
+## 5. Paso 3 — Deploy (stage y producción)
+
+### 5.1 Stage — stack efímero del runner
 
 ```bash
-gh workflow run deploy.yml -f environment=stage   # dev | stage | prod
+gh workflow run deploy.yml --ref staging -f environment=stage
 ```
 
-`deploy.yml` arranca el compose del entorno y espera el smoke `GET /health` del gateway,
-que comprueba readiness de **todos** los servicios (`R-CD-12`).
+`deploy.yml` arranca el compose de stage con las imágenes `:stage` ya
+promovidas, espera el smoke `GET /health` del gateway y ejecuta el flujo E2E
+(`R-CD-12`). Al terminar, hace teardown del stack.
 
-**En el host** (equivalente manual):
+**En un host de stage** (equivalente manual):
 
 ```bash
 docker compose -f docker-compose.stage.yml up -d
 curl -fsS http://localhost:8080/health
 (cd . && npm run demo)   # flujo real contra el entorno
-
-# Fijar una versión exacta por digest (trazabilidad)
-API_IMAGE_OVERRIDE=... docker compose -f docker-compose.yml up -d   # ver nota
 ```
 
-> `docker-compose.yml` y `docker-compose.stage.yml` referencian `:prod`/`:stage`.
-> Para fijar un digest concreto, edita la etiqueta del servicio o usa un override de compose.
+### 5.2 Producción — Dockploy
+
+`promote.yml` **solo mueve la etiqueta `:prod`**; no toca el host. El deploy
+real de producción se hace en Dockploy:
+
+1. Promover el tag publicado:
+
+   ```bash
+   gh workflow run promote.yml -f environment=prod -f source=vX.Y.Z -f dry_run=false
+   ```
+
+2. En Dockploy: proyecto `core-engine` → environment `produccion` →
+   **Redeploy**. El compose consume las imágenes `:prod` recién promovidas.
+
+3. Verificar (R-CD-12):
+
+   ```bash
+   curl -fsS https://api.kbcoleccion.com/health          # uptime reiniciado
+   curl -fsS -H "x-internal-key: $INTERNAL_API_KEY" \
+     https://api.kbcoleccion.com/ready                  # 200, todos los servicios ok
+   npm run prod:drift                                   # /version == último tag
+   npm run smoke:remote                                 # requiere SMOKE_ADMIN_*
+   ```
+
+> `deploy.yml env=prod` levanta un stack **local/efímero** en el runner para
+> validar el compose; su smoke apunta a `localhost` y **no** representa
+> producción. No lo uses como deploy de producción.
+
+> `GET /version` es público y solo devuelve el tag inyectado en el build
+> (`APP_VERSION`). Es la señal que usa `prod-drift.yml` para detectar que
+> `:prod` se promovió pero el host no se redesplegó.
 
 ---
 
@@ -147,6 +179,7 @@ gh workflow run promote.yml -f environment=prod -f source=v0.9.0
 | `release.yml` falla en `gate` | tag inválido, commit fuera de `main`, o sin `ci.yml` verde en el SHA | job `gate` |
 | `promote.yml` no publica | `dry_run: true` (por defecto), falta `packages: write`, o el Environment exige revisores | job `promote` |
 | `deploy.yml` agota el *health* | compose sin `.env` (variables del environment sin definir), GHCR sin credencial, o la etiqueta `:<env>` no existe aún | logs + `docker compose ps` |
+| Producción sigue en una versión anterior | `promote.yml` movió `:prod` pero no se pulsó **Redeploy** en Dockploy, o el auto-deploy quedó atrás | `npm run prod:drift`, Dockploy → `produccion` |
 | El gateway arranca pero `/health` no | algún servicio no llegó a `ready` (dependencia caída) | `docker compose logs <servicio>` |
 
 ---
@@ -155,7 +188,7 @@ gh workflow run promote.yml -f environment=prod -f source=v0.9.0
 
 - Workflows: [`.github/workflows/release.yml`](../.github/workflows/release.yml),
   [`promote.yml`](../.github/workflows/promote.yml), [`deploy.yml`](../.github/workflows/deploy.yml),
-  [`ci.yml`](../.github/workflows/ci.yml).
+  [`prod-drift.yml`](../.github/workflows/prod-drift.yml), [`ci.yml`](../.github/workflows/ci.yml).
 - Guía de automatización: [`.github/README.md`](../.github/README.md).
 - Reglas: [`R-CD-1..8`](./rules/cd/01-despliegue.md), [`R-CD-9..13`](./rules/cd/02-entornos.md),
   modelo de ramas en [`R-GE-*`](./rules/git/00-entornos.md).

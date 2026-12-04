@@ -53,6 +53,7 @@ mod tests {
     fn debe_abrir_solo_health_y_exigir_clave() {
         let config = config();
         assert!(autorizado(&HeaderMap::new(), "/health", &config));
+        assert!(autorizado(&HeaderMap::new(), "/version", &config));
         assert!(!autorizado(&HeaderMap::new(), "/ready", &config));
         assert!(!autorizado(&HeaderMap::new(), "/metrics", &config));
         let mut headers = HeaderMap::new();

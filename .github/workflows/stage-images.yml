@@ -82,6 +82,8 @@ jobs:
           push: true
           tags: ${{ steps.tags.outputs.tags }}
           provenance: true
+          build-args: |
+            APP_VERSION=stage-${{ github.sha }}
           labels: |
             org.opencontainers.image.title=core-engine-${{ matrix.service }}
             org.opencontainers.image.source=https://github.com/${{ github.repository }}

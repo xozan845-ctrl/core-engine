@@ -39,6 +39,9 @@ roles (R-GW-3). Se elimina el bypass Bearer del Basic porque ya no hay Basic.
 ### 2. Diagnóstico mínimo, sin gate de borde
 
 - `/health`: siempre público (liveness de Docker/Dockploy).
+- `/version`: siempre público; solo expone el tag de release (`APP_VERSION`)
+  para detectar drift de producción. No incluye commit, configuración ni
+  credenciales.
 - `/ready`: requiere `x-internal-key` salvo `READY_PUBLIC=true` (solo desarrollo).
 - `/docs`, `/docs-json`, `/docs-yaml`, `/metrics`: requieren `x-internal-key`
   salvo `DIAGNOSTICOS_PUBLICOS=true`; en caso contrario responden `404`.
