@@ -76,6 +76,15 @@ pub struct ComandoCrear {
     pub segmento_codigo: Option<String>,
     #[serde(default)]
     pub cupon_codigo: Option<String>,
+    /// Restricciones internas para ventas creadas por un actor distinto del
+    /// comprador (vendedor/empresario). No se deserializan del request público.
+    #[serde(skip)]
+    pub empresa_esperada: Option<String>,
+    #[serde(skip)]
+    pub vendedor_esperado: Option<String>,
+    /// Comprador efectivo de la orden; si falta se usa el actor que ejecuta.
+    #[serde(skip)]
+    pub comprador_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

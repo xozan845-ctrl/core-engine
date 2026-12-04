@@ -74,6 +74,26 @@ impl Checkout {
         let ofertas = self.clientes.ofertas(&ids).await;
         let por_id: HashMap<String, OfertaExterna> =
             ofertas.into_iter().map(|o| (o.id.clone(), o)).collect();
+        if let Some(empresa) = comando.empresa_esperada.as_deref() {
+            if let Some(oferta) = por_id.values().find(|oferta| oferta.empresa_id != empresa) {
+                return Err(ApiError::acceso_denegado(format!(
+                    "La oferta {} no pertenece a tu empresa.",
+                    oferta.id
+                )));
+            }
+        }
+        if let Some(vendedor) = comando.vendedor_esperado.as_deref() {
+            if let Some(oferta) = por_id
+                .values()
+                .find(|oferta| oferta.vendedor_id.as_deref() != Some(vendedor))
+            {
+                return Err(ApiError::acceso_denegado(format!(
+                    "La oferta {} no pertenece a tus ventas.",
+                    oferta.id
+                )));
+            }
+        }
+        let comprador_id = comando.comprador_id.as_deref().unwrap_or(cliente_id);
         let precios = self.resolver_precios(&agrupados, &por_id, comando).await?;
 
         let mut items: Vec<ItemOrden> = Vec::new();
@@ -356,7 +376,7 @@ impl Checkout {
                         empresa_id: item.empresa_id.clone(),
                         item_id: item.item_id.clone(),
                         sku: item.sku.clone(),
-                        comprador_id: cliente_id.to_string(),
+                        comprador_id: comprador_id.to_string(),
                         cliente_parte_id: comando.cliente_parte_id.clone(),
                         recurso_url: url_digital
                             .get(&item.oferta_id)
@@ -432,7 +452,7 @@ impl Checkout {
         let resumen = resumen_fulfillment(&items);
         let evento_payload = json!({
             "order_id": order_id,
-            "comprador_id": cliente_id,
+            "comprador_id": comprador_id,
             "cliente_parte_id": comando.cliente_parte_id,
             "items": items,
             "total_cents": total,
@@ -455,7 +475,7 @@ impl Checkout {
             "ocurrido_en": creado_en,
             "data": {
                 "order_id": order_id,
-                "comprador_id": cliente_id,
+                "comprador_id": comprador_id,
                 "cliente_parte_id": comando.cliente_parte_id,
                 "items": items,
                 "total_cents": total,
@@ -519,7 +539,7 @@ impl Checkout {
         Ok(OrderView {
             id: order_id,
             vendedor_id: primer_item.and_then(|i| i.vendedor_id.clone()),
-            comprador_id: cliente_id.to_string(),
+            comprador_id: comprador_id.to_string(),
             parte_id: comando.cliente_parte_id.clone(),
             tienda_id: primer_item.map(|i| i.tienda_id.clone()).unwrap_or_default(),
             negocio_id,
