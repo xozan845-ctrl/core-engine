@@ -2,6 +2,7 @@
 //! transiciones del ciclo de vida de la orden.
 
 use crate::auth::{UsuarioContexto, ROLES_ORDEN};
+use crate::clients::OrdenExterna;
 use crate::envios::{envio_json, validar_estado_envio, validar_estado_orden};
 use crate::errors::ApiError;
 use crate::http::Cuerpo;
@@ -139,6 +140,20 @@ fn validar_avanzar_envio(cuerpo: &Value) -> Result<(String, Option<String>), Api
     Ok((estado, motivo))
 }
 
+fn validar_orden_del_vendedor(orden: &OrdenExterna, usuario_id: &str) -> Result<(), ApiError> {
+    if orden
+        .items
+        .iter()
+        .any(|item| item.vendedor_id.as_deref() == Some(usuario_id))
+    {
+        Ok(())
+    } else {
+        Err(ApiError::acceso_denegado(
+            "La orden no pertenece a tus ventas.",
+        ))
+    }
+}
+
 /// `PATCH /api/v2/orders/{id}/estado` (Tabla 21: JWT admin/logística).
 pub async fn avanzar_estado_orden(
     State(state): State<AppState>,
@@ -152,6 +167,15 @@ pub async fn avanzar_estado_orden(
     // Chequeo del controlador original: el pipe ya validó el enum, así que en
     // HTTP es inalcanzable; se conserva por paridad estructural.
     validar_estado_orden(&estado)?;
+
+    if usuario.rol == "vendedor" {
+        let orden = state
+            .envios
+            .consultar_orden(&id)
+            .await?
+            .ok_or_else(|| ApiError::no_encontrado("Orden", &id))?;
+        validar_orden_del_vendedor(&orden, &usuario.user_id)?;
+    }
 
     if usuario.rol == "empresario" || usuario.rol_empresa_id.is_some() {
         let tenant = usuario.tenant()?.to_string();
@@ -321,6 +345,40 @@ mod tests {
         assert!(ROLES_FLOTA.contains(&"operativo"));
         assert_eq!(ROLES_ADMIN, ["super_admin", "admin"]);
         assert_eq!(ROLES_EMPRESA, ["empresario"]);
+        assert!(ROLES_ORDEN.contains(&"vendedor"));
         assert!(crate::auth::ROLES_LOGISTICA.contains(&"supervisor"));
+    }
+
+    #[test]
+    fn debe_exigir_que_la_orden_sea_del_vendedor() {
+        use crate::clients::{OrdenExterna, OrdenItemExterna};
+
+        let mut orden = OrdenExterna {
+            id: "o-1".into(),
+            comprador_id: "c-1".into(),
+            parte_id: None,
+            items: vec![OrdenItemExterna {
+                empresa_id: "e-1".into(),
+                negocio_id: None,
+                sku: "SKU-1".into(),
+                cantidad: 1,
+                producto_nombre: "Producto".into(),
+                precio_unitario_cents: 100,
+                fulfillment: None,
+                vendedor_id: Some("v-1".into()),
+            }],
+            total: "1.00".into(),
+            total_cents: 100,
+            estado: "pagada".into(),
+        };
+        assert!(validar_orden_del_vendedor(&orden, "v-1").is_ok());
+        assert_eq!(
+            validar_orden_del_vendedor(&orden, "v-2")
+                .expect_err("orden ajena")
+                .codigo,
+            "ACCESO_DENEGADO"
+        );
+        orden.items[0].vendedor_id = None;
+        assert!(validar_orden_del_vendedor(&orden, "v-1").is_err());
     }
 }

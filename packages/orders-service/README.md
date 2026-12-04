@@ -326,11 +326,19 @@ No pasa por el gateway.
 
 | Método | Ruta | Actor |
 |---|---|---|
+| POST | `/orders/cotizaciones` | empresario/vendedor (crea la cotización para una parte) |
+| POST | `/orders/vendedor` | empresario/vendedor (registra una venta; fuerza tipo compra) |
 | POST | `/orders/{id}/cotizacion/enviar` | vendedor/empresario/admin |
 | POST | `/orders/{id}/cotizacion/aceptar` | comprador |
 | POST | `/orders/{id}/cotizacion/rechazar` | comprador |
 
 Aceptar una cotización genera la orden de compra y dispara el flujo normal.
+
+> `PATCH /orders/{id}/estado` **no** vive en `orders-service`: el gateway lo
+> enruta a `logistics-service`, que valida el subconjunto de estados
+> operativos, el tenant y el POD; luego llama a
+> `/internal/orders/{id}/transicion`. Así se evita saltarse el pago o la
+> logística con un cambio de estado genérico.
 
 ---
 
@@ -412,8 +420,8 @@ Aceptar una cotización genera la orden de compra y dispara el flujo normal.
 
 | Área | Rutas |
 |---|---|
-| Órdenes | `POST/GET /orders`; `GET /orders/{id}`, `/{id}/timeline`; `GET /orders/{admin/todas,vendedor/mis-ventas,tienda/{id},empresa,empresa/resumen}` |
-| Cotización | `POST /orders/{id}/cotizacion/{enviar,aceptar,rechazar}` |
+| Órdenes | `POST/GET /orders`; `POST /orders/{cotizaciones,vendedor}`; `GET /orders/{id}`, `/{id}/timeline`; `GET /orders/{admin/todas,vendedor/mis-ventas,tienda/{id},empresa,empresa/resumen}` |
+| Cotización | `POST /orders/cotizaciones`; `POST /orders/vendedor`; `POST /orders/{id}/cotizacion/{enviar,aceptar,rechazar}` |
 | Carrito | `GET/DELETE /carrito`; `POST /carrito/items`; `PATCH/DELETE /carrito/items/{ofertaId}` |
 | Pagos | `GET /orders/metodos-pago`; `POST/PATCH /admin/metodos-pago`; `GET /admin/pagos`; `POST /admin/pagos/{id}/{confirmar,rechazar,reembolsar,contracargo,conciliar}` |
 | Tipos/fulfillment | `GET/POST/PATCH /admin/tipos-orden`; `POST/DELETE .../transiciones`; `GET /orders/fulfillments`; `POST/PATCH /admin/fulfillments` |

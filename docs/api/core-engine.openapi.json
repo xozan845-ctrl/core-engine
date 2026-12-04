@@ -18521,7 +18521,7 @@
             "bearer": []
           }
         ],
-        "summary": "Avanzar el estado de una orden (logística o empresario de la empresa)",
+        "summary": "Avanzar el estado de una orden (logística, empresario o vendedor dueño)",
         "tags": [
           "Logística"
         ]
@@ -25220,6 +25220,140 @@
         "summary": "Emitir o reintentar la nota de crédito de una devolución",
         "tags": [
           "Devoluciones"
+        ]
+      }
+    },
+    "/api/v2/orders/cotizaciones": {
+      "post": {
+        "operationId": "PedidosController_crearCotizacion",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "description": "Clave opaca para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "El tipo de orden lo fija el servidor; cliente_parte_id identifica al comprador.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateQuoteCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Orden creada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/OrderViewResponseDto"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/MetaRespuesta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Cuerpo inválido (VALIDACION)."
+          },
+          "403": {
+            "description": "Rol o empresa no autorizada (ACCESO_DENEGADO)."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Crear una cotización para una parte (empresario/vendedor)",
+        "tags": [
+          "Pedidos"
+        ]
+      }
+    },
+    "/api/v2/orders/vendedor": {
+      "post": {
+        "operationId": "PedidosController_crearVentaVendedor",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "description": "Clave opaca para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "El tipo de orden lo fija el servidor en compra; el vendedor solo puede usar ofertas de su empresa.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSellerSaleCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Orden creada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/OrderViewResponseDto"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/MetaRespuesta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Cuerpo inválido (VALIDACION)."
+          },
+          "403": {
+            "description": "Rol o empresa no autorizada (ACCESO_DENEGADO)."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Registrar una venta de vendedor (empresario/vendedor)",
+        "tags": [
+          "Pedidos"
         ]
       }
     },
@@ -46626,6 +46760,101 @@
           }
         },
         "description": "Indica tarjeta y recompensa por id o por código"
+      },
+      "CreateQuoteCommand": {
+        "type": "object",
+        "description": "Cotización para una parte compradora. El servidor fija tipo_orden=cotizacion.",
+        "properties": {
+          "cliente_parte_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Parte compradora de la cotización (obligatoria)."
+          },
+          "items": {
+            "description": "Artículos de la orden",
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/ItemOrdenRequestDto"
+            }
+          },
+          "metodo_pago": {
+            "type": "string",
+            "description": "Código de un método de pago activo (orders.metodos_pago). Credito requiere cliente_parte_id con cupo.",
+            "default": "simulado"
+          },
+          "moneda_pago": {
+            "type": "string",
+            "description": "Moneda de pago explícita; si difiere de la orden se usa la tasa publicada en finance.",
+            "example": "USD"
+          },
+          "lista_precio_codigo": {
+            "type": "string",
+            "description": "Lista de precios por codigo (sustituye el precio base del item)",
+            "example": "mayorista"
+          },
+          "segmento_codigo": {
+            "type": "string",
+            "description": "Segmento de precio; se resuelve a su lista activa",
+            "example": "mayorista"
+          },
+          "cupon_codigo": {
+            "type": "string",
+            "description": "Código de cupón aplicado al total",
+            "nullable": true
+          }
+        },
+        "required": [
+          "cliente_parte_id",
+          "items"
+        ]
+      },
+      "CreateSellerSaleCommand": {
+        "type": "object",
+        "description": "Venta registrada por un vendedor/empresario. El servidor fija tipo_orden=compra.",
+        "properties": {
+          "cliente_parte_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Parte compradora; opcional para ventas de mostrador."
+          },
+          "items": {
+            "description": "Artículos de la orden",
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/ItemOrdenRequestDto"
+            }
+          },
+          "metodo_pago": {
+            "type": "string",
+            "description": "Código de un método de pago activo (orders.metodos_pago). Credito requiere cliente_parte_id con cupo.",
+            "default": "simulado"
+          },
+          "moneda_pago": {
+            "type": "string",
+            "description": "Moneda de pago explícita; si difiere de la orden se usa la tasa publicada en finance.",
+            "example": "USD"
+          },
+          "lista_precio_codigo": {
+            "type": "string",
+            "description": "Lista de precios por codigo (sustituye el precio base del item)",
+            "example": "mayorista"
+          },
+          "segmento_codigo": {
+            "type": "string",
+            "description": "Segmento de precio; se resuelve a su lista activa",
+            "example": "mayorista"
+          },
+          "cupon_codigo": {
+            "type": "string",
+            "description": "Código de cupón aplicado al total",
+            "nullable": true
+          }
+        },
+        "required": [
+          "items"
+        ]
       },
       "CuponRequestDto": {
         "type": "object",
