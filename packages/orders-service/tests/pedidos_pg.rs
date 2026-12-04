@@ -832,6 +832,46 @@ async fn debe_crear_orden_con_evento_y_outbox() {
 }
 
 #[tokio::test]
+async fn debe_rechazar_una_venta_de_vendedor_sobre_ofertas_de_otra_empresa() {
+    let _guard = DB_LOCK.lock().await;
+    let Some(db) = con_bd().await else { return };
+    let (checkout, _, _) = infra(db, 10);
+    let mut comando = compra(1);
+    comando.empresa_esperada = Some("99999999-9999-4999-8999-999999999999".to_string());
+    let error = checkout
+        .ejecutar(&comando, VENDEDOR)
+        .await
+        .expect_err("otra empresa");
+    assert_eq!(error.codigo, "ACCESO_DENEGADO");
+}
+
+#[tokio::test]
+async fn debe_rechazar_una_venta_de_vendedor_sobre_ofertas_ajenas() {
+    let _guard = DB_LOCK.lock().await;
+    let Some(db) = con_bd().await else { return };
+    let (checkout, _, _) = infra(db, 10);
+    let mut comando = compra(1);
+    comando.vendedor_esperado = Some("99999999-9999-4999-8999-999999999999".to_string());
+    let error = checkout
+        .ejecutar(&comando, VENDEDOR)
+        .await
+        .expect_err("otro vendedor");
+    assert_eq!(error.codigo, "ACCESO_DENEGADO");
+}
+
+#[tokio::test]
+async fn debe_usar_el_comprador_indicado_en_la_venta_del_vendedor() {
+    let _guard = DB_LOCK.lock().await;
+    let Some(db) = con_bd().await else { return };
+    let (checkout, _, _) = infra(db, 10);
+    let mut comando = compra(1);
+    comando.comprador_id = Some(COMPRADOR.to_string());
+    let orden = checkout.ejecutar(&comando, VENDEDOR).await.expect("venta");
+    assert_eq!(orden.comprador_id, COMPRADOR);
+    assert_eq!(orden.vendedor_id.as_deref(), Some(VENDEDOR));
+}
+
+#[tokio::test]
 async fn debe_calcular_iva_por_linea_con_precios_incluidos() {
     let _guard = DB_LOCK.lock().await;
     let Some(db) = con_bd().await else { return };

@@ -21,6 +21,8 @@ pub struct OrdenItemExterna {
     pub precio_unitario_cents: i64,
     #[serde(default)]
     pub fulfillment: Option<String>,
+    #[serde(default)]
+    pub vendedor_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
