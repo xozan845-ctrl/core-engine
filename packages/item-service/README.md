@@ -154,10 +154,10 @@ servicio. La capacidad `catalogo_items` debe estar activa.
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| GET | `/api/v2/catalog/items` | Listar items unificados (paginado, filtros por tipo/estado/categoría) |
+| GET | `/api/v2/catalog/items` | Listar items unificados (paginado, filtros; `?enriquecido=true` compone precio/stock) |
 | POST | `/api/v2/catalog/items` | Crear item (producto/servicio/alquiler) |
 | POST | `/api/v2/catalog/items/alquileres` | Crear item de alquiler |
-| GET | `/api/v2/catalog/items/{id}` | Detalle unificado con proyecciones de precio/stock |
+| GET | `/api/v2/catalog/items/{id}` | Detalle unificado; `?enriquecido=true` compone precio/stock |
 | PATCH | `/api/v2/catalog/items/{id}` | Editar item |
 | DELETE | `/api/v2/catalog/items/{id}` | Baja lógica |
 | POST | `/api/v2/catalog/items/{id}/variantes` | Agregar variante |
@@ -177,10 +177,11 @@ servicio. La capacidad `catalogo_items` debe estar activa.
 
 ### Proyecciones de lectura
 
-El detalle y listado público enriquecen el item con `precio` y `stock`
-obtenidos de `pricing` e `inventory`. Si un servicio de proyección no responde,
-la lectura devuelve el item sin ese campo o con error controlado según el
-endpoint; nunca inventa valores.
+El listado y detalle públicos **no** devuelven `precio`/`stock` por defecto.
+Con `?enriquecido=true`, el listado los compone en una sola llamada batch a
+`pricing` y una a `inventory`; el detalle usa las APIs internas de un item. Si
+un servicio de proyección no responde, el campo queda en `null`; nunca se
+inventa un precio o stock en cero.
 
 ---
 

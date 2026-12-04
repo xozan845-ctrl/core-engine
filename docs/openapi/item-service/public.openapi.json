@@ -47,7 +47,7 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/ItemResponseDto"
+                      "$ref": "#/components/schemas/CatalogoItemResponseDto"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/MetaRespuesta"
@@ -107,6 +107,18 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "name": "enriquecido",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            },
+            "description": "Compone precio base (pricing) y stock (inventory) en el item."
           }
         ],
         "responses": {
@@ -122,7 +134,7 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/ItemResponseDto"
+                      "$ref": "#/components/schemas/CatalogoItemResponseDto"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/MetaRespuesta"
@@ -181,7 +193,7 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/ItemResponseDto"
+                      "$ref": "#/components/schemas/CatalogoItemResponseDto"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/MetaRespuesta"
@@ -249,7 +261,7 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/ItemResponseDto"
+                      "$ref": "#/components/schemas/CatalogoItemResponseDto"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/MetaRespuesta"
@@ -345,7 +357,7 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/ItemResponseDto"
+                      "$ref": "#/components/schemas/CatalogoItemResponseDto"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/MetaRespuesta"
@@ -409,7 +421,20 @@
     "/api/v2/catalog/items": {
       "get": {
         "operationId": "ItemsController_listar",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "enriquecido",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            },
+            "description": "Compone precio base (pricing) y stock (inventory) en cada item."
+          }
+        ],
         "responses": {
           "200": {
             "description": "",
@@ -423,7 +448,7 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/PaginaItemsResponseDto"
+                      "$ref": "#/components/schemas/PaginaCatalogoItemsResponseDto"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/MetaRespuesta"
@@ -470,7 +495,7 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/ItemResponseDto"
+                      "$ref": "#/components/schemas/CatalogoItemResponseDto"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/MetaRespuesta"
@@ -519,7 +544,7 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/ItemResponseDto"
+                      "$ref": "#/components/schemas/CatalogoItemResponseDto"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/MetaRespuesta"
@@ -3130,7 +3155,7 @@
           "es_principal"
         ]
       },
-      "ItemResponseDto": {
+      "CatalogoItemResponseDto": {
         "type": "object",
         "properties": {
           "extensiones": {
@@ -3170,6 +3195,16 @@
           "costo": {
             "type": "string",
             "example": "500.00"
+          },
+          "precio": {
+            "type": "string",
+            "nullable": true,
+            "description": "Precio base resuelto por pricing cuando enriquecido=true; null si no está disponible."
+          },
+          "stock": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Stock disponible resuelto por inventory cuando enriquecido=true; null si no está disponible."
           },
           "track_inventory": {
             "type": "boolean"
@@ -3855,13 +3890,13 @@
           "paginas"
         ]
       },
-      "PaginaItemsResponseDto": {
+      "PaginaCatalogoItemsResponseDto": {
         "type": "object",
         "properties": {
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/ItemResponseDto"
+              "$ref": "#/components/schemas/CatalogoItemResponseDto"
             }
           },
           "total": {
