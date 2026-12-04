@@ -69,8 +69,8 @@ cambio).
 ## 5. Pendiente
 
 1. **Redesplegar producción** en Dockploy (`core-engine` → `produccion` →
-   Redeploy) después de promover `v1.16.2`; verificar `/version` y
-   `npm run prod:drift`.
+   Redeploy) después de promover la release que incluya este cambio
+   (`v1.17.0` o posterior); verificar `/version` y `npm run prod:drift`.
 2. Configurar `SMOKE_ADMIN_EMAIL`/`SMOKE_ADMIN_PASSWORD` en el environment
    `prod` para el smoke remoto real.
 3. Revisar por qué el auto-deploy de Dockploy no aplicó `v1.15.0` (credencial
