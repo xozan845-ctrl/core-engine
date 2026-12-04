@@ -46,6 +46,8 @@ const RECHAZAR_COTIZACION: &[ReglaCampo] = &[campo(
 pub fn rutas() -> Router<AppState> {
     Router::new()
         .route("/api/v2/orders", post(crear).get(mis_ordenes))
+        .route("/api/v2/orders/cotizaciones", post(crear_cotizacion))
+        .route("/api/v2/orders/vendedor", post(crear_venta_vendedor))
         .route("/api/v2/orders/admin/todas", get(todas))
         .route("/api/v2/orders/vendedor/mis-ventas", get(mis_ventas))
         .route("/api/v2/orders/tienda/{tienda_id}", get(por_tienda))
@@ -93,6 +95,94 @@ async fn crear(
         .ejecutar(&comando, &usuario.user_id)
         .await?;
     created(orden)
+}
+
+async fn crear_cotizacion(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Cuerpo(cuerpo): Cuerpo,
+) -> Result<Response, ApiError> {
+    let usuario = super::autorizar(&headers, &["empresario", "vendedor"], &["ordenes.leer"])?;
+    let mut comando = comando_cotizacion(cuerpo)?;
+    super::exigir_capacidades(&state, &usuario, &["cotizaciones"]).await?;
+    restringir_a_actor(&mut comando, &usuario)?;
+    let orden = state
+        .checkout()?
+        .ejecutar(&comando, &usuario.user_id)
+        .await?;
+    created(orden)
+}
+
+async fn crear_venta_vendedor(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Cuerpo(cuerpo): Cuerpo,
+) -> Result<Response, ApiError> {
+    let usuario = super::autorizar(&headers, &["empresario", "vendedor"], &["ordenes.leer"])?;
+    let mut comando = comando_venta_vendedor(cuerpo)?;
+    restringir_a_actor(&mut comando, &usuario)?;
+    let orden = state
+        .checkout()?
+        .ejecutar(&comando, &usuario.user_id)
+        .await?;
+    created(orden)
+}
+
+/// El tipo lo decide la ruta, no el cliente; `cliente_parte_id` identifica al
+/// comprador de la cotización.
+fn comando_cotizacion(mut cuerpo: Value) -> Result<ComandoCrear, ApiError> {
+    if let Some(objeto) = cuerpo.as_object_mut() {
+        objeto.insert("tipo_orden".into(), json!("cotizacion"));
+    }
+    if cuerpo
+        .get("cliente_parte_id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .is_empty()
+    {
+        return Err(ApiError::validacion(json!([
+            {"campo": "cliente_parte_id", "restricciones": ["isUuid"]}
+        ])));
+    }
+    parsear_comando(cuerpo)
+}
+
+/// La venta de vendedor siempre es una compra; el cliente no puede convertirla
+/// en cotización ni en reserva por esta ruta.
+fn comando_venta_vendedor(mut cuerpo: Value) -> Result<ComandoCrear, ApiError> {
+    if let Some(objeto) = cuerpo.as_object_mut() {
+        objeto.insert("tipo_orden".into(), json!("compra"));
+    }
+    parsear_comando(cuerpo)
+}
+
+fn parsear_comando(cuerpo: Value) -> Result<ComandoCrear, ApiError> {
+    validar(CREAR_ORDEN, &cuerpo)?;
+    let mut comando: ComandoCrear = serde_json::from_value(cuerpo)
+        .map_err(|_| ApiError::validacion(json!([{"campo": "items", "restricciones": []}])))?;
+    if let Some(items) = comando.items.as_ref() {
+        if !items_validas(items) {
+            return Err(ApiError::validacion(json!([
+                {"campo": "items", "restricciones": []}
+            ])));
+        }
+    }
+    comando.usar_carrito = false;
+    Ok(comando)
+}
+
+/// Restringe la venta al tenant del actor y, si es vendedor, a sus propias
+/// ofertas. El comprador efectivo es la parte indicada en el cuerpo.
+fn restringir_a_actor(
+    comando: &mut ComandoCrear,
+    usuario: &UsuarioContexto,
+) -> Result<(), ApiError> {
+    comando.empresa_esperada = Some(usuario.tenant()?.to_string());
+    if usuario.rol == "vendedor" {
+        comando.vendedor_esperado = Some(usuario.user_id.clone());
+    }
+    comando.comprador_id = comando.cliente_parte_id.clone();
+    Ok(())
 }
 
 async fn enviar_cotizacion(
@@ -520,4 +610,74 @@ fn items_validas(items: &[LineaEntrada]) -> bool {
                 .map(|config| config.is_null() || config.is_object())
                 .unwrap_or(true)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    const PARTE: &str = "11111111-1111-4111-8111-111111111111";
+    const OFERTA: &str = "22222222-2222-4222-8222-222222222222";
+
+    fn linea() -> Value {
+        json!([{"oferta_id": OFERTA, "cantidad": 1, "fulfillment": "none"}])
+    }
+
+    #[test]
+    fn la_cotizacion_fuerza_el_tipo_y_exige_la_parte() {
+        let comando = comando_cotizacion(json!({
+            "cliente_parte_id": PARTE,
+            "tipo_orden": "compra",
+            "items": linea(),
+        }))
+        .expect("cotizacion");
+        assert_eq!(comando.tipo_orden, "cotizacion");
+        assert_eq!(comando.cliente_parte_id.as_deref(), Some(PARTE));
+        assert!(!comando.usar_carrito);
+
+        let error = comando_cotizacion(json!({"items": linea()})).expect_err("sin parte");
+        assert_eq!(error.codigo, "VALIDACION");
+    }
+
+    #[test]
+    fn la_venta_de_vendedor_siempre_es_compra() {
+        let comando = comando_venta_vendedor(json!({
+            "tipo_orden": "cotizacion",
+            "items": linea(),
+        }))
+        .expect("venta");
+        assert_eq!(comando.tipo_orden, "compra");
+        assert!(!comando.usar_carrito);
+    }
+
+    #[test]
+    fn restringe_la_venta_al_tenant_y_al_vendedor() {
+        let mut comando = comando_venta_vendedor(json!({
+            "cliente_parte_id": PARTE,
+            "items": linea(),
+        }))
+        .expect("venta");
+        let vendedor = UsuarioContexto {
+            user_id: "v-1".to_string(),
+            rol: "vendedor".to_string(),
+            tenant_id: Some("e-1".to_string()),
+            ..Default::default()
+        };
+        restringir_a_actor(&mut comando, &vendedor).expect("restriccion");
+        assert_eq!(comando.empresa_esperada.as_deref(), Some("e-1"));
+        assert_eq!(comando.vendedor_esperado.as_deref(), Some("v-1"));
+        assert_eq!(comando.comprador_id.as_deref(), Some(PARTE));
+
+        let empresario = UsuarioContexto {
+            user_id: "e-1-user".to_string(),
+            rol: "empresario".to_string(),
+            tenant_id: Some("e-1".to_string()),
+            ..Default::default()
+        };
+        let mut comando = comando_venta_vendedor(json!({"items": linea()})).expect("venta");
+        restringir_a_actor(&mut comando, &empresario).expect("restriccion");
+        assert_eq!(comando.empresa_esperada.as_deref(), Some("e-1"));
+        assert!(comando.vendedor_esperado.is_none());
+    }
 }

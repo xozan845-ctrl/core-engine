@@ -33,7 +33,13 @@ pub const ROLES_LOGISTICA: [&str; 6] = [
 ];
 
 /// Roles del endpoint de transición de órdenes.
-pub const ROLES_ORDEN: [&str; 4] = ["super_admin", "empresario", "admin", "logistica"];
+pub const ROLES_ORDEN: [&str; 5] = [
+    "super_admin",
+    "empresario",
+    "vendedor",
+    "admin",
+    "logistica",
+];
 
 pub const TENANT_HEADER: &str = "x-tenant";
 

@@ -153,7 +153,9 @@ pub fn politicas() -> &'static [Politica] {
             p(r"^/api/v2/vendedores/", &["GET", "POST", "PATCH", "PUT", "DELETE"], Some(vec![VENDEDOR, EMPRESARIO])),
             p(r"^/api/v2/orders$", &["POST"], Some(vec![COMPRADOR])),
             p(r"^/api/v2/orders$", &["GET"], Some(vec![COMPRADOR])),
-            p(r"^/api/v2/orders/[^/]+/estado$", &["PATCH", "POST"], Some(vec![SUPER_ADMIN, EMPRESARIO, ADMIN, LOGISTICA])),
+            p(r"^/api/v2/orders/cotizaciones$", &["POST"], Some(vec![EMPRESARIO, VENDEDOR])),
+            p(r"^/api/v2/orders/vendedor$", &["POST"], Some(vec![EMPRESARIO, VENDEDOR])),
+            p(r"^/api/v2/orders/[^/]+/estado$", &["PATCH", "POST"], Some(vec![SUPER_ADMIN, EMPRESARIO, VENDEDOR, ADMIN, LOGISTICA])),
             p(r"^/api/v2/orders/[^/]+/cotizacion/enviar$", &["POST"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO, VENDEDOR])),
             p(r"^/api/v2/orders/[^/]+/cotizacion/(aceptar|rechazar)$", &["POST"], Some(vec![COMPRADOR])),
             p(r"^/api/v2/orders/admin/todas$", &["GET"], Some(vec![SUPER_ADMIN, ADMIN])),
@@ -309,5 +311,18 @@ mod tests {
             negocio_activo.roles.as_ref().map(Vec::len),
             Some(ROLES.len())
         );
+        let cotizacion =
+            encontrar_politica("/api/v2/orders/cotizaciones", "POST").expect("cotizaciones");
+        assert_eq!(cotizacion.roles, Some(vec![EMPRESARIO, VENDEDOR]));
+        let venta_vendedor =
+            encontrar_politica("/api/v2/orders/vendedor", "POST").expect("venta vendedor");
+        assert_eq!(venta_vendedor.roles, Some(vec![EMPRESARIO, VENDEDOR]));
+        let estado_orden =
+            encontrar_politica("/api/v2/orders/o-1/estado", "PATCH").expect("estado orden");
+        assert!(estado_orden
+            .roles
+            .as_deref()
+            .unwrap_or(&[])
+            .contains(&VENDEDOR));
     }
 }
