@@ -53,7 +53,7 @@ cambia con esta decisión.
 | Proxy | query conservada, redirects manuales (301 de slug con `Location`), timeout configurable, 504 `DESTINO_TIMEOUT` y 502 `DESTINO_NO_DISPONIBLE` |
 | Media pública | solo `GET`/`HEAD` sobre `/api/v2/storage/public/objetos/<uuid>`; `Range` y streaming sin decodificar |
 | Borde | CORS por whitelist sin credenciales; cabeceras de hardening A05; rate limit por IP y cubo |
-| Diagnóstico | `/health` público; `/ready`, `/docs*` y `/metrics` con clave interna salvo `READY_PUBLIC`/`DIAGNOSTICOS_PUBLICOS` |
+| Diagnóstico | `/health` y `/version` públicos; `/ready`, `/docs*` y `/metrics` con clave interna salvo `READY_PUBLIC`/`DIAGNOSTICOS_PUBLICOS` |
 | Readiness | lista por `ENTORNO` (`stage`/`staging` añade `commissions`); `200` solo si todos responden `ok`; caché `READY_CACHE_MS` |
 | Runtime | puerto 3000; mismas variables de entorno; fail-fast sin `JWT_SECRET` en producción |
 

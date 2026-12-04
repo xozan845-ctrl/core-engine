@@ -91,12 +91,18 @@ Pasos:
    hacia él. Nunca publicar `8080:8080` en todas las interfaces: saltaría TLS y
    el propio proxy. Red aislada por environment (lo gestiona Dockploy).
 7. **Healthcheck/Readiness**: `GET /health` (liveness del gateway; lo usa el
-   healthcheck de Dockploy, siempre abierto) y `GET /ready` (readiness agregada:
-   responde **503** si algún microservicio del entorno desplegado no está `ok`;
-   son 11 en producción y 12 en stage porque incluye `inventory-service` (ADR-0018) y `commissions-service` (ADR-37);
+   healthcheck de Dockploy, siempre abierto), `GET /version` (público; solo el
+   tag de release, usado por `prod:drift`) y `GET /ready` (readiness agregada:
+   responde **503** si algún servicio del entorno desplegado no está `ok`; son
+   15 servicios en stage y producción, los mismos que define el gateway;
    lo usa el smoke, R-CD-12). `/ready` exige `x-internal-key` salvo
    `READY_PUBLIC=true` (solo desarrollo) y está limitado a 10 req/min por IP con
    caché de 5 s.
+8. **Redeploy de producción**: `promote.yml` solo mueve la etiqueta `:prod`.
+   El host se redespliega **manualmente en Dockploy** después de la promoción;
+   el auto-deploy de `main` puede ejecutarse antes de que `:prod` cambie. Tras
+   el redeploy, verificar `/health`, `/ready` con `x-internal-key` y
+   `npm run prod:drift`.
 
 > Dockploy corre el compose del entorno: **`docker-compose.yml`** (producción) o
 > **`docker-compose.stage.yml`** (imágenes de GHCR + Postgres + RabbitMQ). La
