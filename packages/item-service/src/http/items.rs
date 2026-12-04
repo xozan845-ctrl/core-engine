@@ -145,10 +145,13 @@ pub async fn listar(
 ) -> Result<Response, ApiError> {
     let usuario = autorizar(&state, &headers, ROLES_CATALOGO, PERMISO_LEER, CAPACIDAD).await?;
     let empresa = empresa_de_consulta(&usuario, query.get("empresa_id").map(String::as_str))?;
+    let enriquecido = query
+        .get("enriquecido")
+        .is_some_and(|valor| valor == "true");
     let mut filtros = serde_json::Map::new();
     filtros.insert("empresa_id".into(), Value::String(empresa.clone()));
     for (clave, valor) in query {
-        if clave == "empresa_id" {
+        if clave == "empresa_id" || clave == "enriquecido" {
             continue;
         }
         filtros.insert(clave, Value::String(valor));
@@ -156,7 +159,14 @@ pub async fn listar(
     if let Some(negocio) = usuario.negocio_id.as_ref() {
         filtros.insert("negocio_id".into(), Value::String(negocio.clone()));
     }
-    let mut respuesta = state.items()?.listar(&Value::Object(filtros)).await?;
+    let mut respuesta = if enriquecido {
+        state
+            .items()?
+            .listar_enriquecido(&Value::Object(filtros))
+            .await?
+    } else {
+        state.items()?.listar(&Value::Object(filtros)).await?
+    };
     super::adjuntar_extensiones(&state, &empresa, &mut respuesta).await;
     ok(respuesta)
 }
@@ -278,6 +288,12 @@ pub async fn detalle(
         .encontrar_por_id(&id, Some(&empresa))
         .await?
         .ok_or_else(|| ApiError::no_encontrado("Item", &id))?;
+    if query
+        .get("enriquecido")
+        .is_some_and(|valor| valor == "true")
+    {
+        state.items()?.enriquecer_item(&empresa, &mut item).await?;
+    }
     super::adjuntar_extensiones(&state, &empresa, &mut item).await;
     ok(item)
 }

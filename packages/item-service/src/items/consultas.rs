@@ -1,4 +1,6 @@
 use super::*;
+use crate::money::Money;
+use std::collections::HashMap;
 
 impl Items {
     pub async fn listar(&self, filtros: &Value) -> Result<Value, ApiError> {
@@ -85,6 +87,112 @@ impl Items {
             .collect::<Result<Vec<_>, ApiError>>()?;
         self.adjuntar_imagenes(&mut items).await?;
         Ok(crear_pagina(items, total as i64, paginacion))
+    }
+
+    /// Catálogo enriquecido con precio (pricing) y stock (inventory).
+    pub async fn listar_enriquecido(&self, filtros: &Value) -> Result<Value, ApiError> {
+        let empresa = la_empresa(filtros.get("empresa_id"))?;
+        let mut pagina = self.listar(filtros).await?;
+        self.enriquecer_pagina(&empresa, &mut pagina).await?;
+        Ok(pagina)
+    }
+
+    async fn enriquecer_pagina(&self, empresa: &str, pagina: &mut Value) -> Result<(), ApiError> {
+        let Some(proyecciones) = self.proyecciones() else {
+            return Ok(());
+        };
+        let Some(items) = pagina.get("items").and_then(Value::as_array) else {
+            return Ok(());
+        };
+        let lineas: Vec<(String, String, String)> = items
+            .iter()
+            .map(|item| {
+                let item_id = item
+                    .get("item_id")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                let codigo = item
+                    .get("codigo")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                (item_id.clone(), item_id, codigo)
+            })
+            .collect();
+        let skus: Vec<String> = lineas.iter().map(|(_, _, sku)| sku.clone()).collect();
+        let precios = proyecciones.precios_lote(empresa, &lineas).await;
+        let stock = proyecciones.stock_lote(empresa, &skus).await;
+        Self::aplicar_enriquecimiento(pagina, &precios, &stock)
+    }
+
+    /// Enriquecimiento de un solo item (detalle).
+    pub async fn enriquecer_item(&self, empresa: &str, item: &mut Value) -> Result<(), ApiError> {
+        let Some(proyecciones) = self.proyecciones() else {
+            return Ok(());
+        };
+        let item_id = item
+            .get("item_id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let codigo = item
+            .get("codigo")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let precio = proyecciones.precio(empresa, &item_id).await;
+        let stock = proyecciones
+            .stock_lote(empresa, std::slice::from_ref(&codigo))
+            .await;
+        Self::aplicar_enriquecimiento_item(item, precio, stock.get(&codigo).copied())
+    }
+
+    fn aplicar_enriquecimiento(
+        pagina: &mut Value,
+        precios: &HashMap<String, i64>,
+        stock: &HashMap<String, i64>,
+    ) -> Result<(), ApiError> {
+        let Some(items) = pagina.get_mut("items").and_then(Value::as_array_mut) else {
+            return Ok(());
+        };
+        for item in items {
+            let item_id = item
+                .get("item_id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let codigo = item
+                .get("codigo")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            Self::aplicar_enriquecimiento_item(
+                item,
+                precios.get(&item_id).copied(),
+                stock.get(&codigo).copied(),
+            )?;
+        }
+        Ok(())
+    }
+
+    /// `precio` y `stock` quedan en `null` si la proyección no está disponible;
+    /// nunca se representa un precio desconocido como cero.
+    fn aplicar_enriquecimiento_item(
+        item: &mut Value,
+        precio: Option<i64>,
+        stock: Option<i64>,
+    ) -> Result<(), ApiError> {
+        let precio = match precio {
+            Some(centavos) => Value::String(Money::desde_centavos(centavos)?.string()),
+            None => Value::Null,
+        };
+        let stock = stock.map(Value::from).unwrap_or(Value::Null);
+        if let Some(objeto) = item.as_object_mut() {
+            objeto.insert("precio".into(), precio);
+            objeto.insert("stock".into(), stock);
+        }
+        Ok(())
     }
 
     pub async fn encontrar_por_id(
@@ -283,5 +391,28 @@ impl Items {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests_enriquecido {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn compone_precio_y_stock_y_deja_null_si_faltan() {
+        let mut pagina = json!({"items": [
+            {"item_id": "i-1", "codigo": "SKU-1"},
+            {"item_id": "i-2", "codigo": "SKU-2"}
+        ]});
+        let precios = HashMap::from([("i-1".to_string(), 1200)]);
+        let stock = HashMap::from([("SKU-1".to_string(), 5)]);
+
+        Items::aplicar_enriquecimiento(&mut pagina, &precios, &stock).expect("enriquecido");
+
+        assert_eq!(pagina["items"][0]["precio"], "12.00");
+        assert_eq!(pagina["items"][0]["stock"], 5);
+        assert!(pagina["items"][1]["precio"].is_null());
+        assert!(pagina["items"][1]["stock"].is_null());
     }
 }
