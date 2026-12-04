@@ -6,6 +6,7 @@
   "scripts": {
     "demo": "node scripts/cli.mjs smoke",
     "smoke:remote": "node scripts/tools/smoke-remote.mjs",
+    "prod:drift": "node scripts/tools/prod-drift.mjs",
     "lint": "eslint .",
     "rules:check": "node scripts/cli.mjs rules",
     "architecture:report": "node scripts/tools/architecture-report.mjs",
