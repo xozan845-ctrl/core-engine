@@ -18,6 +18,7 @@ RUN touch packages/api-gateway/src/main.rs \
     && cargo build --release --locked
 
 FROM debian:bookworm-slim AS runtime
+ARG APP_VERSION=dev
 RUN apt-get update \
     && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends ca-certificates curl \
@@ -25,6 +26,7 @@ RUN apt-get update \
 WORKDIR /app
 COPY --from=build /repo/packages/api-gateway/target/release/api-gateway /usr/local/bin/api-gateway
 ENV NODE_ENV=production
+ENV APP_VERSION=${APP_VERSION}
 EXPOSE 8080
 USER 10001:10001
 ENTRYPOINT ["/usr/local/bin/api-gateway"]
