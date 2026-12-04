@@ -38,6 +38,7 @@ const DOCS_HTML: &str = r#"<!doctype html>
 pub fn build_router(state: AppState) -> Router {
     let router = Router::new()
         .route("/health", get(health))
+        .route("/version", get(version))
         .route("/metrics", get(metrics))
         .route("/ready", get(ready))
         .route("/docs", get(docs))
@@ -54,6 +55,15 @@ async fn health(State(state): State<AppState>) -> Json<serde_json::Value> {
         "api_gateway": "ok",
         "servicio": salud.servicio,
         "uptime_seg": salud.uptime_seg,
+    }))
+}
+
+/// Versión desplegada (solo el tag de release, sin commit ni build). La usa el
+/// chequeo de drift de producción; no expone configuración ni credenciales.
+async fn version(State(state): State<AppState>) -> Json<serde_json::Value> {
+    Json(json!({
+        "servicio": &state.config.servicio,
+        "version": &state.config.version,
     }))
 }
 
@@ -362,6 +372,23 @@ mod tests {
             .await
             .expect("response");
         assert_eq!(metrics.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn debe_exponer_la_version_sin_clave() {
+        let app = build_router(estado_de_prueba(config()));
+        let response = app
+            .oneshot(
+                HttpRequest::get("/version")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let datos: serde_json::Value = serde_json::from_str(&cuerpo(response).await).expect("json");
+        assert_eq!(datos["servicio"], "api-gateway");
+        assert_eq!(datos["version"], env!("CARGO_PKG_VERSION"));
     }
 
     #[tokio::test]

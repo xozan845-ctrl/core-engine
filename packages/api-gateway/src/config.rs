@@ -32,6 +32,9 @@ pub const DESTINOS_CONOCIDOS: [&str; 15] = [
 pub struct Config {
     pub puerto: u16,
     pub servicio: String,
+    /// Versión de la imagen, inyectada como `APP_VERSION` en el build del
+    /// release. En local cae a la versión del crate.
+    pub version: String,
     pub jwt_secret: String,
     pub jwt_claves: ClavesJwt,
     pub internal_api_key: Option<String>,
@@ -140,6 +143,7 @@ impl Config {
         Ok(Self {
             puerto,
             servicio: leer("SERVICIO").unwrap_or_else(|| NOMBRE_SERVICIO.to_string()),
+            version: leer("APP_VERSION").unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
             jwt_secret,
             jwt_claves,
             internal_api_key: leer("INTERNAL_API_KEY"),
@@ -296,6 +300,7 @@ mod tests {
         let config = Config::from_pairs(Vec::<(&str, &str)>::new()).expect("config");
         assert_eq!(config.puerto, PUERTO_GATEWAY);
         assert_eq!(config.jwt_secret, "dev_secret");
+        assert_eq!(config.version, env!("CARGO_PKG_VERSION"));
         assert_eq!(config.jwt_claves.firma_activa(), (None, "dev_secret"));
         assert_eq!(config.identity_url, "http://identity-service:3001");
         assert_eq!(config.analytics_url, "http://analytics-service:3016");
@@ -307,6 +312,12 @@ mod tests {
         assert_eq!(config.circuito_enfriamiento_ms, 30_000);
         assert_eq!(config.timeout_para("orders"), 30_000);
         assert_eq!(config.ready_cache_ms, 5_000);
+    }
+
+    #[test]
+    fn debe_leer_la_version_inyectada_en_la_imagen() {
+        let config = Config::from_pairs([("APP_VERSION", "v1.16.2")]).expect("config con version");
+        assert_eq!(config.version, "v1.16.2");
     }
 
     #[test]
