@@ -16950,7 +16950,7 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/ItemResponseDto"
+                      "$ref": "#/components/schemas/CatalogoItemResponseDto"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/MetaRespuesta"
@@ -17010,6 +17010,18 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "name": "enriquecido",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            },
+            "description": "Compone precio base (pricing) y stock (inventory) en el item."
           }
         ],
         "responses": {
@@ -17025,7 +17037,7 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/ItemResponseDto"
+                      "$ref": "#/components/schemas/CatalogoItemResponseDto"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/MetaRespuesta"
@@ -17084,7 +17096,7 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/ItemResponseDto"
+                      "$ref": "#/components/schemas/CatalogoItemResponseDto"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/MetaRespuesta"
@@ -17152,7 +17164,7 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/ItemResponseDto"
+                      "$ref": "#/components/schemas/CatalogoItemResponseDto"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/MetaRespuesta"
@@ -17248,7 +17260,7 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/ItemResponseDto"
+                      "$ref": "#/components/schemas/CatalogoItemResponseDto"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/MetaRespuesta"
@@ -17312,7 +17324,20 @@
     "/api/v2/catalog/items": {
       "get": {
         "operationId": "ItemsController_listar",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "enriquecido",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            },
+            "description": "Compone precio base (pricing) y stock (inventory) en cada item."
+          }
+        ],
         "responses": {
           "200": {
             "description": "",
@@ -17326,7 +17351,7 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/PaginaItemsResponseDto"
+                      "$ref": "#/components/schemas/PaginaCatalogoItemsResponseDto"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/MetaRespuesta"
@@ -17373,7 +17398,7 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/ItemResponseDto"
+                      "$ref": "#/components/schemas/CatalogoItemResponseDto"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/MetaRespuesta"
@@ -17422,7 +17447,7 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/ItemResponseDto"
+                      "$ref": "#/components/schemas/CatalogoItemResponseDto"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/MetaRespuesta"
@@ -41851,7 +41876,7 @@
           "es_principal"
         ]
       },
-      "ItemResponseDto": {
+      "CatalogoItemResponseDto": {
         "type": "object",
         "properties": {
           "extensiones": {
@@ -41891,6 +41916,16 @@
           "costo": {
             "type": "string",
             "example": "500.00"
+          },
+          "precio": {
+            "type": "string",
+            "nullable": true,
+            "description": "Precio base resuelto por pricing cuando enriquecido=true; null si no está disponible."
+          },
+          "stock": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Stock disponible resuelto por inventory cuando enriquecido=true; null si no está disponible."
           },
           "track_inventory": {
             "type": "boolean"
@@ -42552,13 +42587,13 @@
           "paginas"
         ]
       },
-      "PaginaItemsResponseDto": {
+      "PaginaCatalogoItemsResponseDto": {
         "type": "object",
         "properties": {
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/ItemResponseDto"
+              "$ref": "#/components/schemas/CatalogoItemResponseDto"
             }
           },
           "total": {
@@ -46854,6 +46889,204 @@
         },
         "required": [
           "items"
+        ]
+      },
+      "ItemResponseDto": {
+        "type": "object",
+        "properties": {
+          "extensiones": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object"
+            }
+          },
+          "item_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "empresa_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "producto",
+              "servicio",
+              "alquiler"
+            ]
+          },
+          "codigo": {
+            "type": "string"
+          },
+          "nombre": {
+            "type": "string"
+          },
+          "descripcion": {
+            "type": "string"
+          },
+          "categoria": {
+            "type": "string"
+          },
+          "costo": {
+            "type": "string",
+            "example": "500.00"
+          },
+          "track_inventory": {
+            "type": "boolean"
+          },
+          "track_serial": {
+            "type": "boolean"
+          },
+          "duration_minutes": {
+            "type": "object",
+            "nullable": true
+          },
+          "atributos": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "parent_item_id": {
+            "type": "object",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "marca": {
+            "type": "string"
+          },
+          "codigo_barras": {
+            "type": "string"
+          },
+          "unidad": {
+            "type": "string"
+          },
+          "permite_fracciones": {
+            "type": "boolean"
+          },
+          "unidad_compra": {
+            "type": "string"
+          },
+          "contenido_cantidad": {
+            "type": "number"
+          },
+          "contenido_unidad": {
+            "type": "string"
+          },
+          "tipo_precio": {
+            "type": "string",
+            "enum": [
+              "fijo",
+              "escala"
+            ]
+          },
+          "tipo_costo": {
+            "type": "string",
+            "enum": [
+              "fijo",
+              "escala"
+            ]
+          },
+          "stock_minimo": {
+            "type": "number"
+          },
+          "stock_maximo": {
+            "type": "object",
+            "nullable": true
+          },
+          "garantia_meses": {
+            "type": "object",
+            "nullable": true
+          },
+          "es_materia_prima": {
+            "type": "boolean"
+          },
+          "ubicacion": {
+            "type": "string"
+          },
+          "imagenes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemImagenResponseDto"
+            }
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "activo",
+              "inactivo"
+            ]
+          },
+          "creado_en": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actualizado_en": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "item_id",
+          "empresa_id",
+          "tipo",
+          "codigo",
+          "nombre",
+          "descripcion",
+          "categoria",
+          "costo",
+          "track_inventory",
+          "track_serial",
+          "duration_minutes",
+          "atributos",
+          "parent_item_id",
+          "marca",
+          "codigo_barras",
+          "unidad",
+          "permite_fracciones",
+          "unidad_compra",
+          "contenido_cantidad",
+          "contenido_unidad",
+          "tipo_precio",
+          "tipo_costo",
+          "stock_minimo",
+          "stock_maximo",
+          "garantia_meses",
+          "es_materia_prima",
+          "ubicacion",
+          "imagenes",
+          "estado",
+          "creado_en",
+          "actualizado_en"
+        ]
+      },
+      "PaginaItemsResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemResponseDto"
+            }
+          },
+          "total": {
+            "type": "number"
+          },
+          "pagina": {
+            "type": "number"
+          },
+          "limite": {
+            "type": "number"
+          },
+          "paginas": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "pagina",
+          "limite",
+          "paginas"
         ]
       },
       "CuponRequestDto": {
