@@ -26,7 +26,7 @@ pub const ROLES: [&str; 9] = [
 pub const ROLES_COMERCIO: [&str; 4] = ["super_admin", "admin", "empresario", "vendedor"];
 
 /// Roles con acceso al módulo financiero/contable/tributario.
-pub const ROLES_FINANZAS: [&str; 2] = ["super_admin", "admin"];
+pub const ROLES_FINANZAS: [&str; 3] = ["super_admin", "admin", "empresario"];
 
 /// Roles que administran límites de crédito (escritura de cuentas).
 pub const ROLES_CREDITO_ESCRITURA: [&str; 3] = ["super_admin", "admin", "empresario"];

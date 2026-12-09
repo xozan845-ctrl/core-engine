@@ -177,7 +177,7 @@ pub fn politicas() -> &'static [Politica] {
             p(r"^/api/v2/admin/(inventario|ubicaciones)", &["*"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
             p(r"^/api/v2/admin/", &["*"], Some(vec![SUPER_ADMIN, ADMIN])),
             p(r"^/api/v2/comercio/", &["*"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO, VENDEDOR])),
-            p(r"^/api/v2/finanzas/", &["*"], Some(vec![SUPER_ADMIN, ADMIN])),
+            p(r"^/api/v2/finanzas/", &["*"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
             p(r"^/api/v2/field/", &["*"], Some(vec![SUPER_ADMIN, EMPRESARIO, ADMIN, LOGISTICA, COORDINADOR, SUPERVISOR, OPERATIVO])),
             p(r"^/api/v2/inteligencia/me/", &["GET"], Some(vec![VENDEDOR, ADMIN])),
             p(r"^/api/v2/inteligencia/", &["GET"], Some(vec![SUPER_ADMIN, ADMIN])),
@@ -273,7 +273,7 @@ mod tests {
     #[test]
     fn debe_asignar_los_roles_esperados() {
         let politica = encontrar_politica("/api/v2/finanzas/resumen", "GET").expect("finanzas");
-        assert_eq!(politica.roles, Some(vec![SUPER_ADMIN, ADMIN]));
+        assert_eq!(politica.roles, Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO]));
         let media = encontrar_politica("/api/v2/storage/public/objetos/abc", "GET").expect("media");
         assert!(media.roles.is_none());
         let series = encontrar_politica("/api/v2/catalog/series/abc", "PATCH").expect("series");
