@@ -76,6 +76,9 @@ pub struct ComandoCrear {
     pub segmento_codigo: Option<String>,
     #[serde(default)]
     pub cupon_codigo: Option<String>,
+    /// Descuento manual global de la venta de empresa (0-100).
+    #[serde(default)]
+    pub descuento_porcentaje: Option<i64>,
     /// Restricciones internas para ventas creadas por un actor distinto del
     /// comprador (vendedor/empresario). No se deserializan del request público.
     #[serde(skip)]

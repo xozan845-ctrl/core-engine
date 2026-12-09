@@ -275,6 +275,22 @@ impl Checkout {
             self.verificar_stock(&items).await?;
         }
 
+        if let Some(porcentaje) = comando.descuento_porcentaje {
+            let pct = porcentaje.clamp(0, 100);
+            if pct > 0 && !es_reserva {
+                let mut descuento_total = 0i64;
+                for item in &mut items {
+                    let bruto = money::multiplicar(item.precio_unitario_cents, item.cantidad);
+                    let disponible = bruto.saturating_sub(item.descuento_cents);
+                    let descuento = (bruto as f64 * pct as f64 / 100.0).round() as i64;
+                    let extra = descuento.clamp(0, disponible);
+                    item.descuento_cents = item.descuento_cents.saturating_add(extra);
+                    descuento_total = descuento_total.saturating_add(extra);
+                }
+                total = total.saturating_sub(descuento_total);
+            }
+        }
+
         let total_bruto = total;
         let mut cupon_aplicado: Option<(String, String, i64)> = None;
         let codigo_cupon = comando

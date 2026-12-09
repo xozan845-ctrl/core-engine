@@ -215,3 +215,69 @@ async fn debe_envolver_las_respuestas_publicas() {
     assert_eq!(valor["meta"]["path"], "/api/v2/prueba");
     assert_eq!(valor["meta"]["statusCode"], 200);
 }
+
+fn empresario() -> [(&'static str, &'static str); 4] {
+    [
+        ("x-user-id", "11111111-1111-1111-1111-111111111111"),
+        ("x-user-rol", "empresario"),
+        ("x-user-email", "empresa@test.dev"),
+        ("x-tenant", "11111111-1111-1111-1111-111111111111"),
+    ]
+}
+
+#[tokio::test]
+async fn debe_denegar_la_venta_de_empresa_a_un_vendedor() {
+    let mut request =
+        Request::post("/api/v2/orders/empresa").header("content-type", "application/json");
+    for (clave, valor) in vendedor() {
+        request = request.header(clave, valor);
+    }
+    let response = app()
+        .oneshot(request.body(Body::from("{}")).expect("request"))
+        .await
+        .expect("response");
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn debe_validar_la_venta_de_empresa_antes_de_dependencias() {
+    let mut request =
+        Request::post("/api/v2/orders/empresa").header("content-type", "application/json");
+    for (clave, valor) in empresario() {
+        request = request.header(clave, valor);
+    }
+    let response = app()
+        .oneshot(
+            request
+                .body(Body::from(r#"{"items":[]}"#))
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let valor: Value = serde_json::from_str(&cuerpo(response).await).expect("json");
+    assert_eq!(valor["codigo"], "VALIDACION");
+    assert_eq!(valor["detalles"][0]["campo"], "items");
+}
+
+#[tokio::test]
+async fn debe_rechazar_descuento_invalido_en_venta_de_empresa() {
+    let mut request =
+        Request::post("/api/v2/orders/empresa").header("content-type", "application/json");
+    for (clave, valor) in empresario() {
+        request = request.header(clave, valor);
+    }
+    let response = app()
+        .oneshot(
+            request
+                .body(Body::from(
+                    r#"{"descuento_porcentaje":150,"items":[{"item_id":"44444444-4444-4444-4444-444444444444","cantidad":1}]}"#,
+                ))
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let valor: Value = serde_json::from_str(&cuerpo(response).await).expect("json");
+    assert_eq!(valor["detalles"][0]["campo"], "descuento_porcentaje");
+}
