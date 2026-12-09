@@ -88,6 +88,10 @@ pub fn build_router(state: AppState) -> Router {
             "/internal/ofertas/producto/{producto_id}/activas",
             get(internal::ofertas_activas_producto),
         )
+        .route(
+            "/internal/ofertas/producto/{producto_id}/empresa/{empresa_id}/activa",
+            get(internal::oferta_activa_de_empresa),
+        )
         .route("/internal/tiendas", get(internal::tiendas_por_ids))
         .route(
             "/internal/tiendas/empresa/{empresa_id}",
