@@ -53,6 +53,23 @@ pub async fn ofertas_activas_producto(
     Ok(Json(json!({ "total": total })).into_response())
 }
 
+/// `GET /internal/ofertas/producto/:productoId/empresa/:empresaId/activa`.
+pub async fn oferta_activa_de_empresa(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((producto_id, empresa_id)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    exigir_clave(&state, &headers)?;
+    match state
+        .ofertas()?
+        .activa_de_empresa_por_item(&empresa_id, &producto_id)
+        .await?
+    {
+        Some(oferta) => Ok(Json(oferta).into_response()),
+        None => Err(ApiError::no_encontrado("Oferta activa", &producto_id)),
+    }
+}
+
 /// `GET /internal/tiendas`.
 pub async fn tiendas_por_ids(
     State(state): State<AppState>,

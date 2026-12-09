@@ -271,6 +271,40 @@ impl Ofertas {
         .transpose()
     }
 
+    /// Oferta activa de un producto para una empresa (venta directa de empresa).
+    pub async fn activa_de_empresa_por_item(
+        &self,
+        empresa_id: &str,
+        item_id: &str,
+    ) -> Result<Option<Value>, ApiError> {
+        let empresa = Uuid::parse_str(empresa_id.trim()).map_err(crate::db::interno)?;
+        let item = Uuid::parse_str(item_id.trim()).map_err(crate::db::interno)?;
+        let mut tx = self.db.transaccion().await.map_err(crate::db::interno)?;
+        let fila = sqlx::query(&format!(
+            "SELECT {COLUMNAS_OFERTA}
+               FROM stores.ofertas o
+               JOIN stores.tiendas t ON t.id = o.tienda_id
+              WHERE t.empresa_id = $1::uuid
+                AND o.item_id = $2::uuid
+                AND o.estado = 'activa'
+              ORDER BY o.creado_en DESC
+              LIMIT 1"
+        ))
+        .bind(empresa)
+        .bind(item)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(crate::db::interno)?;
+        tx.commit().await.map_err(crate::db::interno)?;
+        match fila {
+            Some(fila) => {
+                let valor = fila_a_json(&fila).map_err(crate::db::interno)?;
+                Ok(Some(serializar(&valor)?))
+            }
+            None => Ok(None),
+        }
+    }
+
     pub async fn por_ids(&self, ids: &[String]) -> Result<Vec<Value>, ApiError> {
         if ids.is_empty() {
             return Ok(Vec::new());
