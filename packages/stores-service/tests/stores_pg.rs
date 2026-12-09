@@ -255,6 +255,18 @@ async fn debe_publicar_oferta_cambiar_margen_y_sincronizar_stock() {
     assert_eq!(duplicada.status, axum::http::StatusCode::CONFLICT);
 
     let oferta_id = oferta["id"].as_str().expect("oferta id");
+    let propia = ofertas
+        .activa_de_empresa_por_item(EMPRESA, ITEM)
+        .await
+        .expect("oferta empresa")
+        .expect("existe");
+    assert_eq!(propia["id"], oferta_id);
+    assert!(ofertas
+        .activa_de_empresa_por_item("99999999-9999-4999-8999-999999999999", ITEM)
+        .await
+        .expect("sin oferta")
+        .is_none());
+
     let actualizada = ofertas
         .cambiar_margen(oferta_id, USUARIO, 30)
         .await
