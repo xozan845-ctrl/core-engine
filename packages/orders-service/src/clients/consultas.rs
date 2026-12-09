@@ -199,6 +199,29 @@ impl Clientes {
             .unwrap_or_default()
     }
 
+    pub async fn oferta_activa_de_empresa(
+        &self,
+        empresa_id: &str,
+        item_id: &str,
+    ) -> Option<OfertaExterna> {
+        let respuesta = self
+            .http
+            .get(format!(
+                "{}/internal/ofertas/producto/{}/empresa/{}/activa",
+                self.stores_url,
+                urlencoding::encode(item_id),
+                urlencoding::encode(empresa_id)
+            ))
+            .header("x-internal-key", &self.clave)
+            .send()
+            .await
+            .ok()?;
+        if !respuesta.status().is_success() {
+            return None;
+        }
+        respuesta.json::<OfertaExterna>().await.ok()
+    }
+
     pub async fn precios(
         &self,
         empresa_id: &str,

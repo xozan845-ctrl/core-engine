@@ -280,6 +280,16 @@ pub trait ClientesPort: Send + Sync {
         None
     }
     async fn ofertas(&self, ids: &[String]) -> Vec<OfertaExterna>;
+
+    /// Oferta activa de un producto para la empresa (venta directa de empresa).
+    async fn oferta_activa_de_empresa(
+        &self,
+        _empresa_id: &str,
+        _item_id: &str,
+    ) -> Option<OfertaExterna> {
+        None
+    }
+
     async fn precios(
         &self,
         empresa_id: &str,
@@ -423,6 +433,14 @@ impl ClientesPort for Clientes {
     }
     async fn ofertas(&self, ids: &[String]) -> Vec<OfertaExterna> {
         Clientes::ofertas(self, ids).await
+    }
+
+    async fn oferta_activa_de_empresa(
+        &self,
+        empresa_id: &str,
+        item_id: &str,
+    ) -> Option<OfertaExterna> {
+        Clientes::oferta_activa_de_empresa(self, empresa_id, item_id).await
     }
     async fn precios(
         &self,
