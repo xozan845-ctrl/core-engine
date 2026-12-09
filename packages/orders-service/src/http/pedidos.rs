@@ -11,8 +11,10 @@ use axum::http::HeaderMap;
 use axum::response::Response;
 use axum::routing::{get, post};
 use axum::Router;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use uuid::Uuid;
 
 const CREAR_ORDEN: &[ReglaCampo] = &[
     campo("cliente_parte_id", false, &[Regla::Uuid]),
@@ -43,6 +45,27 @@ const RECHAZAR_COTIZACION: &[ReglaCampo] = &[campo(
     &[Regla::Texto, Regla::LongitudMax(500)],
 )];
 
+#[derive(Debug, Deserialize)]
+struct ItemVentaEmpresa {
+    item_id: String,
+    #[serde(default)]
+    cantidad: i64,
+}
+
+#[derive(Debug, Deserialize)]
+struct VentaEmpresaRequest {
+    #[serde(default)]
+    cliente_parte_id: Option<String>,
+    #[serde(default)]
+    metodo_pago: Option<String>,
+    #[serde(default)]
+    moneda_pago: Option<String>,
+    #[serde(default)]
+    descuento_porcentaje: Option<i64>,
+    #[serde(default)]
+    items: Vec<ItemVentaEmpresa>,
+}
+
 pub fn rutas() -> Router<AppState> {
     Router::new()
         .route("/api/v2/orders", post(crear).get(mis_ordenes))
@@ -52,7 +75,10 @@ pub fn rutas() -> Router<AppState> {
         .route("/api/v2/orders/vendedor/mis-ventas", get(mis_ventas))
         .route("/api/v2/orders/tienda/{tienda_id}", get(por_tienda))
         .route("/api/v2/orders/empresa/resumen", get(resumen_por_negocio))
-        .route("/api/v2/orders/empresa", get(por_empresa))
+        .route(
+            "/api/v2/orders/empresa",
+            get(por_empresa).post(crear_venta_empresa),
+        )
         .route("/api/v2/orders/{id}", get(detalle))
         .route("/api/v2/orders/{id}/timeline", get(timeline))
         .route(
@@ -90,6 +116,7 @@ async fn crear(
         .get("usar_carrito")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    comando.descuento_porcentaje = None;
     let orden = state
         .checkout()?
         .ejecutar(&comando, &usuario.user_id)
@@ -125,6 +152,87 @@ async fn crear_venta_vendedor(
         .checkout()?
         .ejecutar(&comando, &usuario.user_id)
         .await?;
+    created(orden)
+}
+
+/// Venta directa de empresa: recibe productos del catálogo y resuelve la
+/// oferta activa de la empresa para cada uno (ADR-53, R-PS-04).
+async fn crear_venta_empresa(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Cuerpo(cuerpo): Cuerpo,
+) -> Result<Response, ApiError> {
+    let usuario = super::autorizar(&headers, &["empresario"], &["ordenes.leer"])?;
+    let dto: VentaEmpresaRequest = serde_json::from_value(cuerpo)
+        .map_err(|_| ApiError::validacion(json!([{"campo": "items", "restricciones": []}])))?;
+    if dto.items.is_empty() || dto.items.len() > 100 {
+        return Err(ApiError::validacion(json!([
+            {"campo": "items", "restricciones": ["arrayMinSize:1", "arrayMaxSize:100"]}
+        ])));
+    }
+    if let Some(descuento) = dto.descuento_porcentaje {
+        if !(0..=100).contains(&descuento) {
+            return Err(ApiError::validacion(json!([
+                {"campo": "descuento_porcentaje", "restricciones": ["min:0", "max:100"]}
+            ])));
+        }
+    }
+    if let Some(moneda) = dto.moneda_pago.as_deref() {
+        let valida = moneda.len() == 3
+            && moneda
+                .chars()
+                .all(|caracter| caracter.is_ascii_alphabetic());
+        if !valida {
+            return Err(ApiError::validacion(json!([
+                {"campo": "moneda_pago", "restricciones": ["matches"]}
+            ])));
+        }
+    }
+    if let Some(parte) = dto.cliente_parte_id.as_deref() {
+        if Uuid::parse_str(parte.trim()).is_err() {
+            return Err(ApiError::validacion(json!([
+                {"campo": "cliente_parte_id", "restricciones": ["isUuid"]}
+            ])));
+        }
+    }
+
+    let empresa = usuario.tenant()?.to_string();
+    let checkout = state.checkout()?;
+    let mut lineas = Vec::with_capacity(dto.items.len());
+    for item in &dto.items {
+        let item_id = item.item_id.trim();
+        if item_id.is_empty() || item.cantidad < 1 {
+            return Err(ApiError::validacion(json!([
+                {"campo": "items", "restricciones": ["item_id requerido", "cantidad >= 1"]}
+            ])));
+        }
+        let oferta = checkout
+            .clientes
+            .oferta_activa_de_empresa(&empresa, item_id)
+            .await
+            .ok_or_else(|| ApiError::no_encontrado("Oferta activa", item_id))?;
+        lineas.push(LineaEntrada {
+            oferta_id: oferta.id,
+            cantidad: item.cantidad,
+            fulfillment: None,
+            fulfillment_config: None,
+            ubicacion_id: None,
+            impuesto_codigo: None,
+        });
+    }
+
+    let mut comando = ComandoCrear {
+        cliente_parte_id: dto.cliente_parte_id,
+        tipo_orden: "compra".to_string(),
+        items: Some(lineas),
+        metodo_pago: dto.metodo_pago,
+        moneda_pago: dto.moneda_pago,
+        descuento_porcentaje: dto.descuento_porcentaje,
+        ..Default::default()
+    };
+    comando.empresa_esperada = Some(empresa);
+    comando.comprador_id = comando.cliente_parte_id.clone();
+    let orden = checkout.ejecutar(&comando, &usuario.user_id).await?;
     created(orden)
 }
 
@@ -168,6 +276,7 @@ fn parsear_comando(cuerpo: Value) -> Result<ComandoCrear, ApiError> {
         }
     }
     comando.usar_carrito = false;
+    comando.descuento_porcentaje = None;
     Ok(comando)
 }
 
