@@ -3609,6 +3609,55 @@
         ]
       }
     },
+    "/internal/ofertas/producto/{productoId}/empresa/{empresaId}/activa": {
+      "get": {
+        "operationId": "InternalController_ofertaActivaEmpresa",
+        "parameters": [
+          {
+            "name": "productoId",
+            "required": true,
+            "in": "path",
+            "description": "Id del producto o variante",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "empresaId",
+            "required": true,
+            "in": "path",
+            "description": "Id de la empresa dueña de la oferta",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Oferta activa de la empresa para el producto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfertaResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No hay oferta activa para esa empresa e item."
+          }
+        },
+        "security": [
+          {
+            "internalKey": []
+          }
+        ],
+        "summary": "Oferta activa de un producto para una empresa (servicio→servicio)",
+        "tags": [
+          "Tiendas (interno)"
+        ]
+      }
+    },
     "/internal/tiendas": {
       "get": {
         "operationId": "InternalController_tiendasPorIds",
