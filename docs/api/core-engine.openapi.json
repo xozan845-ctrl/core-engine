@@ -20818,6 +20818,73 @@
         "tags": [
           "Pedidos"
         ]
+      },
+      "post": {
+        "operationId": "PedidosController_crearVentaEmpresa",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "description": "Clave opaca para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VentaEmpresaRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Orden creada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/OrderViewResponseDto"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/MetaRespuesta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Cuerpo inválido (VALIDACION)."
+          },
+          "403": {
+            "description": "Rol o empresa no autorizada (ACCESO_DENEGADO)."
+          },
+          "404": {
+            "description": "No hay oferta activa para el item en la empresa (NO_ENCONTRADO)."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Registrar una venta directa de empresa por item (empresario)",
+        "tags": [
+          "Pedidos"
+        ]
       }
     },
     "/api/v2/orders/metodos-pago": {
@@ -46889,6 +46956,62 @@
         },
         "required": [
           "items"
+        ]
+      },
+      "VentaEmpresaRequest": {
+        "type": "object",
+        "properties": {
+          "cliente_parte_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Parte compradora; opcional para ventas de mostrador."
+          },
+          "metodo_pago": {
+            "type": "string",
+            "description": "Código de un método de pago activo.",
+            "default": "simulado"
+          },
+          "moneda_pago": {
+            "type": "string",
+            "description": "Moneda de pago explícita (tres letras).",
+            "example": "USD"
+          },
+          "descuento_porcentaje": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "Descuento manual global de la venta, en porcentaje."
+          },
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/ItemVentaEmpresa"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "ItemVentaEmpresa": {
+        "type": "object",
+        "properties": {
+          "item_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id del producto en el catálogo de la empresa."
+          },
+          "cantidad": {
+            "type": "integer",
+            "minimum": 1,
+            "example": 1
+          }
+        },
+        "required": [
+          "item_id",
+          "cantidad"
         ]
       },
       "ItemResponseDto": {
