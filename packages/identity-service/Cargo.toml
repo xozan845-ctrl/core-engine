@@ -18,7 +18,7 @@ chrono = { version = "0.4", features = ["serde"] }
 chrono-tz = "0.10"
 data-encoding = "2"
 futures-util = "0.3"
-hmac = "0.12"
+hmac = "0.13"
 http-body-util = "0.1"
 jsonschema = { version = "0.61", default-features = false }
 jsonwebtoken = "9"
