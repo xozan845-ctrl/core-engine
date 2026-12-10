@@ -163,7 +163,8 @@ pub fn politicas() -> &'static [Politica] {
             p(r"^/api/v2/orders/vendedor/comisiones$", &["GET"], Some(vec![SUPER_ADMIN, VENDEDOR, ADMIN])),
             p(r"^/api/v2/orders/tienda/[^/]+$", &["GET"], Some(vec![SUPER_ADMIN, EMPRESARIO, VENDEDOR, ADMIN])),
             p(r"^/api/v2/orders/empresa/resumen$", &["GET"], Some(vec![SUPER_ADMIN, EMPRESARIO, ADMIN])),
-            p(r"^/api/v2/orders/empresa$", &["GET", "POST"], Some(vec![SUPER_ADMIN, EMPRESARIO, ADMIN])),
+            p(r"^/api/v2/orders/empresa$", &["GET"], Some(vec![SUPER_ADMIN, EMPRESARIO, ADMIN])),
+            p(r"^/api/v2/orders/empresa$", &["POST"], Some(vec![EMPRESARIO])),
             p(r"^/api/v2/orders/[^/]+/timeline$", &["GET"], Some(vec![SUPER_ADMIN, EMPRESARIO, COMPRADOR, VENDEDOR, ADMIN])),
             p(r"^/api/v2/orders/[^/]+$", &["GET"], Some(vec![SUPER_ADMIN, EMPRESARIO, COMPRADOR, VENDEDOR, ADMIN])),
             p(r"^/api/v2/carrito", &["GET", "POST", "PATCH", "DELETE"], Some(vec![COMPRADOR])),
@@ -317,6 +318,15 @@ mod tests {
         let venta_vendedor =
             encontrar_politica("/api/v2/orders/vendedor", "POST").expect("venta vendedor");
         assert_eq!(venta_vendedor.roles, Some(vec![EMPRESARIO, VENDEDOR]));
+        let venta_empresa =
+            encontrar_politica("/api/v2/orders/empresa", "POST").expect("venta empresa");
+        assert_eq!(venta_empresa.roles, Some(vec![EMPRESARIO]));
+        let consulta_empresa =
+            encontrar_politica("/api/v2/orders/empresa", "GET").expect("consulta empresa");
+        assert_eq!(
+            consulta_empresa.roles,
+            Some(vec![SUPER_ADMIN, EMPRESARIO, ADMIN])
+        );
         let estado_orden =
             encontrar_politica("/api/v2/orders/o-1/estado", "PATCH").expect("estado orden");
         assert!(estado_orden

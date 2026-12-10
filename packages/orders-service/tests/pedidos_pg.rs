@@ -801,6 +801,21 @@ fn infra_con_base(
 }
 
 #[tokio::test]
+async fn debe_aplicar_el_descuento_manual_global() {
+    let _guard = DB_LOCK.lock().await;
+    let Some(db) = con_bd().await else { return };
+    let (checkout, _, _) = infra(db, 10);
+    let mut comando = compra(2);
+    comando.descuento_porcentaje = Some(10);
+    let orden = checkout
+        .ejecutar(&comando, COMPRADOR)
+        .await
+        .expect("venta con descuento");
+    assert_eq!(orden.total_cents, 18_000);
+    assert_eq!(orden.items[0].descuento_cents, 2_000);
+}
+
+#[tokio::test]
 async fn debe_crear_orden_con_evento_y_outbox() {
     let _guard = DB_LOCK.lock().await;
     let Some(db) = con_bd().await else { return };
