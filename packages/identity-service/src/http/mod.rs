@@ -242,6 +242,7 @@ pub fn build_router(state: AppState) -> Router {
             "/internal/empresas/capacidades",
             post(internal::capacidades_empresas),
         )
+        .route("/internal/negocios/addons", post(internal::addon_negocio))
         .route(
             "/internal/extensiones/valores",
             post(internal::valores_extensiones),
