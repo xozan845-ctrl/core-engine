@@ -64,6 +64,7 @@ este índice evita mezclar las decisiones nuevas con las ADR históricas.
 | [0054](./0054-rls-obligatorio.md) | Aceptado (implementado) | RLS obligatorio, sin bypass de app, FORCE RLS y pruebas negativas A/B |
 | [0055](./0055-rotacion-claves-jwt.md) | Aceptado (implementado) | Rotación de claves JWT con `kid`, mapa `JWT_KEYS` y compatibilidad con tokens sin `kid` |
 | [0056](./0056-resiliencia-proxy-gateway.md) | Aceptado (implementado) | Circuit breaker por destino, reintento idempotente y timeout por destino en el proxy |
+| [0057](./0057-packs-retail-especializados.md) | Aceptado (fase 1; rollout pendiente) | Packs especializados de Retail (`pack_retail_ecommerce`, `pack_retail_restaurante`) y add-ons inactivos por capacidad |
 
 ## Convención
 
