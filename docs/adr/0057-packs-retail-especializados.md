@@ -80,13 +80,12 @@ La matriz completa vive en
 
 ### 3. `pack_retail` v1 queda como legacy
 
-`pack_retail` v1 se conserva activo para las empresas existentes y no se mutan
-sus capacidades: son parte del contrato de esos tenants. Se marca
-`config.legacy = true` para que el onboarding no lo ofrezca a nuevas empresas.
-Las nuevas altas usan los packs especializados. La landing y el onboarding se
-actualizan para enviar el pack correcto. La migración masiva de empresas
-existentes se decide después de medir el uso y con una migración explícita; no
-se hace por conveniencia.
+`pack_retail` v1 se conserva como fila histórica (FK/auditoría) y se marca
+`config.legacy/deprecated` para que el onboarding no lo ofrezca. La migración
+`99z_retail_packs_legacy.sql` mueve las empresas y negocios existentes a
+`pack_retail_ecommerce`, reconstruye sus capacidades con el pack nuevo y
+conserva los add-ons vigentes. Las nuevas altas usan los packs especializados.
+La landing y el onboarding se actualizan para enviar el pack correcto.
 
 ### 4. El frontend no filtra por vertical
 
@@ -152,8 +151,9 @@ sesiones sin negocio.
 ### Negativas / costes
 
 - Hay que mantener dos packs, sus regiones, modelos y pruebas.
-- `pack_retail` v1 sigue existiendo como legacy; el onboarding lo excluye, pero
-  la retirada definitiva se decide después de medir el uso.
+- `pack_retail` v1 queda como fila histórica sin uso en altas; los tenants
+  existentes se migran a Retail Ecommerce. La fila no se elimina para no romper
+  referencias históricas de migración/auditoría.
 - El catálogo comercial de precios por pack/add-on sigue pendiente; el
   entitlement ya está separado, pero facturar el add-on es una fase posterior.
 - El workspace empresa conserva el manifiesto agregado como fallback legacy
@@ -179,7 +179,8 @@ sesiones sin negocio.
 4. Ambos manifiestos excluyen las features de los add-ons inactivos:
    `ordenes.contratos`, `ordenes.suscripciones`, `registros.genericos`,
    `inteligencia.demanda`, `finanzas.credito` y las de fidelización.
-5. `pack_retail` v1 sigue existiendo y sus empresas actuales no cambian.
+5. `pack_retail` v1 queda como histórico; sus empresas/negocios se migran a
+   `pack_retail_ecommerce` conservando add-ons activos.
 6. `npm run db:migrations` reconoce la migración nueva.
 7. Los tests de identidad cubren los dos manifiestos y el catálogo de packs.
 8. La landing envía `pack_retail_ecommerce` por defecto y
