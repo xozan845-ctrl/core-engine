@@ -1626,6 +1626,146 @@ async fn debe_exigir_entitlement_y_preservar_addons_al_cambiar_pack() {
 }
 
 #[tokio::test]
+async fn debe_migrar_el_tenant_legacy_al_pack_retail_ecommerce() {
+    let Some(ctx) = preparar().await else {
+        return;
+    };
+    let admin = ctx
+        .usuarios
+        .crear(CrearUsuario {
+            nombre: "Admin migracion legacy".into(),
+            correo: format!("admin-{}@tienda.test", Uuid::new_v4()),
+            contrasena: "ClaveSegura2026!".into(),
+            rol: "super_admin".into(),
+            tenant_id: None,
+            personal_id: None,
+        })
+        .await
+        .expect("admin");
+    let empresa = Uuid::new_v4().to_string();
+    let negocio = Uuid::new_v4().to_string();
+    let mut tx = ctx.db.transaccion().await.expect("tx");
+    sqlx::query(
+        "INSERT INTO identity.empresas
+           (id, nombre, slug, vertical_id, pack_codigo, pack_version, creado_por)
+         VALUES ($1::uuid, 'Empresa legacy', $2, 'retail', 'pack_retail', 1, $3::uuid)",
+    )
+    .bind(&empresa)
+    .bind(format!("legacy-{}", &empresa[..8]))
+    .bind(&admin.id)
+    .execute(&mut *tx)
+    .await
+    .expect("empresa legacy");
+    sqlx::query(
+        "INSERT INTO identity.negocios
+           (id, empresa_id, codigo, nombre, vertical_id, pack_codigo, pack_version,
+            es_predeterminado, creado_por)
+         VALUES ($1::uuid, $2::uuid, 'principal', 'Negocio legacy', 'retail',
+                 'pack_retail', 1, true, $3::uuid)",
+    )
+    .bind(&negocio)
+    .bind(&empresa)
+    .bind(&admin.id)
+    .execute(&mut *tx)
+    .await
+    .expect("negocio legacy");
+    sqlx::query(
+        "INSERT INTO identity.empresa_capacidades
+           (empresa_id, capacidad_codigo, config, activo)
+         SELECT $1::uuid, capacidad_codigo, config, activo
+           FROM identity.pack_capacidades
+          WHERE pack_codigo = 'pack_retail' AND pack_version = 1",
+    )
+    .bind(&empresa)
+    .execute(&mut *tx)
+    .await
+    .expect("capacidades empresa");
+    sqlx::query(
+        "INSERT INTO identity.negocio_capacidades
+           (negocio_id, capacidad_codigo, config, activo)
+         SELECT $1::uuid, capacidad_codigo, config, activo
+           FROM identity.pack_capacidades
+          WHERE pack_codigo = 'pack_retail' AND pack_version = 1",
+    )
+    .bind(&negocio)
+    .execute(&mut *tx)
+    .await
+    .expect("capacidades negocio");
+    sqlx::query(
+        "INSERT INTO identity.negocio_addons
+           (negocio_id, capacidad_codigo, activo, origen, referencia)
+         VALUES ($1::uuid, 'fidelizacion', true, 'manual', 'test-migracion')",
+    )
+    .bind(&negocio)
+    .execute(&mut *tx)
+    .await
+    .expect("addon legacy");
+    tx.commit().await.expect("commit");
+
+    let sql = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../infra/db/init/99z_retail_packs_legacy.sql"
+    ))
+    .expect("migracion legacy");
+    sqlx::raw_sql(&sql)
+        .execute(ctx.db.pool())
+        .await
+        .expect("ejecutar migracion legacy");
+
+    let pack_empresa: String =
+        sqlx::query_scalar("SELECT pack_codigo FROM identity.empresas WHERE id = $1::uuid")
+            .bind(&empresa)
+            .fetch_one(ctx.db.pool())
+            .await
+            .expect("pack empresa");
+    let pack_negocio: String =
+        sqlx::query_scalar("SELECT pack_codigo FROM identity.negocios WHERE id = $1::uuid")
+            .bind(&negocio)
+            .fetch_one(ctx.db.pool())
+            .await
+            .expect("pack negocio");
+    assert_eq!(pack_empresa, "pack_retail_ecommerce");
+    assert_eq!(pack_negocio, "pack_retail_ecommerce");
+
+    let mesas: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM identity.negocio_capacidades
+          WHERE negocio_id = $1::uuid AND capacidad_codigo = 'mesas'
+            AND activo = true",
+    )
+    .bind(&negocio)
+    .fetch_one(ctx.db.pool())
+    .await
+    .expect("mesas");
+    let digital: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM identity.negocio_capacidades
+          WHERE negocio_id = $1::uuid AND capacidad_codigo = 'fulfillment_digital'",
+    )
+    .bind(&negocio)
+    .fetch_one(ctx.db.pool())
+    .await
+    .expect("digital");
+    let addon: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM identity.negocio_addons
+          WHERE negocio_id = $1::uuid AND capacidad_codigo = 'fidelizacion' AND activo",
+    )
+    .bind(&negocio)
+    .fetch_one(ctx.db.pool())
+    .await
+    .expect("addon");
+    assert_eq!(mesas, 0);
+    assert_eq!(digital, 1);
+    assert_eq!(addon, 1);
+    let deprecated: bool = sqlx::query_scalar(
+        "SELECT COALESCE((config ->> 'deprecated')::boolean, false)
+           FROM identity.packs WHERE codigo = 'pack_retail' AND version = 1",
+    )
+    .fetch_one(ctx.db.pool())
+    .await
+    .expect("legacy marcado");
+    assert!(deprecated);
+}
+
+#[tokio::test]
 async fn debe_exponer_el_manifiesto_de_capacidades_y_features_por_negocio() {
     let Some(ctx) = preparar().await else {
         return;
