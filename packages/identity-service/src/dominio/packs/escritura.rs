@@ -279,6 +279,30 @@ impl Packs {
 
         for capacidad in input.capacidades {
             let capacidad_codigo = codigo_strict(&capacidad.codigo, "CAPACIDAD_INVALIDA")?;
+            // El pack solo puede componerse con capacidades ya disponibles en
+            // la vertical. Crear un pack no debe promover capacidades al
+            // catálogo de la vertical.
+            let disponible = sqlx::query(
+                "SELECT 1
+                   FROM identity.vertical_capacidades vc
+                   JOIN identity.capacidades c ON c.codigo = vc.capacidad_codigo
+                  WHERE vc.vertical_codigo = $1
+                    AND vc.capacidad_codigo = $2
+                    AND c.activo = true",
+            )
+            .bind(&vertical)
+            .bind(&capacidad_codigo)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(interno)?;
+            if disponible.is_none() {
+                return Err(ApiError::dominio(
+                    "CAPACIDAD_NO_DISPONIBLE",
+                    format!(
+                        "La capacidad \"{capacidad_codigo}\" no está disponible en la vertical \"{vertical}\"."
+                    ),
+                ));
+            }
             let insertada = sqlx::query(
                 "INSERT INTO identity.pack_capacidades
                    (pack_codigo, pack_version, capacidad_codigo, config, activo)
@@ -298,21 +322,6 @@ impl Packs {
                 return Err(ApiError::no_encontrado("Capacidad", &capacidad_codigo));
             }
         }
-
-        sqlx::query(
-            "INSERT INTO identity.vertical_capacidades AS vc
-               (vertical_codigo, capacidad_codigo, config, activo)
-             SELECT $1, pc.capacidad_codigo, pc.config, pc.activo
-               FROM identity.pack_capacidades pc
-              WHERE pc.pack_codigo = $2 AND pc.pack_version = $3
-             ON CONFLICT (vertical_codigo, capacidad_codigo) DO NOTHING",
-        )
-        .bind(&vertical)
-        .bind(&codigo)
-        .bind(input.version)
-        .execute(&mut *tx)
-        .await
-        .map_err(conflicto_o_interno)?;
 
         // Regiones tributarias del pack. Si el cliente no las declara, se
         // asignan las regiones activas de la plataforma (compatibilidad y

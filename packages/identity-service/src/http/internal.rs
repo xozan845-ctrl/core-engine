@@ -151,6 +151,51 @@ pub async fn capacidades_empresas(
     ok(json!({ "capacidades": filas }))
 }
 
+/// POST /internal/negocios/addons
+/// Alta/revocación de un add-on por billing/admin. El tenant no puede llamar
+/// esta ruta: exige `x-internal-key`.
+pub async fn addon_negocio(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Cuerpo(dto): Cuerpo,
+) -> Result<Response, ApiError> {
+    clave_valida(&headers, state.config.internal_api_key.as_deref())?;
+    let empresa_id = texto(&dto, "empresa_id")?;
+    let negocio_id = texto(&dto, "negocio_id")?;
+    let capacidad_codigo = texto(&dto, "capacidad_codigo")?;
+    let activo = dto.get("activo").and_then(Value::as_bool).unwrap_or(true);
+    let origen = dto.get("origen").and_then(Value::as_str);
+    let referencia = dto.get("referencia").and_then(Value::as_str);
+    let fin_en = dto
+        .get("fin_en")
+        .and_then(Value::as_str)
+        .map(|valor| {
+            chrono::DateTime::parse_from_rfc3339(valor)
+                .map(|fecha| fecha.with_timezone(&chrono::Utc))
+                .map_err(|_| {
+                    ApiError::validacion(json!([
+                        {"campo": "fin_en", "restricciones": ["isRFC3339"]}
+                    ]))
+                })
+        })
+        .transpose()?;
+    let addon = state
+        .servicios()?
+        .capacidades
+        .otorgar_addon(
+            &empresa_id,
+            &negocio_id,
+            &capacidad_codigo,
+            activo,
+            origen,
+            referencia,
+            fin_en,
+            "",
+        )
+        .await?;
+    ok(addon)
+}
+
 /// POST /internal/extensiones/valores
 pub async fn valores_extensiones(
     State(state): State<AppState>,
