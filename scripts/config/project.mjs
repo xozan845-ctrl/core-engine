@@ -133,6 +133,7 @@ export const ALLOWED_COMMIT_SCOPES = [
   // Gobernanza y entrega
   'rules',
   'architecture',
+  'adr',
   'audit',
   'docs',
   'plan',

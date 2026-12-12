@@ -265,6 +265,24 @@ impl Empresas {
                 .execute(&mut *tx)
                 .await
                 .map_err(interno)?;
+                // La capacidad extra es un entitlement del negocio principal:
+                // queda registrada como add-on para que la validación posterior
+                // no la confunda con una activación no comprada.
+                sqlx::query(
+                    "INSERT INTO identity.negocio_addons
+                       (negocio_id, capacidad_codigo, activo, origen, referencia,
+                        actualizado_en)
+                     SELECT n.id, $2, true, 'legacy', 'alta-capacidad-extra', NOW()
+                       FROM identity.negocios n
+                      WHERE n.empresa_id = $1::uuid AND n.es_predeterminado
+                     ON CONFLICT (negocio_id, capacidad_codigo) DO UPDATE
+                       SET activo = true, actualizado_en = NOW()",
+                )
+                .bind(&empresa_id)
+                .bind(&codigo)
+                .execute(&mut *tx)
+                .await
+                .map_err(interno)?;
             }
             sqlx::query(
                 "INSERT INTO identity.negocio_capacidades

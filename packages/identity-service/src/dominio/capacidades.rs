@@ -16,6 +16,10 @@ use serde_json::Value;
 use sqlx::Row;
 use std::sync::Arc;
 
+mod addons;
+use addons::negocio_entitulado;
+pub(crate) use addons::recalcular_empresa_capacidades;
+
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct EmpresaCapacidad {
     pub capacidad_codigo: String,
@@ -320,6 +324,51 @@ impl Capacidades {
                 "La capacidad \"{codigo}\" no existe o esta inactiva."
             )));
         }
+        // Un cambio a nivel empresa se replica a todos los negocios: solo se
+        // permite si todos tienen la capacidad en su pack o en un add-on.
+        let negocios = sqlx::query(
+            "SELECT id FROM identity.negocios
+              WHERE empresa_id = $1::uuid AND estado = 'activo'",
+        )
+        .bind(empresa_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(interno)?;
+        if negocios.is_empty() {
+            let en_pack = sqlx::query(
+                "SELECT 1
+                   FROM identity.empresas e
+                   JOIN identity.pack_capacidades pc
+                     ON pc.pack_codigo = e.pack_codigo
+                    AND pc.pack_version = e.pack_version
+                  WHERE e.id = $1::uuid
+                    AND pc.capacidad_codigo = $2
+                    AND pc.activo = true",
+            )
+            .bind(empresa_id)
+            .bind(&codigo)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(interno)?;
+            if en_pack.is_none() {
+                return Err(ApiError::dominio(
+                    "CAPACIDAD_NO_DISPONIBLE",
+                    format!("La capacidad \"{codigo}\" no está incluida en el pack de la empresa."),
+                ));
+            }
+        } else {
+            for negocio in &negocios {
+                let negocio_id: String = negocio.try_get("id").map_err(interno)?;
+                if !negocio_entitulado(&mut tx, &negocio_id, &codigo).await? {
+                    return Err(ApiError::dominio(
+                        "CAPACIDAD_NO_DISPONIBLE",
+                        format!(
+                            "La capacidad \"{codigo}\" no está incluida en el pack ni en un add-on activo de todos los negocios."
+                        ),
+                    ));
+                }
+            }
+        }
         let fila = sqlx::query(
             "INSERT INTO identity.empresa_capacidades AS ec
                (empresa_id, capacidad_codigo, activo, config, actualizado_en)
@@ -537,6 +586,14 @@ impl Capacidades {
             return Err(ApiError::conflicto(format!(
                 "La capacidad \"{codigo}\" no existe o no aplica a la vertical del negocio."
             )));
+        }
+        if !negocio_entitulado(&mut tx, negocio_id, &codigo).await? {
+            return Err(ApiError::dominio(
+                "CAPACIDAD_NO_DISPONIBLE",
+                format!(
+                    "La capacidad \"{codigo}\" no está incluida en el pack ni en un add-on activo del negocio."
+                ),
+            ));
         }
         let fila = sqlx::query(
             "INSERT INTO identity.negocio_capacidades AS nc

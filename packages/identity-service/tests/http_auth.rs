@@ -1035,6 +1035,18 @@ async fn debe_gestionar_packs_y_verticales() {
     .await;
     assert_eq!(status, StatusCode::CREATED);
 
+    // Un pack solo compone capacidades ya disponibles en su vertical.
+    sqlx::query(
+        "INSERT INTO identity.vertical_capacidades
+           (vertical_codigo, capacidad_codigo, config, activo)
+         VALUES ($1, 'catalogo_items', '{}'::jsonb, true)
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(&vertical)
+    .execute(ctx.db.pool())
+    .await
+    .expect("capacidad de vertical");
+
     let (status, pack_creado) = enviar(
         &ctx.app,
         "POST",
@@ -1055,6 +1067,32 @@ async fn debe_gestionar_packs_y_verticales() {
         pack_creado["data"]["capacidades"][0]["capacidad_codigo"],
         "catalogo_items"
     );
+
+    let (status, error) = enviar(
+        &ctx.app,
+        "POST",
+        "/api/v2/packs",
+        json!({
+            "codigo": format!("pack_i{sufijo}"),
+            "version": 1,
+            "vertical_codigo": vertical,
+            "nombre": "Pack inválido",
+            "capacidades": [{ "codigo": "agenda_recursos" }]
+        }),
+        &headers(&admin),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(error["codigo"], "CAPACIDAD_NO_DISPONIBLE");
+    let no_promovida: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM identity.vertical_capacidades
+          WHERE vertical_codigo = $1 AND capacidad_codigo = 'agenda_recursos'",
+    )
+    .bind(&vertical)
+    .fetch_one(ctx.db.pool())
+    .await
+    .expect("conteo");
+    assert_eq!(no_promovida, 0);
 
     let (status, listado) = enviar(
         &ctx.app,
@@ -1294,6 +1332,297 @@ async fn debe_exponer_el_manifiesto_de_capacidades_y_features() {
     )
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn debe_separar_las_features_de_los_packs_retail_especializados() {
+    let Some(ctx) = preparar().await else {
+        return;
+    };
+    let admin_usuario = ctx
+        .usuarios
+        .crear(CrearUsuario {
+            nombre: "Admin packs retail".into(),
+            correo: format!("admin-{}@tienda.test", Uuid::new_v4()),
+            contrasena: "ClaveSegura2026!".into(),
+            rol: "super_admin".into(),
+            tenant_id: None,
+            personal_id: None,
+        })
+        .await
+        .expect("admin");
+    let admin_id = admin_usuario.id;
+    let admin = autorizacion(&admin_id, "super_admin");
+    let ecommerce = Uuid::new_v4().to_string();
+    let restaurante = Uuid::new_v4().to_string();
+
+    let mut tx = ctx.db.transaccion().await.expect("tx");
+    for (id, pack, nombre) in [
+        (
+            &ecommerce,
+            "pack_retail_ecommerce",
+            "Empresa Retail Ecommerce",
+        ),
+        (
+            &restaurante,
+            "pack_retail_restaurante",
+            "Empresa Retail Restaurante",
+        ),
+    ] {
+        sqlx::query(
+            "INSERT INTO identity.empresas
+               (id, nombre, slug, vertical_id, pack_codigo, pack_version, creado_por)
+             VALUES ($1::uuid, $2, $3, 'retail', $4, 1, $5::uuid)",
+        )
+        .bind(id)
+        .bind(nombre)
+        .bind(format!("pack-{}", &id[..8]))
+        .bind(pack)
+        .bind(&admin_id)
+        .execute(&mut *tx)
+        .await
+        .expect("empresa");
+        sqlx::query(
+            "INSERT INTO identity.empresa_capacidades
+               (empresa_id, capacidad_codigo, config, activo)
+             SELECT $1::uuid, capacidad_codigo, config, activo
+               FROM identity.pack_capacidades
+              WHERE pack_codigo = $2 AND pack_version = 1",
+        )
+        .bind(id)
+        .bind(pack)
+        .execute(&mut *tx)
+        .await
+        .expect("capacidades del pack");
+    }
+    tx.commit().await.expect("commit");
+
+    let (status, manifiesto_ecommerce) = enviar(
+        &ctx.app,
+        "GET",
+        &format!("/api/v2/empresas/{ecommerce}/features"),
+        Value::Null,
+        &headers(&admin),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let data = &manifiesto_ecommerce["data"];
+    assert_eq!(data["pack"]["codigo"], "pack_retail_ecommerce");
+    let features = data["features"].as_array().expect("features ecommerce");
+    let tiene = |codigo: &str| features.iter().any(|feature| feature == codigo);
+    assert!(tiene("catalogo.items"));
+    assert!(tiene("fulfillment.digital"));
+    assert!(tiene("tienda.resenas"));
+    assert!(!tiene("ordenes.mesas"));
+    assert!(!tiene("ordenes.comandas"));
+    assert!(!tiene("ordenes.contratos"));
+    assert!(!tiene("ordenes.suscripciones"));
+    assert!(!tiene("registros.genericos"));
+    assert!(!tiene("inteligencia.demanda"));
+    assert!(!tiene("finanzas.credito"));
+    assert!(!tiene("fidelizacion.programas"));
+
+    let (status, manifiesto_restaurante) = enviar(
+        &ctx.app,
+        "GET",
+        &format!("/api/v2/empresas/{restaurante}/features"),
+        Value::Null,
+        &headers(&admin),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let data = &manifiesto_restaurante["data"];
+    assert_eq!(data["pack"]["codigo"], "pack_retail_restaurante");
+    let features = data["features"].as_array().expect("features restaurante");
+    let tiene = |codigo: &str| features.iter().any(|feature| feature == codigo);
+    assert!(tiene("catalogo.items"));
+    assert!(tiene("ordenes.mesas"));
+    assert!(tiene("ordenes.comandas"));
+    assert!(!tiene("fulfillment.digital"));
+    assert!(!tiene("ordenes.contratos"));
+    assert!(!tiene("ordenes.suscripciones"));
+    assert!(!tiene("registros.genericos"));
+    assert!(!tiene("inteligencia.demanda"));
+    assert!(!tiene("finanzas.credito"));
+    assert!(!tiene("fidelizacion.programas"));
+}
+
+#[tokio::test]
+async fn debe_exigir_entitlement_y_preservar_addons_al_cambiar_pack() {
+    let Some(ctx) = preparar().await else {
+        return;
+    };
+    let owner = ctx
+        .usuarios
+        .crear(CrearUsuario {
+            nombre: "Owner addons".into(),
+            correo: format!("owner-{}@tienda.test", Uuid::new_v4()),
+            contrasena: "ClaveSegura2026!".into(),
+            rol: "empresario".into(),
+            tenant_id: None,
+            personal_id: None,
+        })
+        .await
+        .expect("owner");
+    let actor = autorizacion(&owner.id, "empresario");
+    let slug = format!("addons-{}", &Uuid::new_v4().simple().to_string()[..8]);
+    let (status, creada) = enviar(
+        &ctx.app,
+        "POST",
+        "/api/v2/empresas",
+        json!({
+            "nombre": "Empresa addons",
+            "slug": slug,
+            "vertical_id": "retail",
+            "pack_codigo": "pack_retail_ecommerce"
+        }),
+        &headers(&actor),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let empresa_id = creada["data"]["id"].as_str().expect("empresa").to_string();
+    let negocio_id: String = sqlx::query_scalar(
+        "SELECT id::text FROM identity.negocios
+          WHERE empresa_id = $1::uuid AND es_predeterminado",
+    )
+    .bind(&empresa_id)
+    .fetch_one(ctx.db.pool())
+    .await
+    .expect("negocio principal");
+    let mut actor_tenant = actor.clone();
+    actor_tenant.push(("x-tenant", empresa_id.clone()));
+    let headers_owner = headers(&actor_tenant);
+
+    // Sin add-on, el empresario no puede activar una capacidad opcional.
+    let (status, error) = enviar(
+        &ctx.app,
+        "PATCH",
+        &format!("/api/v2/empresas/{empresa_id}/negocios/{negocio_id}/capacidades/fidelizacion"),
+        json!({ "activo": true }),
+        &headers_owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(error["codigo"], "CAPACIDAD_NO_DISPONIBLE");
+
+    // La API interna exige clave y es la vía de billing/admin para otorgar.
+    let (status, _) = enviar(
+        &ctx.app,
+        "POST",
+        "/internal/negocios/addons",
+        json!({
+            "empresa_id": empresa_id,
+            "negocio_id": negocio_id,
+            "capacidad_codigo": "fidelizacion"
+        }),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, addon) = enviar(
+        &ctx.app,
+        "POST",
+        "/internal/negocios/addons",
+        json!({
+            "empresa_id": empresa_id,
+            "negocio_id": negocio_id,
+            "capacidad_codigo": "fidelizacion",
+            "origen": "manual",
+            "referencia": "contrato-test"
+        }),
+        &headers(&[("x-internal-key", "clave-interna-test".to_string())]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(addon["capacidad_codigo"], "fidelizacion");
+    assert_eq!(addon["activo"], true);
+
+    // Con entitlement, el empresario sí puede activar la capacidad.
+    let (status, actualizada) = enviar(
+        &ctx.app,
+        "PATCH",
+        &format!("/api/v2/empresas/{empresa_id}/negocios/{negocio_id}/capacidades/fidelizacion"),
+        json!({ "activo": true }),
+        &headers_owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(actualizada["data"]["activo"], true);
+
+    let (status, manifiesto) = enviar(
+        &ctx.app,
+        "GET",
+        &format!("/api/v2/empresas/{empresa_id}/negocios/{negocio_id}/features"),
+        Value::Null,
+        &headers_owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let features = manifiesto["data"]["features"].as_array().expect("features");
+    assert!(features
+        .iter()
+        .any(|feature| feature == "fidelizacion.programas"));
+
+    // Un cambio de pack no debe borrar el add-on comprado. El pack v2 no
+    // declara capacidades, así que solo sobrevive lo que es entitlement.
+    sqlx::query(
+        "INSERT INTO identity.packs (codigo, version, vertical_codigo, nombre)
+         VALUES ('pack_retail_ecommerce', 2, 'retail', 'Retail Ecommerce v2')
+         ON CONFLICT DO NOTHING",
+    )
+    .execute(ctx.db.pool())
+    .await
+    .expect("pack v2");
+    sqlx::query(
+        "INSERT INTO identity.pack_regiones
+           (pack_codigo, pack_version, region_codigo, predeterminada, activo)
+         VALUES ('pack_retail_ecommerce', 2, 'NI', true, true)
+         ON CONFLICT DO NOTHING",
+    )
+    .execute(ctx.db.pool())
+    .await
+    .expect("region pack v2");
+    let admin = autorizacion(&Uuid::new_v4().to_string(), "admin");
+    let (status, cambiada) = enviar(
+        &ctx.app,
+        "PATCH",
+        &format!("/api/v2/empresas/{empresa_id}/pack"),
+        json!({ "pack_codigo": "pack_retail_ecommerce", "pack_version": 2 }),
+        &headers(&admin),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(cambiada["data"]["pack_version"], 2);
+    let version_negocio: i32 =
+        sqlx::query_scalar("SELECT pack_version FROM identity.negocios WHERE id = $1::uuid")
+            .bind(&negocio_id)
+            .fetch_one(ctx.db.pool())
+            .await
+            .expect("version negocio");
+    assert_eq!(version_negocio, 2);
+    let catalogo_removido: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM identity.negocio_capacidades
+          WHERE negocio_id = $1::uuid AND capacidad_codigo = 'catalogo_items'",
+    )
+    .bind(&negocio_id)
+    .fetch_one(ctx.db.pool())
+    .await
+    .expect("catalogo");
+    assert_eq!(catalogo_removido, 0);
+
+    let (status, manifiesto) = enviar(
+        &ctx.app,
+        "GET",
+        &format!("/api/v2/empresas/{empresa_id}/negocios/{negocio_id}/features"),
+        Value::Null,
+        &headers_owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let features = manifiesto["data"]["features"].as_array().expect("features");
+    assert!(features
+        .iter()
+        .any(|feature| feature == "fidelizacion.programas"));
 }
 
 #[tokio::test]
