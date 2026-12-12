@@ -1,6 +1,7 @@
 use super::comunes::*;
 use super::prelude::*;
 use super::*;
+use crate::dominio::capacidades::recalcular_empresa_capacidades;
 
 impl Empresas {
     pub async fn actualizar_pack(
@@ -76,36 +77,113 @@ impl Empresas {
             .iter()
             .map(|fila| fila.try_get("capacidad_codigo").map_err(interno))
             .collect::<Result<_, _>>()?;
-        sqlx::query(
-            "DELETE FROM identity.empresa_capacidades
-              WHERE empresa_id = $1::uuid AND NOT (capacidad_codigo = ANY($2::text[]))",
+        let negocios = sqlx::query(
+            "SELECT id::text AS id, vertical_id
+               FROM identity.negocios
+              WHERE empresa_id = $1::uuid",
         )
         .bind(empresa_id)
-        .bind(&codigos)
-        .execute(&mut *tx)
+        .fetch_all(&mut *tx)
         .await
         .map_err(interno)?;
-        for capacidad in &capacidades {
+        for negocio in &negocios {
+            let vertical_negocio: String = negocio.try_get("vertical_id").map_err(interno)?;
+            if vertical_negocio != pack.vertical_codigo {
+                return Err(ApiError::dominio(
+                    "PACK_VERTICAL_INCOMPATIBLE",
+                    "El pack no corresponde a la vertical de todos los negocios de la empresa.",
+                ));
+            }
+        }
+        if negocios.is_empty() {
+            // Tenant legado sin negocio: el resumen de empresa es la autoridad.
             sqlx::query(
-                "INSERT INTO identity.empresa_capacidades AS ec
-                   (empresa_id, capacidad_codigo, config, activo)
-                 VALUES ($1::uuid, $2, $3::jsonb, $4)
-                 ON CONFLICT (empresa_id, capacidad_codigo) DO UPDATE
-                   SET config = EXCLUDED.config,
-                       activo = EXCLUDED.activo,
-                       actualizado_en = NOW()",
+                "DELETE FROM identity.empresa_capacidades
+                  WHERE empresa_id = $1::uuid
+                    AND NOT (capacidad_codigo = ANY($2::text[]))",
             )
             .bind(empresa_id)
-            .bind(
-                capacidad
-                    .try_get::<String, _>("capacidad_codigo")
-                    .map_err(interno)?,
-            )
-            .bind(capacidad.try_get::<Value, _>("config").map_err(interno)?)
-            .bind(capacidad.try_get::<bool, _>("activo").map_err(interno)?)
+            .bind(&codigos)
             .execute(&mut *tx)
             .await
             .map_err(interno)?;
+            for capacidad in &capacidades {
+                sqlx::query(
+                    "INSERT INTO identity.empresa_capacidades AS ec
+                       (empresa_id, capacidad_codigo, config, activo)
+                     VALUES ($1::uuid, $2, $3::jsonb, $4)
+                     ON CONFLICT (empresa_id, capacidad_codigo) DO UPDATE
+                       SET config = EXCLUDED.config,
+                           activo = EXCLUDED.activo,
+                           actualizado_en = NOW()",
+                )
+                .bind(empresa_id)
+                .bind(
+                    capacidad
+                        .try_get::<String, _>("capacidad_codigo")
+                        .map_err(interno)?,
+                )
+                .bind(capacidad.try_get::<Value, _>("config").map_err(interno)?)
+                .bind(capacidad.try_get::<bool, _>("activo").map_err(interno)?)
+                .execute(&mut *tx)
+                .await
+                .map_err(interno)?;
+            }
+        } else {
+            // La empresa delega en sus negocios: cambiar el pack actualiza el
+            // pack de cada negocio y conserva los add-ons activos.
+            for negocio in &negocios {
+                let negocio_id: String = negocio.try_get("id").map_err(interno)?;
+                sqlx::query(
+                    "DELETE FROM identity.negocio_capacidades nc
+                      WHERE nc.negocio_id = $1::uuid
+                        AND NOT (
+                          nc.capacidad_codigo = ANY($2::text[])
+                          OR EXISTS (
+                            SELECT 1
+                              FROM identity.negocio_addons na
+                             WHERE na.negocio_id = nc.negocio_id
+                               AND na.capacidad_codigo = nc.capacidad_codigo
+                               AND na.activo = true
+                               AND (na.fin_en IS NULL OR na.fin_en > NOW())
+                          )
+                        )",
+                )
+                .bind(&negocio_id)
+                .bind(&codigos)
+                .execute(&mut *tx)
+                .await
+                .map_err(interno)?;
+                sqlx::query(
+                    "INSERT INTO identity.negocio_capacidades AS nc
+                       (negocio_id, capacidad_codigo, config, activo, actualizado_en)
+                     SELECT $1::uuid, capacidad_codigo, config, activo, NOW()
+                       FROM identity.pack_capacidades
+                      WHERE pack_codigo = $2 AND pack_version = $3
+                     ON CONFLICT (negocio_id, capacidad_codigo) DO UPDATE
+                       SET config = EXCLUDED.config,
+                           activo = EXCLUDED.activo,
+                           actualizado_en = NOW()",
+                )
+                .bind(&negocio_id)
+                .bind(&pack.codigo)
+                .bind(pack.version)
+                .execute(&mut *tx)
+                .await
+                .map_err(interno)?;
+                sqlx::query(
+                    "UPDATE identity.negocios
+                        SET pack_codigo = $2, pack_version = $3, actualizado_en = NOW()
+                      WHERE id = $1::uuid",
+                )
+                .bind(&negocio_id)
+                .bind(&pack.codigo)
+                .bind(pack.version)
+                .execute(&mut *tx)
+                .await
+                .map_err(interno)?;
+            }
+            recalcular_empresa_capacidades(&mut tx, empresa_id).await?;
         }
         let actualizada = sqlx::query(
             "UPDATE identity.empresas AS e
