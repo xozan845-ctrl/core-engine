@@ -156,10 +156,20 @@ export default defineSuite({
       )
         .map((file) => readText(file))
         .join('\n');
-      assert.match(
+      assert.doesNotMatch(
         packs,
         /INSERT INTO identity\.vertical_capacidades/,
-        'las capacidades del pack deben quedar disponibles en la vertical (add-ons)',
+        'crear un pack no debe promover capacidades al catálogo de la vertical (ADR-0057)',
+      );
+      assert.match(
+        packs,
+        /FROM identity\.vertical_capacidades/,
+        'el pack builder debe validar que la capacidad ya exista en la vertical',
+      );
+      assert.match(
+        packs,
+        /CAPACIDAD_NO_DISPONIBLE/,
+        'una capacidad fuera de la vertical debe rechazarse con CAPACIDAD_NO_DISPONIBLE',
       );
       assert.match(
         packs,

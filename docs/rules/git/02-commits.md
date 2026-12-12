@@ -4,7 +4,7 @@
 
 | ID | Regla |
 |---|---|
-| R-GC-1 | Mensaje en Conventional Commits: `<tipo>(<ámbito>): <resumen en imperativo, español>`. Tipos admitidos: `feat, fix, docs, test, refactor, perf, style, ci, build, chore`; ámbitos reales del cambio (`gateway`, `orders`, `shared`, `rules`, `ci`, …). Ejemplo: `refactor(orders): validar transicion de estado (R-DI-3)`. |
+| R-GC-1 | Mensaje en Conventional Commits: `<tipo>(<ámbito>): <resumen en imperativo, español>`. Tipos admitidos: `feat, fix, docs, test, refactor, perf, style, ci, build, chore`; ámbitos reales del cambio (`gateway`, `orders`, `shared`, `rules`, `adr`, `ci`, …). Ejemplo: `refactor(orders): validar transicion de estado (R-DI-3)`. |
 | R-GC-2 | El asunto dice QUÉ cambia y POR QUÉ importa, en una sola línea; prohibidos `wip`, `fix`, `update`, `changes`, `add stuff` y cualquier mensaje que solo repita el nombre del archivo tocado. |
 | R-GC-3 | Un commit = una unidad temática que puede resumirse en una frase; prohibido mezclar feature + fix + formato + dependencias en el mismo commit. |
 | R-GC-4 | Si el cambio implementa, corrige o verifica una regla, citar su ID completo al final del asunto o en el cuerpo (`(R-DI-3)`); si el cambio viene de una deuda de auditoría, citar el ítem correspondiente. |
