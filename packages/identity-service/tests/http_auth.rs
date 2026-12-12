@@ -1297,6 +1297,119 @@ async fn debe_exponer_el_manifiesto_de_capacidades_y_features() {
 }
 
 #[tokio::test]
+async fn debe_separar_las_features_de_los_packs_retail_especializados() {
+    let Some(ctx) = preparar().await else {
+        return;
+    };
+    let admin_usuario = ctx
+        .usuarios
+        .crear(CrearUsuario {
+            nombre: "Admin packs retail".into(),
+            correo: format!("admin-{}@tienda.test", Uuid::new_v4()),
+            contrasena: "ClaveSegura2026!".into(),
+            rol: "super_admin".into(),
+            tenant_id: None,
+            personal_id: None,
+        })
+        .await
+        .expect("admin");
+    let admin_id = admin_usuario.id;
+    let admin = autorizacion(&admin_id, "super_admin");
+    let ecommerce = Uuid::new_v4().to_string();
+    let restaurante = Uuid::new_v4().to_string();
+
+    let mut tx = ctx.db.transaccion().await.expect("tx");
+    for (id, pack, nombre) in [
+        (
+            &ecommerce,
+            "pack_retail_ecommerce",
+            "Empresa Retail Ecommerce",
+        ),
+        (
+            &restaurante,
+            "pack_retail_restaurante",
+            "Empresa Retail Restaurante",
+        ),
+    ] {
+        sqlx::query(
+            "INSERT INTO identity.empresas
+               (id, nombre, slug, vertical_id, pack_codigo, pack_version, creado_por)
+             VALUES ($1::uuid, $2, $3, 'retail', $4, 1, $5::uuid)",
+        )
+        .bind(id)
+        .bind(nombre)
+        .bind(format!("pack-{}", &id[..8]))
+        .bind(pack)
+        .bind(&admin_id)
+        .execute(&mut *tx)
+        .await
+        .expect("empresa");
+        sqlx::query(
+            "INSERT INTO identity.empresa_capacidades
+               (empresa_id, capacidad_codigo, config, activo)
+             SELECT $1::uuid, capacidad_codigo, config, activo
+               FROM identity.pack_capacidades
+              WHERE pack_codigo = $2 AND pack_version = 1",
+        )
+        .bind(id)
+        .bind(pack)
+        .execute(&mut *tx)
+        .await
+        .expect("capacidades del pack");
+    }
+    tx.commit().await.expect("commit");
+
+    let (status, manifiesto_ecommerce) = enviar(
+        &ctx.app,
+        "GET",
+        &format!("/api/v2/empresas/{ecommerce}/features"),
+        Value::Null,
+        &headers(&admin),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let data = &manifiesto_ecommerce["data"];
+    assert_eq!(data["pack"]["codigo"], "pack_retail_ecommerce");
+    let features = data["features"].as_array().expect("features ecommerce");
+    let tiene = |codigo: &str| features.iter().any(|feature| feature == codigo);
+    assert!(tiene("catalogo.items"));
+    assert!(tiene("fulfillment.digital"));
+    assert!(tiene("tienda.resenas"));
+    assert!(!tiene("ordenes.mesas"));
+    assert!(!tiene("ordenes.comandas"));
+    assert!(!tiene("ordenes.contratos"));
+    assert!(!tiene("ordenes.suscripciones"));
+    assert!(!tiene("registros.genericos"));
+    assert!(!tiene("inteligencia.demanda"));
+    assert!(!tiene("finanzas.credito"));
+    assert!(!tiene("fidelizacion.programas"));
+
+    let (status, manifiesto_restaurante) = enviar(
+        &ctx.app,
+        "GET",
+        &format!("/api/v2/empresas/{restaurante}/features"),
+        Value::Null,
+        &headers(&admin),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let data = &manifiesto_restaurante["data"];
+    assert_eq!(data["pack"]["codigo"], "pack_retail_restaurante");
+    let features = data["features"].as_array().expect("features restaurante");
+    let tiene = |codigo: &str| features.iter().any(|feature| feature == codigo);
+    assert!(tiene("catalogo.items"));
+    assert!(tiene("ordenes.mesas"));
+    assert!(tiene("ordenes.comandas"));
+    assert!(!tiene("fulfillment.digital"));
+    assert!(!tiene("ordenes.contratos"));
+    assert!(!tiene("ordenes.suscripciones"));
+    assert!(!tiene("registros.genericos"));
+    assert!(!tiene("inteligencia.demanda"));
+    assert!(!tiene("finanzas.credito"));
+    assert!(!tiene("fidelizacion.programas"));
+}
+
+#[tokio::test]
 async fn debe_exponer_el_manifiesto_de_capacidades_y_features_por_negocio() {
     let Some(ctx) = preparar().await else {
         return;
