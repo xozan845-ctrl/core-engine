@@ -80,9 +80,10 @@ La matriz completa vive en
 
 ### 3. `pack_retail` v1 queda como legacy
 
-`pack_retail` v1 se conserva activo para las empresas existentes y no se muta:
-sus capacidades actuales son parte del contrato de esos tenants. Las nuevas
-altas deben usar los packs especializados. La landing y el onboarding se
+`pack_retail` v1 se conserva activo para las empresas existentes y no se mutan
+sus capacidades: son parte del contrato de esos tenants. Se marca
+`config.legacy = true` para que el onboarding no lo ofrezca a nuevas empresas.
+Las nuevas altas usan los packs especializados. La landing y el onboarding se
 actualizan para enviar el pack correcto. La migración masiva de empresas
 existentes se decide después de medir el uso y con una migración explícita; no
 se hace por conveniencia.
@@ -97,11 +98,18 @@ por pack. La autoridad es el manifiesto.
 
 Un add-on es una capacidad opcional que se activa por negocio y se cobra
 aparte. Estar disponible en la vertical no significa estar incluido en el pack.
-Los add-ons de esta fase quedan inactivos en los packs y se activan solo cuando
-exista una compra/entitlement. El ajuste de `PATCH
-/empresas/:id/capacidades/:capacidad` para validar el entitlement es una
-deuda obligatoria antes de vender add-ons; hoy solo valida que la capacidad
-esté disponible en la vertical.
+Los add-ons de esta fase quedan inactivos en los packs y solo pueden activarse
+si existe un entitlement:
+
+- `identity.negocio_addons` registra el add-on comprado/habilitado por negocio,
+  con origen, referencia y vigencia.
+- `PATCH /empresas/:id/negocios/:id/capacidades/:capacidad` exige que la
+  capacidad esté activa en el pack del negocio o en un add-on vigente.
+- El empresario solo puede leer sus add-ons; el alta/revocación se hace por la
+  API interna `POST /internal/negocios/addons` con `x-internal-key`
+  (billing/admin), o por una migración administrativa.
+- Las capacidades activas heredadas fuera del pack se backfillean como add-ons
+  `legacy` para no romper tenants existentes.
 
 ### 6. Precio separado de entitlement
 
@@ -109,16 +117,27 @@ esté disponible en la vertical.
 comercial (`identity.planes_plataforma` o un catálogo de planes por pack en una
 fase posterior). Un pack es un conjunto de entitlements, no una tarifa.
 
-### 7. Gobierno del catálogo
+### 7. Contexto de negocio en el workspace
+
+La API ya expone `GET /auth/negocios` y `POST /auth/negocio-activo`. El
+workspace empresarial carga los negocios del usuario y, si la sesión no trae un
+negocio activo, cambia al predeterminado. Con varios negocios muestra un
+selector; el menú se calcula con el manifiesto del negocio, no con la unión de
+la empresa. El manifiesto agregado de empresa queda como fallback legacy para
+sesiones sin negocio.
+
+### 8. Gobierno del catálogo
 
 - Un pack publicado no se reescribe: un cambio de composición usa una versión
   nueva del mismo pack o un código nuevo si es otra oferta.
 - No se crea un pack por combinación de features ni por cliente.
 - El máximo operativo recomendado es **2 a 4 packs por vertical**; si crece más,
   se agrega segmentación de catálogo (familia/segmento) antes de seguir.
-- La creación de packs debe declarar capacidades explícitas y no debe promover
-  capacidades a `vertical_capacidades` como efecto lateral; esa corrección se
-  hará en un PR separado para no mezclar comportamiento.
+- La creación de packs declara capacidades explícitas y solo acepta capacidades
+  ya disponibles en la vertical. No promueve capacidades a
+  `vertical_capacidades` como efecto lateral.
+- Cambiar el pack de una empresa actualiza el pack de sus negocios, recalcula
+  el resumen de empresa y conserva los add-ons activos.
 
 ## Consecuencias
 
@@ -133,13 +152,13 @@ fase posterior). Un pack es un conjunto de entitlements, no una tarifa.
 ### Negativas / costes
 
 - Hay que mantener dos packs, sus regiones, modelos y pruebas.
-- `pack_retail` v1 sigue existiendo como legacy y puede aparecer en el selector
-  hasta que se decida su retirada.
-- La activación de add-ons todavía no está atada a una compra; es deuda de
-  rentabilidad/seguridad.
-- El workspace empresa es agregado; si una empresa tiene varios negocios, el
-  menú de empresa puede mostrar la unión. El menú específico debe salir del
-  negocio.
+- `pack_retail` v1 sigue existiendo como legacy; el onboarding lo excluye, pero
+  la retirada definitiva se decide después de medir el uso.
+- El catálogo comercial de precios por pack/add-on sigue pendiente; el
+  entitlement ya está separado, pero facturar el add-on es una fase posterior.
+- El workspace empresa conserva el manifiesto agregado como fallback legacy
+  cuando la sesión no tiene negocio; el selector de negocio cubre el caso
+  normal de un empresario con varios negocios.
 
 ### Neutras
 
@@ -165,3 +184,9 @@ fase posterior). Un pack es un conjunto de entitlements, no una tarifa.
 7. Los tests de identidad cubren los dos manifiestos y el catálogo de packs.
 8. La landing envía `pack_retail_ecommerce` por defecto y
    `pack_retail_restaurante` para el flujo de restaurante.
+9. `PATCH` de capacidades rechaza add-ons sin entitlement; la API interna los
+   otorga y el empresario no puede auto-otorgárselos.
+10. La creación de packs no modifica `identity.vertical_capacidades`.
+11. Un cambio de pack actualiza los negocios y conserva los add-ons activos.
+12. El workspace empresarial carga los negocios y permite cambiar el activo;
+    el menú usa el manifiesto del negocio seleccionado.
