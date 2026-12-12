@@ -106,6 +106,17 @@ impl Config {
             None => PUERTO_IDENTITY,
         };
 
+        let email_mode = leer("EMAIL_MODE")
+            .unwrap_or_else(|| "log".to_string())
+            .to_lowercase();
+        // Sin un transporte real de correo no se puede exigir verificación:
+        // hacerlo dejaría a los usuarios recién registrados sin token y sin
+        // forma de verificar (lockout). Al configurar SMTP se vuelve a activar.
+        let exigir_correo_verificado = leer("AUTH_EXIGIR_CORREO_VERIFICADO")
+            .map(|valor| valor.eq_ignore_ascii_case("true"))
+            .unwrap_or(produccion)
+            && email_mode != "log";
+
         let jwt_secret = requerido_en_produccion("JWT_SECRET", JWT_SECRET_DEFAULT)?;
         let jwt_keys = leer("JWT_KEYS");
         let jwt_active_kid = leer("JWT_ACTIVE_KID");
@@ -143,9 +154,7 @@ impl Config {
             platform_logistics_tenant_id: leer("PLATFORM_LOGISTICS_TENANT_ID"),
             admin_email: requerido_en_produccion("ADMIN_EMAIL", ADMIN_EMAIL_DEFAULT)?,
             admin_password: requerido_en_produccion("ADMIN_PASSWORD", ADMIN_PASSWORD_DEFAULT)?,
-            email_mode: leer("EMAIL_MODE")
-                .unwrap_or_else(|| "log".to_string())
-                .to_lowercase(),
+            email_mode,
             email_from: leer("EMAIL_FROM"),
             smtp_host: leer("SMTP_HOST"),
             smtp_port: match leer("SMTP_PORT") {
@@ -166,9 +175,7 @@ impl Config {
             },
             smtp_user: leer("SMTP_USER"),
             smtp_password: leer("SMTP_PASSWORD"),
-            exigir_correo_verificado: leer("AUTH_EXIGIR_CORREO_VERIFICADO")
-                .map(|valor| valor.eq_ignore_ascii_case("true"))
-                .unwrap_or(produccion),
+            exigir_correo_verificado,
             mfa_encryption_key: leer("MFA_ENCRYPTION_KEY"),
             servicios_purga: {
                 let storage_url = leer("STORAGE_SERVICE_URL")
@@ -355,13 +362,35 @@ mod tests {
             ("JWT_SECRET", "s3creto"),
             ("ADMIN_EMAIL", "admin@test.dev"),
             ("ADMIN_PASSWORD", "AdminSeguro2026!"),
+            ("EMAIL_MODE", "smtp"),
+            ("SMTP_HOST", "smtp.test"),
+            ("EMAIL_FROM", "no-reply@test.dev"),
         ])
         .expect("config");
         assert!(produccion.exigir_correo_verificado);
 
-        let explicito =
-            Config::from_pairs([("AUTH_EXIGIR_CORREO_VERIFICADO", "true")]).expect("config");
+        let explicito = Config::from_pairs([
+            ("AUTH_EXIGIR_CORREO_VERIFICADO", "true"),
+            ("EMAIL_MODE", "smtp"),
+            ("SMTP_HOST", "smtp.test"),
+            ("EMAIL_FROM", "no-reply@test.dev"),
+        ])
+        .expect("config");
         assert!(explicito.exigir_correo_verificado);
+    }
+
+    #[test]
+    fn no_debe_exigir_correo_verificado_si_el_correo_es_simulado() {
+        let produccion = Config::from_pairs([
+            ("NODE_ENV", "production"),
+            ("JWT_SECRET", "s3creto"),
+            ("ADMIN_EMAIL", "admin@test.dev"),
+            ("ADMIN_PASSWORD", "AdminSeguro2026!"),
+            ("EMAIL_MODE", "log"),
+            ("AUTH_EXIGIR_CORREO_VERIFICADO", "true"),
+        ])
+        .expect("config");
+        assert!(!produccion.exigir_correo_verificado);
     }
 
     #[test]
