@@ -490,6 +490,9 @@ async fn debe_verificar_el_correo_por_token_de_un_solo_uso() {
     let config = Config::from_pairs([
         ("JWT_SECRET", "secreto-de-prueba"),
         ("AUTH_EXIGIR_CORREO_VERIFICADO", "true"),
+        ("EMAIL_MODE", "smtp"),
+        ("SMTP_HOST", "smtp.test"),
+        ("EMAIL_FROM", "no-reply@test.dev"),
     ])
     .expect("config estricta");
     let cifrado_estricto =
