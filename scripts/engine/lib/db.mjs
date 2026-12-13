@@ -161,21 +161,31 @@ export function readRlsStatus(root) {
     }
   }
 
-  const rlsPath = join(root, RLS_FILE);
-  const rlsSql = existsSync(rlsPath) ? readFileSync(rlsPath, 'utf8') : '';
   const enabled = new Set();
   const policies = new Map();
+  const rlsSources = [
+    join(root, RLS_FILE),
+    ...listRlsMigrationFiles(root).map((name) =>
+      join(root, RLS_MIGRATIONS_DIR, name),
+    ),
+  ];
 
-  for (const match of rlsSql.matchAll(
-    /ALTER TABLE\s+([a-z_][a-z0-9_]*)\.([a-z_][a-z0-9_]*)\s+ENABLE ROW LEVEL SECURITY/gi,
-  )) {
-    enabled.add(`${match[1].toLowerCase()}.${match[2].toLowerCase()}`);
-  }
-  for (const match of rlsSql.matchAll(
-    /CREATE POLICY\s+\S+\s+ON\s+([a-z_][a-z0-9_]*)\.([a-z_][a-z0-9_]*)/gi,
-  )) {
-    const table = `${match[1].toLowerCase()}.${match[2].toLowerCase()}`;
-    policies.set(table, (policies.get(table) ?? 0) + 1);
+  // R-SB-2 admite políticas en `99_rls.sql` o en migraciones incrementales.
+  for (const rlsPath of rlsSources) {
+    if (!existsSync(rlsPath)) continue;
+    const rlsSql = readFileSync(rlsPath, 'utf8');
+
+    for (const match of rlsSql.matchAll(
+      /ALTER TABLE\s+([a-z_][a-z0-9_]*)\.([a-z_][a-z0-9_]*)\s+ENABLE ROW LEVEL SECURITY/gi,
+    )) {
+      enabled.add(`${match[1].toLowerCase()}.${match[2].toLowerCase()}`);
+    }
+    for (const match of rlsSql.matchAll(
+      /CREATE POLICY\s+\S+\s+ON\s+([a-z_][a-z0-9_]*)\.([a-z_][a-z0-9_]*)/gi,
+    )) {
+      const table = `${match[1].toLowerCase()}.${match[2].toLowerCase()}`;
+      policies.set(table, (policies.get(table) ?? 0) + 1);
+    }
   }
 
   return [...tables]

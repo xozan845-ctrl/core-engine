@@ -1613,27 +1613,6 @@ DROP POLICY IF EXISTS negocio_capacidades_app ON identity.negocio_capacidades;
 CREATE POLICY negocio_capacidades_app ON identity.negocio_capacidades
   FOR ALL TO authenticated USING (auth.rol() IN ('super_admin', 'admin')) WITH CHECK (auth.rol() IN ('super_admin', 'admin'));
 
--- ── identity.negocio_addons (ADR-0057) ───────────────────────────────────
-ALTER TABLE identity.negocio_addons ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS negocio_addons_admin ON identity.negocio_addons;
-DROP POLICY IF EXISTS negocio_addons_tenant_select ON identity.negocio_addons;
-DROP POLICY IF EXISTS negocio_addons_app ON identity.negocio_addons;
-CREATE POLICY negocio_addons_admin ON identity.negocio_addons
-  FOR ALL TO authenticated
-  USING (auth.rol() IN ('super_admin', 'admin'))
-  WITH CHECK (auth.rol() IN ('super_admin', 'admin'));
-CREATE POLICY negocio_addons_tenant_select ON identity.negocio_addons
-  FOR SELECT TO authenticated
-  USING (EXISTS (
-    SELECT 1 FROM identity.negocios n
-     WHERE n.id = negocio_id
-       AND n.empresa_id::text = (auth.jwt() ->> 'tenant_id')
-  ));
-CREATE POLICY negocio_addons_app ON identity.negocio_addons
-  FOR ALL TO authenticated
-  USING (auth.rol() IN ('super_admin', 'admin'))
-  WITH CHECK (auth.rol() IN ('super_admin', 'admin'));
-
 -- ── identity.permisos (ADR-0021 iteración 7) ─────────────────────────────
 ALTER TABLE identity.permisos ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS permisos_admin ON identity.permisos;
