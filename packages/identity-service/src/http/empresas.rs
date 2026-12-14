@@ -104,6 +104,11 @@ pub(crate) const CREAR: &[ReglaCampo] = &[
         &[Regla::Texto, Regla::MaxLongitud(16)],
     ),
     campo("capacidades_extra", false, &[Regla::Arreglo]),
+    campo(
+        "negocio_nombre",
+        false,
+        &[Regla::Texto, Regla::Longitud(2, 120)],
+    ),
 ];
 
 const PACK: &[ReglaCampo] = &[
@@ -190,6 +195,10 @@ pub async fn crear(
                 .get("pack_version")
                 .and_then(Value::as_i64)
                 .and_then(|valor| i32::try_from(valor).ok()),
+            negocio_nombre: dto
+                .get("negocio_nombre")
+                .and_then(Value::as_str)
+                .map(str::to_string),
             region_tributaria: dto
                 .get("region_tributaria")
                 .and_then(Value::as_str)

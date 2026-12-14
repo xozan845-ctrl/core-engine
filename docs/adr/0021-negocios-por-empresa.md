@@ -89,6 +89,10 @@ La autorización usa rol `empresario` (transversal o del negocio) o el permiso
 
 - `GET /api/v2/empresas/{empresaId}/negocios`
 - `POST /api/v2/empresas/{empresaId}/negocios`
+- `POST /api/v2/empresas` acepta `negocio_nombre` opcional para nombrar el
+  negocio `principal`; si se omite conserva el nombre de la empresa.
+- `PATCH /api/v2/empresas/{empresaId}/negocios/{negocioId}` renombra un negocio
+  (solo un empresario activo de la empresa).
 - `negocio_id` opcional en roles, puestos, asignaciones e invitaciones.
 - Si se omite en puestos, asignaciones o invitaciones, se usa el negocio
   principal. En roles, omitirlo crea un rol transversal a la empresa.
