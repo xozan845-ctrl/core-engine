@@ -115,6 +115,7 @@ pub fn politicas() -> &'static [Politica] {
             p(r"^/api/v2/empresas/[^/]+/negocios(/|$)", &["GET", "POST"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
             p(r"^/api/v2/empresas/[^/]+/negocios/[^/]+/plantillas$", &["POST"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
             p(r"^/api/v2/empresas/[^/]+/negocios/[^/]+/estado$", &["PATCH"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
+            p(r"^/api/v2/empresas/[^/]+/negocios/[^/]+$", &["PATCH"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
             p(r"^/api/v2/negocios/plantillas$", &["GET"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
             p(r"^/api/v2/empresas/[^/]+/personal/[^/]+/transferir$", &["POST"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
             p(r"^/api/v2/empresas/[^/]+/invitaciones/vendedores(/|$)", &["POST", "DELETE"], Some(vec![EMPRESARIO])),
@@ -282,6 +283,9 @@ mod tests {
         let negocios =
             encontrar_politica("/api/v2/empresas/e-1/negocios", "POST").expect("negocios");
         assert_eq!(negocios.roles, Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO]));
+        let renombrar =
+            encontrar_politica("/api/v2/empresas/e-1/negocios/n-1", "PATCH").expect("renombrar");
+        assert_eq!(renombrar.roles, Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO]));
         let estado = encontrar_politica("/api/v2/empresas/e-1/estado", "PATCH").expect("estado");
         assert_eq!(estado.roles, Some(vec![SUPER_ADMIN, ADMIN]));
         let purgar =
