@@ -4162,6 +4162,7 @@ async fn debe_crear_negocios_y_acotar_roles_e_invitaciones() {
     let lista = negocios["data"].as_array().expect("negocios");
     assert_eq!(lista.len(), 1);
     assert_eq!(lista[0]["codigo"], "principal");
+    assert_eq!(lista[0]["nombre"], "Grupo de prueba");
     assert_eq!(lista[0]["es_predeterminado"], true);
     let principal_id = lista[0]["id"].as_str().expect("principal").to_string();
 
@@ -4466,6 +4467,99 @@ async fn debe_crear_negocios_y_acotar_roles_e_invitaciones() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(estado["data"]["estado"], "suspendido");
+}
+
+#[tokio::test]
+async fn debe_usar_el_nombre_de_negocio_y_permitir_renombrarlo() {
+    let Some(ctx) = preparar().await else {
+        return;
+    };
+    let empresario = ctx
+        .usuarios
+        .crear(CrearUsuario {
+            nombre: "Empresario".into(),
+            correo: correo(),
+            contrasena: "ClaveSegura2026!".into(),
+            rol: "empresario".into(),
+            tenant_id: None,
+            personal_id: None,
+        })
+        .await
+        .expect("empresario");
+    let actor = autorizacion(&empresario.id, "empresario");
+    let slug = format!("empresa-{}", &Uuid::new_v4().simple().to_string()[..8]);
+    let (status, creada) = enviar(
+        &ctx.app,
+        "POST",
+        "/api/v2/empresas",
+        json!({
+            "nombre": "TecnoWave S.A.",
+            "negocio_nombre": "TecnoWave Retail",
+            "slug": slug,
+            "vertical_id": "retail",
+            "pack_codigo": "pack_retail"
+        }),
+        &headers(&actor),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let empresa_id = creada["data"]["id"].as_str().expect("id").to_string();
+    let mut actor_pares = actor.clone();
+    actor_pares.push(("x-tenant", empresa_id.clone()));
+    let actor_headers = headers(&actor_pares);
+    activar_suscripcion_plataforma(&ctx.app, &actor, &empresa_id).await;
+
+    let (status, negocios) = enviar(
+        &ctx.app,
+        "GET",
+        &format!("/api/v2/empresas/{empresa_id}/negocios"),
+        Value::Null,
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let lista = negocios["data"].as_array().expect("negocios");
+    assert_eq!(lista.len(), 1);
+    assert_eq!(lista[0]["nombre"], "TecnoWave Retail");
+    assert_eq!(lista[0]["codigo"], "principal");
+    let negocio_id = lista[0]["id"].as_str().expect("negocio id").to_string();
+
+    let (status, renombrado) = enviar(
+        &ctx.app,
+        "PATCH",
+        &format!("/api/v2/empresas/{empresa_id}/negocios/{negocio_id}"),
+        json!({ "nombre": "TecnoWave Comercial" }),
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(renombrado["data"]["nombre"], "TecnoWave Comercial");
+
+    let (status, auditoria) = enviar(
+        &ctx.app,
+        "GET",
+        &format!("/api/v2/empresas/{empresa_id}/auditoria"),
+        Value::Null,
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(auditoria["data"]
+        .as_array()
+        .expect("auditoria")
+        .iter()
+        .any(|evento| evento["accion"] == "negocio.renombrado"));
+
+    let (status, error) = enviar(
+        &ctx.app,
+        "PATCH",
+        &format!("/api/v2/empresas/{empresa_id}/negocios/{negocio_id}"),
+        json!({ "nombre": "x" }),
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(error["codigo"], "VALIDACION");
 }
 
 #[tokio::test]

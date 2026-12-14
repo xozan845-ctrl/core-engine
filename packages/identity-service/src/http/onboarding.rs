@@ -67,6 +67,10 @@ pub async fn crear(
         .get("region_tributaria")
         .and_then(Value::as_str)
         .map(str::to_string);
+    let negocio_nombre = empresa_dto
+        .get("negocio_nombre")
+        .and_then(Value::as_str)
+        .map(str::to_string);
     let slug = slug_del_onboarding(&empresa_dto, &dto, &nombre, &clave)?;
     let hash = hash_canonico(&dto)?;
 
@@ -100,6 +104,7 @@ pub async fn crear(
             vertical_id: Some(vertical),
             pack_codigo: Some(pack),
             pack_version,
+            negocio_nombre,
             region_tributaria,
             capacidades_extra: capacidades,
         })
