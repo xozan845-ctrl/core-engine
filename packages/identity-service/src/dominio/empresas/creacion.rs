@@ -6,6 +6,23 @@ use super::*;
 impl Empresas {
     pub async fn crear(&self, input: CrearEmpresa) -> Result<Value, ApiError> {
         let nombre = input.nombre.trim().to_string();
+        let negocio_nombre = match input
+            .negocio_nombre
+            .as_deref()
+            .map(str::trim)
+            .filter(|valor| !valor.is_empty())
+        {
+            Some(valor) => {
+                if !(2..=120).contains(&valor.chars().count()) {
+                    return Err(ApiError::dominio(
+                        "NEGOCIO_NOMBRE_INVALIDO",
+                        "El nombre del negocio debe tener entre 2 y 120 caracteres.",
+                    ));
+                }
+                valor.to_string()
+            }
+            None => nombre.chars().take(120).collect(),
+        };
         let vertical = (input.vertical_id.unwrap_or_default())
             .trim()
             .to_lowercase();
@@ -146,11 +163,7 @@ impl Empresas {
                  ON CONFLICT (empresa_id, codigo) DO NOTHING",
             )
             .bind(&empresa_id)
-            .bind(if nombre.chars().count() > 120 {
-                nombre.chars().take(120).collect::<String>()
-            } else {
-                nombre.clone()
-            })
+            .bind(&negocio_nombre)
             .bind(&pack.vertical_codigo)
             .bind(&pack.codigo)
             .bind(pack.version)
@@ -166,7 +179,7 @@ impl Empresas {
                 "empresa.creada",
                 "empresa",
                 Some(&empresa_id),
-                json!({ "nombre": nombre, "slug": slug }),
+                json!({ "nombre": nombre, "slug": slug, "negocio_nombre": negocio_nombre }),
             )
             .await?;
             sqlx::query(

@@ -41,6 +41,12 @@ const ESTADO: &[ReglaCampo] = &[campo(
     &[Regla::En(&["activo", "suspendido", "archivado"])],
 )];
 
+const NOMBRE: &[ReglaCampo] = &[campo(
+    "nombre",
+    true,
+    &[Regla::Texto, Regla::Longitud(2, 120)],
+)];
+
 fn created(valor: Value) -> Result<Response, ApiError> {
     Ok((StatusCode::CREATED, Json(valor)).into_response())
 }
@@ -131,6 +137,24 @@ pub async fn aplicar_plantilla(
         .aplicar_plantilla(&actor, &empresa_id, &negocio_id)
         .await?;
     created(json!({ "roles_creados": creados }))
+}
+
+/// PATCH /api/v2/empresas/{empresa_id}/negocios/{negocio_id}
+pub async fn renombrar(
+    State(state): State<AppState>,
+    Path((empresa_id, negocio_id)): Path<(String, String)>,
+    headers: HeaderMap,
+    Cuerpo(dto): Cuerpo,
+) -> Result<Response, ApiError> {
+    validar(NOMBRE, &dto)?;
+    let actor = actor(&headers)?;
+    let nombre = texto(&dto, "nombre");
+    let negocio = state
+        .servicios()?
+        .negocios
+        .renombrar(&actor, &empresa_id, &negocio_id, &nombre)
+        .await?;
+    ok(negocio)
 }
 
 /// PATCH /api/v2/empresas/{empresa_id}/negocios/{negocio_id}/estado

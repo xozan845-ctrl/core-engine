@@ -333,6 +333,54 @@ impl Negocios {
         fila.try_get("datos").map_err(interno)
     }
 
+    /// Cambia el nombre visible de un negocio. Solo un empresario activo de
+    /// la empresa puede administrarlo.
+    pub async fn renombrar(
+        &self,
+        actor: &UsuarioContexto,
+        empresa_id: &str,
+        negocio_id: &str,
+        nombre: &str,
+    ) -> Result<Value, ApiError> {
+        let nombre = nombre.trim();
+        if !(2..=120).contains(&nombre.chars().count()) {
+            return Err(ApiError::dominio(
+                "NEGOCIO_INVALIDO",
+                "El nombre debe tener entre 2 y 120 caracteres.",
+            ));
+        }
+        let mut tx = self.db.transaccion().await.map_err(interno)?;
+        self.assert_acceso_en_tx(&mut tx, actor, empresa_id).await?;
+        self.assert_empresario_en_tx(&mut tx, actor, empresa_id)
+            .await?;
+        let fila = sqlx::query(
+            "UPDATE identity.negocios AS n
+                SET nombre = $1, actualizado_en = NOW()
+              WHERE n.id = $2::uuid AND n.empresa_id = $3::uuid
+              RETURNING to_jsonb(n) AS datos",
+        )
+        .bind(nombre)
+        .bind(negocio_id)
+        .bind(empresa_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(interno)?
+        .ok_or_else(|| ApiError::no_encontrado("Negocio", negocio_id))?;
+        auditoria::registrar(
+            &mut tx,
+            &actor.user_id,
+            empresa_id,
+            Some(negocio_id),
+            "negocio.renombrado",
+            "negocio",
+            Some(negocio_id),
+            json!({ "nombre": nombre }),
+        )
+        .await?;
+        tx.commit().await.map_err(interno)?;
+        fila.try_get("datos").map_err(interno)
+    }
+
     /// Negocios a los que el actor puede cambiar su sesión.
     pub async fn disponibles(&self, actor: &UsuarioContexto) -> Result<Vec<Value>, ApiError> {
         let empresa_id = actor.tenant()?;
