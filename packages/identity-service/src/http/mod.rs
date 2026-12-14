@@ -271,6 +271,10 @@ pub fn build_router(state: AppState) -> Router {
             get(negocios::listar).post(negocios::crear),
         )
         .route(
+            "/api/v2/empresas/{empresa_id}/negocios/{negocio_id}",
+            patch(negocios::renombrar),
+        )
+        .route(
             "/api/v2/empresas/{empresa_id}/negocios/{negocio_id}/plantillas",
             post(negocios::aplicar_plantilla),
         )

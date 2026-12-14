@@ -30,6 +30,9 @@ pub struct CrearEmpresa {
     pub vertical_id: Option<String>,
     pub pack_codigo: Option<String>,
     pub pack_version: Option<i32>,
+    /// Nombre del negocio principal. Si se omite se conserva el nombre de la
+    /// empresa por compatibilidad con clientes anteriores.
+    pub negocio_nombre: Option<String>,
     /// Región tributaria elegida. Si es `None`, se usa la predeterminada del
     /// pack (fail-closed: sin región el alta falla).
     pub region_tributaria: Option<String>,
