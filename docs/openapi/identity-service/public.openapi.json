@@ -1203,7 +1203,7 @@
             "bearer": []
           }
         ],
-        "summary": "Crear empresa y elegir modalidad logística",
+        "summary": "Crear empresa, negocio principal y elegir modalidad logística",
         "tags": [
           "Empresas"
         ]
@@ -6882,6 +6882,85 @@
           "Packs"
         ]
       }
+    },
+    "/api/v2/empresas/{empresaId}/negocios/{negocioId}": {
+      "patch": {
+        "operationId": "NegociosController_renombrar",
+        "parameters": [
+          {
+            "name": "empresaId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "negocioId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "nombre"
+                ],
+                "properties": {
+                  "nombre": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 120,
+                    "description": "Nombre visible del negocio"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Negocio actualizado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/MetaRespuesta"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Renombrar un negocio",
+        "tags": [
+          "Negocios"
+        ]
+      }
     }
   },
   "components": {
@@ -7868,6 +7947,12 @@
                 "$ref": "#/components/schemas/TemaRequestDto"
               }
             ]
+          },
+          "negocio_nombre": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120,
+            "description": "Nombre del negocio principal. Si se omite se usa el nombre de la empresa."
           },
           "nombre": {
             "type": "string",
