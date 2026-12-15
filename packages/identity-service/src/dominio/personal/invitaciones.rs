@@ -44,6 +44,12 @@ impl Personal {
                 {"campo": "tipo", "restricciones": ["isIn"]}
             ])));
         }
+        let canal = datos.canal.as_deref().unwrap_or("email");
+        if canal != "email" && canal != "whatsapp" {
+            return Err(ApiError::validacion(json!([
+                {"campo": "canal", "restricciones": ["isIn"]}
+            ])));
+        }
         let mut tx = self.db.transaccion().await.map_err(interno)?;
         let fila = sqlx::query(
             "WITH creada AS (
@@ -97,6 +103,7 @@ impl Personal {
                 "correo": correo,
                 "rol_empresa_id": datos.rol_empresa_id,
                 "tipo": tipo,
+                "canal": canal,
             }),
         )
         .await?;
@@ -105,7 +112,9 @@ impl Personal {
             .ok_or_else(|| ApiError::conflicto("No se pudo generar el enlace de incorporación."))?;
         let mut datos_invitacion: Value = fila.try_get("datos").map_err(interno)?;
         let url = format!("{}/incorporacion/{token}", self.frontend_url);
-        self.enviar_invitacion(&datos_invitacion, &url).await;
+        if canal == "email" {
+            self.enviar_invitacion(&datos_invitacion, &url).await;
+        }
         if let Some(objeto) = datos_invitacion.as_object_mut() {
             objeto.insert("url_invitacion".into(), json!(url));
         }

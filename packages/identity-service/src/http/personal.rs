@@ -48,6 +48,7 @@ const INVITACION: &[ReglaCampo] = &[
     campo("correo", true, &[Regla::Correo]),
     campo("nombre", false, &[Regla::Texto, Regla::Longitud(2, 120)]),
     campo("tipo", false, &[Regla::En(&["invitacion", "contratacion"])]),
+    campo("canal", false, &[Regla::En(&["email", "whatsapp"])]),
     campo("rol_empresa_id", true, &[Regla::Uuid]),
     campo("tienda_id", false, &[Regla::Uuid]),
     campo("puesto_id", false, &[Regla::Uuid]),
@@ -305,6 +306,7 @@ pub async fn crear_invitacion(
                     .and_then(Value::as_str)
                     .map(str::to_string),
                 tipo: dto.get("tipo").and_then(Value::as_str).map(str::to_string),
+                canal: dto.get("canal").and_then(Value::as_str).map(str::to_string),
                 rol_empresa_id: texto(&dto, "rol_empresa_id"),
                 tienda_id: dto
                     .get("tienda_id")
