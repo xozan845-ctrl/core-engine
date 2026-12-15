@@ -8065,6 +8065,15 @@
             ],
             "default": "invitacion"
           },
+          "canal": {
+            "type": "string",
+            "enum": [
+              "email",
+              "whatsapp"
+            ],
+            "default": "email",
+            "description": "Canal de envío; con whatsapp no se envía correo y se devuelve el enlace personalizado"
+          },
           "rol_empresa_id": {
             "type": "string",
             "format": "uuid"

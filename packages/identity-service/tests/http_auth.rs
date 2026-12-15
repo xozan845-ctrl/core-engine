@@ -3228,6 +3228,46 @@ async fn debe_gestionar_personal_e_incorporaciones() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(revocada["data"]["ok"], true);
+
+    let correo_whatsapp = correo();
+    let enviados_antes = ctx.email.enviados.lock().expect("email").len();
+    let (status, whatsapp) = enviar(
+        &ctx.app,
+        "POST",
+        &format!("/api/v2/empresas/{empresa_id}/invitaciones/personal"),
+        json!({
+            "correo": correo_whatsapp,
+            "rol_empresa_id": rol_id,
+            "canal": "whatsapp"
+        }),
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert!(whatsapp["data"]["url_invitacion"]
+        .as_str()
+        .expect("url whatsapp")
+        .contains("/incorporacion/"));
+    assert_eq!(
+        ctx.email.enviados.lock().expect("email").len(),
+        enviados_antes,
+        "el canal whatsapp no debe enviar correo"
+    );
+
+    let (status, invalida) = enviar(
+        &ctx.app,
+        "POST",
+        &format!("/api/v2/empresas/{empresa_id}/invitaciones/personal"),
+        json!({
+            "correo": correo(),
+            "rol_empresa_id": rol_id,
+            "canal": "sms"
+        }),
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(invalida["codigo"], "VALIDACION");
 }
 
 #[tokio::test]
