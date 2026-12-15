@@ -69,6 +69,7 @@ pub struct CrearInvitacion {
     pub correo: String,
     pub nombre: Option<String>,
     pub tipo: Option<String>,
+    pub canal: Option<String>,
     pub rol_empresa_id: String,
     pub tienda_id: Option<String>,
     pub puesto_id: Option<String>,
