@@ -63,7 +63,7 @@ impl ConfiguracionOperativaService {
         let mut pack = None;
         if let (Some(codigo), Some(version)) = (pack_codigo.as_deref(), pack_version) {
             let filas = sqlx::query(
-                "SELECT mo.codigo, mo.config
+                "SELECT mo.codigo, mo.config || pm.config AS config
                    FROM identity.pack_modelos pm
                    JOIN identity.modelos_operacion mo ON mo.codigo = pm.modelo_codigo
                   WHERE pm.pack_codigo = $1 AND pm.pack_version = $2
