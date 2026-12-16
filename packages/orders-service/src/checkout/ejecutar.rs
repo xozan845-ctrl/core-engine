@@ -330,6 +330,13 @@ impl Checkout {
 
         let order_id = Uuid::new_v4().to_string();
         let creado_en = iso_ms(Utc::now());
+        let notas = comando
+            .notas
+            .as_deref()
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        let fecha_venta = comando.fecha_venta.clone();
 
         if let Some((empresa, codigo, _)) = &cupon_aplicado {
             let Some(validado) = self
@@ -483,6 +490,8 @@ impl Checkout {
             "moneda_pago": moneda_pago,
             "total_pagado_cents": total_pagado_cents,
             "fulfillment_config": resumen,
+            "notas": notas,
+            "fecha_venta": fecha_venta,
             "creado_en": creado_en,
         });
         let evento_outbox = json!({
@@ -504,6 +513,8 @@ impl Checkout {
                 "metodo_pago": metodo_pago,
                 "fulfillment_config": resumen,
                 "comision_cents": comision,
+                "notas": notas,
+                "fecha_venta": fecha_venta,
             },
         });
 
@@ -574,6 +585,8 @@ impl Checkout {
             metodo_pago: metodo_pago.to_string(),
             pago_url,
             fulfillment_config: resumen,
+            notas: notas.clone(),
+            fecha_venta: fecha_venta.clone(),
             pagada_en: None,
             enviada_en: None,
             entregada_en: None,
