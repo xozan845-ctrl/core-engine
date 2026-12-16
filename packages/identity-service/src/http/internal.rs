@@ -5,7 +5,7 @@ use crate::dominio::slug::es_uuid;
 use crate::errors::ApiError;
 use crate::state::AppState;
 use axum::extract::{Path, Query, State};
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Value};
@@ -212,6 +212,23 @@ pub async fn valores_extensiones(
         .valores_por_recursos(&empresa_id, &recurso, &recurso_ids)
         .await?;
     ok(json!({ "valores": valores }))
+}
+
+/// POST /internal/partes (servicio→servicio).
+pub async fn crear_parte(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Cuerpo(dto): Cuerpo,
+) -> Result<Response, ApiError> {
+    clave_valida(&headers, state.config.internal_api_key.as_deref())?;
+    let empresa_id = texto(&dto, "empresa_id")?;
+    let creado_por = texto(&dto, "creado_por")?;
+    let parte = state
+        .servicios()?
+        .partes
+        .crear_interno(&empresa_id, &creado_por, &dto)
+        .await?;
+    Ok((StatusCode::CREATED, Json(parte)).into_response())
 }
 
 /// GET /internal/partes/:id?empresa_id=...

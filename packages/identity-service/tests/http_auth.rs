@@ -1422,6 +1422,27 @@ async fn debe_separar_las_features_de_los_packs_retail_especializados() {
     assert!(!tiene("finanzas.credito"));
     assert!(!tiene("fidelizacion.programas"));
 
+    let clave = [("x-internal-key", "clave-interna-test")];
+    for (empresa, pack) in [
+        (&ecommerce, "pack_retail_ecommerce"),
+        (&restaurante, "pack_retail_restaurante"),
+    ] {
+        let (status, configuracion) = enviar(
+            &ctx.app,
+            "GET",
+            &format!("/internal/empresas/{empresa}/configuracion"),
+            Value::Null,
+            &clave,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{pack}");
+        assert_eq!(configuracion["pack"]["codigo"], pack);
+        let items = configuracion["items"].as_array().expect("items");
+        assert!(items.contains(&json!("producto")), "{pack}: producto");
+        assert!(items.contains(&json!("servicio")), "{pack}: servicio");
+        assert_eq!(configuracion["modelos"][0], "comercio", "{pack}");
+    }
+
     let (status, manifiesto_restaurante) = enviar(
         &ctx.app,
         "GET",
@@ -4098,6 +4119,49 @@ async fn debe_servir_la_api_interna_con_clave() {
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let (status, parte_creada) = enviar(
+        &ctx.app,
+        "POST",
+        "/internal/partes",
+        json!({
+            "empresa_id": empresa_id,
+            "creado_por": usuario.id,
+            "tipo": "organizacion",
+            "nombre": "Cliente interno nuevo",
+            "nombre_comercial": "Comercio interno",
+            "metadata": { "origen": "test-interno" }
+        }),
+        &clave,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let nueva_parte_id = parte_creada["id"].as_str().expect("id parte interna");
+    assert_eq!(parte_creada["nombre"], "Cliente interno nuevo");
+    let (status, _) = enviar(
+        &ctx.app,
+        "POST",
+        "/internal/partes",
+        json!({
+            "empresa_id": empresa_id,
+            "creado_por": usuario.id,
+            "tipo": "persona",
+            "nombre": "Sin clave"
+        }),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, existente) = enviar(
+        &ctx.app,
+        "GET",
+        &format!("/internal/partes/{nueva_parte_id}?empresa_id={empresa_id}"),
+        Value::Null,
+        &clave,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(existente["id"], nueva_parte_id);
 }
 
 #[tokio::test]
