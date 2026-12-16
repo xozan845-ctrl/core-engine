@@ -137,7 +137,7 @@ const SQL_LISTAR: &str =
        'nombre', mo.nombre,
        'descripcion', mo.descripcion,
        'activo', pm.activo,
-       'config', pm.config
+       'config', mo.config || pm.config
      ) ORDER BY pm.modelo_codigo) AS items
        FROM identity.pack_modelos pm
        JOIN identity.modelos_operacion mo ON mo.codigo = pm.modelo_codigo
@@ -188,7 +188,7 @@ const SQL_OBTENER: &str =
        'nombre', mo.nombre,
        'descripcion', mo.descripcion,
        'activo', pm.activo,
-       'config', pm.config
+       'config', mo.config || pm.config
      ) ORDER BY pm.modelo_codigo) AS items
        FROM identity.pack_modelos pm
        JOIN identity.modelos_operacion mo ON mo.codigo = pm.modelo_codigo
