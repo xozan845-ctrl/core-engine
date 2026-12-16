@@ -290,6 +290,17 @@ pub trait ClientesPort: Send + Sync {
         None
     }
 
+    /// Publica (margen 0) el item en la primera tienda de la empresa si aún
+    /// no tiene una oferta activa; permite vender items creados tras el
+    /// onboarding sin un paso manual de publicación.
+    async fn asegurar_oferta_empresa(
+        &self,
+        _empresa_id: &str,
+        _item_id: &str,
+    ) -> Option<OfertaExterna> {
+        None
+    }
+
     async fn precios(
         &self,
         empresa_id: &str,
@@ -441,6 +452,14 @@ impl ClientesPort for Clientes {
         item_id: &str,
     ) -> Option<OfertaExterna> {
         Clientes::oferta_activa_de_empresa(self, empresa_id, item_id).await
+    }
+
+    async fn asegurar_oferta_empresa(
+        &self,
+        empresa_id: &str,
+        item_id: &str,
+    ) -> Option<OfertaExterna> {
+        Clientes::asegurar_oferta_empresa(self, empresa_id, item_id).await
     }
     async fn precios(
         &self,

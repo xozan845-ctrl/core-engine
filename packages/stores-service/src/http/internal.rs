@@ -70,6 +70,20 @@ pub async fn oferta_activa_de_empresa(
     }
 }
 
+/// `POST /internal/ofertas/empresa/:empresaId/item/:itemId/asegurar`.
+pub async fn asegurar_oferta_empresa(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((empresa_id, item_id)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    exigir_clave(&state, &headers)?;
+    let oferta = state
+        .ofertas()?
+        .asegurar_oferta_empresa(&empresa_id, &item_id)
+        .await?;
+    Ok(Json(oferta).into_response())
+}
+
 /// `GET /internal/tiendas`.
 pub async fn tiendas_por_ids(
     State(state): State<AppState>,
