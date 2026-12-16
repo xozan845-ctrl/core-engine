@@ -92,6 +92,10 @@ pub fn build_router(state: AppState) -> Router {
             "/internal/ofertas/producto/{producto_id}/empresa/{empresa_id}/activa",
             get(internal::oferta_activa_de_empresa),
         )
+        .route(
+            "/internal/ofertas/empresa/{empresa_id}/item/{item_id}/asegurar",
+            post(internal::asegurar_oferta_empresa),
+        )
         .route("/internal/tiendas", get(internal::tiendas_por_ids))
         .route(
             "/internal/tiendas/empresa/{empresa_id}",
