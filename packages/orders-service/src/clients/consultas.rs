@@ -222,6 +222,29 @@ impl Clientes {
         respuesta.json::<OfertaExterna>().await.ok()
     }
 
+    pub async fn asegurar_oferta_empresa(
+        &self,
+        empresa_id: &str,
+        item_id: &str,
+    ) -> Option<OfertaExterna> {
+        let respuesta = self
+            .http
+            .post(format!(
+                "{}/internal/ofertas/empresa/{}/item/{}/asegurar",
+                self.stores_url,
+                urlencoding::encode(empresa_id),
+                urlencoding::encode(item_id)
+            ))
+            .header("x-internal-key", &self.clave)
+            .send()
+            .await
+            .ok()?;
+        if !respuesta.status().is_success() {
+            return None;
+        }
+        respuesta.json::<OfertaExterna>().await.ok()
+    }
+
     pub async fn precios(
         &self,
         empresa_id: &str,

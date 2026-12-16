@@ -359,6 +359,39 @@ async fn debe_gestionar_ofertas_del_empresario_propietario_de_la_tienda() {
 }
 
 #[tokio::test]
+async fn debe_asegurar_oferta_empresa_sin_publicacion_previa() {
+    let (_guard, _db, tiendas, ofertas) = preparar().await;
+    tiendas
+        .crear(
+            EMPRESA,
+            None,
+            USUARIO,
+            None,
+            "Tienda Auto",
+            None,
+            Some("tienda-auto"),
+            None,
+        )
+        .await
+        .expect("tienda");
+
+    let oferta = ofertas
+        .asegurar_oferta_empresa(EMPRESA, ITEM)
+        .await
+        .expect("oferta");
+    assert_eq!(oferta["margen"], 0);
+    assert_eq!(oferta["precio_base"], "1000.00");
+    assert_eq!(oferta["precio_venta"], "1000.00");
+    assert_eq!(oferta["moneda"], "NIO");
+
+    let existente = ofertas
+        .asegurar_oferta_empresa(EMPRESA, ITEM)
+        .await
+        .expect("reutiliza");
+    assert_eq!(existente["id"], oferta["id"]);
+}
+
+#[tokio::test]
 async fn debe_consumir_stock_updated_una_sola_vez() {
     let (_guard, db, tiendas, ofertas) = preparar().await;
     let tienda = crear_tienda(&tiendas, "Mi Tienda", Some("mi-tienda")).await;
