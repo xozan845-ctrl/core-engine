@@ -451,9 +451,69 @@ impl Ofertas {
         };
         let tienda_id: Uuid = tienda.get("id");
         let empresa_id: Uuid = tienda.get("empresa_id");
-        let tienda_id = tienda_id.to_string();
-        let empresa_id = empresa_id.to_string();
+        self.publicar_en_tienda(
+            &tienda_id.to_string(),
+            &empresa_id.to_string(),
+            item_id,
+            margen,
+            &moneda,
+        )
+        .await
+    }
 
+    /// Garantiza una oferta activa de la empresa para un item del catálogo.
+    ///
+    /// La venta directa de empresa (`POST /orders/empresa`) opera sobre
+    /// ofertas. Los items creados después del onboarding no tienen oferta; se
+    /// publica en la primera tienda de la empresa con margen 0 para que la
+    /// venta y el storefront compartan el mismo precio base.
+    pub async fn asegurar_oferta_empresa(
+        &self,
+        empresa_id: &str,
+        item_id: &str,
+    ) -> Result<Value, ApiError> {
+        if let Some(oferta) = self.activa_de_empresa_por_item(empresa_id, item_id).await? {
+            return Ok(oferta);
+        }
+        let empresa = Uuid::parse_str(empresa_id.trim()).map_err(crate::db::interno)?;
+        let mut tx = self.db.transaccion().await.map_err(crate::db::interno)?;
+        let tienda = sqlx::query(
+            "SELECT id, empresa_id FROM stores.tiendas
+              WHERE empresa_id = $1::uuid
+              ORDER BY creado_en ASC, id ASC
+              LIMIT 1",
+        )
+        .bind(empresa)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(crate::db::interno)?;
+        tx.commit().await.map_err(crate::db::interno)?;
+        let Some(tienda) = tienda else {
+            return Err(ApiError::dominio(
+                "TIENDA_REQUERIDA",
+                "La empresa no tiene una tienda para publicar el item.",
+            ));
+        };
+        let tienda_id: Uuid = tienda.get("id");
+        let empresa_tienda: Uuid = tienda.get("empresa_id");
+        self.publicar_en_tienda(
+            &tienda_id.to_string(),
+            &empresa_tienda.to_string(),
+            item_id,
+            0,
+            "NIO",
+        )
+        .await
+    }
+
+    async fn publicar_en_tienda(
+        &self,
+        tienda_id: &str,
+        empresa_id: &str,
+        item_id: &str,
+        margen: i64,
+        moneda: &str,
+    ) -> Result<Value, ApiError> {
         let Some(item) = self.catalogo.item(item_id).await else {
             return Err(ApiError::no_encontrado("Item", item_id));
         };
@@ -478,7 +538,7 @@ impl Ofertas {
         let existente = sqlx::query(
             "SELECT id FROM stores.ofertas WHERE tienda_id = $1::uuid AND item_type = $2 AND item_id = $3::uuid",
         )
-        .bind(&tienda_id)
+        .bind(tienda_id)
         .bind(&item.tipo)
         .bind(item_id)
         .fetch_optional(&mut *tx)
@@ -508,7 +568,7 @@ impl Ofertas {
              RETURNING id",
         )
         .bind(id)
-        .bind(&tienda_id)
+        .bind(tienda_id)
         .bind(&item.tipo)
         .bind(item_id)
         .bind(&item.codigo)
@@ -522,7 +582,7 @@ impl Ofertas {
         } else {
             None
         })
-        .bind(&moneda)
+        .bind(moneda)
         .fetch_optional(&mut *tx)
         .await
         .map_err(crate::db::interno)?;
