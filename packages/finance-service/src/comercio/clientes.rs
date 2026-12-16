@@ -7,11 +7,76 @@ impl Comercio {
         dto: ClienteComercio,
         usuario: &UsuarioContexto,
     ) -> Result<Registro, ApiError> {
+        self.crear_cliente_con_source(dto, usuario, None).await
+    }
+
+    async fn crear_cliente_con_source(
+        &self,
+        dto: ClienteComercio,
+        usuario: &UsuarioContexto,
+        source: Option<&str>,
+    ) -> Result<Registro, ApiError> {
         validar_texto(&dto.name, "name", 1)?;
         if let Some(email) = &dto.email {
             validar_email(email, "email")?;
         }
-        self.crear("clientes", json!(dto), usuario).await
+        let ambito = Self::ambito("clientes", usuario, None)?;
+        let mut payload = json!(dto);
+        if let Some(source) = source {
+            payload["source"] = json!(source);
+        }
+        let Some(tenant) = ambito.tenant_id.as_deref() else {
+            return self.crear("clientes", payload, usuario).await;
+        };
+        let mut datos = Self::normalizar("clientes", payload)?;
+        let nombre = datos
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        let nombre_comercial = datos
+            .get("company")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        datos["name"] = json!(nombre);
+        let tipo = if nombre_comercial.is_empty() {
+            "persona"
+        } else {
+            "organizacion"
+        };
+        let parte_respuesta = self
+            .partes
+            .crear_parte(&payload_cliente(
+                tenant,
+                &usuario.user_id,
+                tipo,
+                &nombre,
+                &nombre_comercial,
+            ))
+            .await?;
+        let parte_id = Uuid::parse_str(parte_respuesta.trim())
+            .map_err(|_| ApiError::servicio_no_disponible("identity-service"))?;
+        datos["buyerId"] = json!(parte_id.to_string());
+        let mut tx = self.db.transaccion().await.map_err(error_db)?;
+        let fila = sqlx::query(
+            "INSERT INTO finance.workspace_registros
+               (tenant_id, propietario_id, recurso, datos, parte_id)
+             VALUES ($1::uuid, $2::uuid, 'clientes', $3::jsonb, $4::uuid)
+             RETURNING id, datos, creado_en, actualizado_en",
+        )
+        .bind(ambito.tenant_id.as_deref())
+        .bind(ambito.propietario_id.as_deref())
+        .bind(sqlx::types::Json(&datos))
+        .bind(parte_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(error_db)?
+        .ok_or_else(|| ApiError::dominio("REGISTRO_NO_CREADO", "No se pudo crear el registro."))?;
+        tx.commit().await.map_err(error_db)?;
+        Ok(a_registro(&fila))
     }
 
     pub async fn importar_clientes(
@@ -37,16 +102,16 @@ impl Comercio {
                 errors.push(format!("Fila {}: nombre vacío.", indice + 1));
                 continue;
             }
-            let fila_clave = json!({"name": fila.name, "phone": fila.phone.clone()});
+            let fila_clave = json!({"name": fila.name.clone(), "phone": fila.phone.clone()});
             let clave = clave_cliente(fila_clave.as_object().unwrap_or(&Map::new()));
             if claves.contains(&clave) {
                 skipped += 1;
                 continue;
             }
-            let mut datos = json!(fila);
-            datos["name"] = json!(nombre);
-            datos["source"] = json!("import");
-            match self.crear("clientes", datos, usuario).await {
+            match self
+                .crear_cliente_con_source(fila, usuario, Some("import"))
+                .await
+            {
                 Ok(_) => {
                     claves.insert(clave);
                     imported += 1;

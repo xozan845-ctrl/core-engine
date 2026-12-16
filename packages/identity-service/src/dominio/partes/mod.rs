@@ -8,6 +8,7 @@ mod comunes;
 mod contactos;
 mod direcciones;
 mod gestion;
+mod internos;
 mod relaciones;
 
 mod prelude {

@@ -80,6 +80,7 @@ pub type Registro = Map<String, Value>;
 
 pub struct Comercio {
     db: Arc<Db>,
+    partes: Arc<dyn PartesRemotas>,
 }
 
 impl Comercio {
@@ -436,7 +437,14 @@ fn normalizar_moneda(valor: &str) -> Result<String, ApiError> {
 
 impl Comercio {
     pub fn nuevo(db: Arc<Db>) -> Self {
-        Self { db }
+        Self {
+            db,
+            partes: Arc::new(PartesNoDisponible),
+        }
+    }
+
+    pub fn con_partes(db: Arc<Db>, partes: Arc<dyn PartesRemotas>) -> Self {
+        Self { db, partes }
     }
 }
 
@@ -446,9 +454,11 @@ mod creditos;
 mod gastos;
 mod generico;
 mod helpers;
+mod partes_cliente;
 mod tipos_cambio;
 
 pub use helpers::*;
+pub use partes_cliente::{payload_cliente, PartesHttp, PartesNoDisponible, PartesRemotas};
 
 #[cfg(test)]
 mod tests;

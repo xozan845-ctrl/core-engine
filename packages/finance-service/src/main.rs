@@ -142,7 +142,14 @@ async fn main() {
         }
     }
     let facturacion = Arc::new(facturacion);
-    let comercio = Arc::new(Comercio::nuevo(Arc::clone(&db)));
+    let comercio = Arc::new(Comercio::con_partes(
+        Arc::clone(&db),
+        Arc::new(finance_service::comercio::PartesHttp::nueva(
+            config.identity_service_url.clone(),
+            config.internal_api_key.clone(),
+            config.internal_request_timeout_ms,
+        )),
+    ));
     let proyecciones = Arc::new(Proyecciones::nueva(Arc::clone(&db)));
     let kpis = Arc::new(Kpis::nueva(Arc::clone(&db), vendedores));
     let alertas = Arc::new(Alertas::nueva(
