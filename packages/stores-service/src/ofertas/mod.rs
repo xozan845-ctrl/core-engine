@@ -345,7 +345,7 @@ impl Ofertas {
         let total: i32 = sqlx::query(
             "SELECT COUNT(*)::int AS n FROM stores.ofertas o
                JOIN stores.tiendas t ON t.id = o.tienda_id
-              WHERE t.vendedor_id = $1::uuid OR EXISTS (
+              WHERE t.vendedor_id = $1::uuid OR t.propietario_usuario_id = $1::uuid OR EXISTS (
                 SELECT 1 FROM identity.asignaciones_personal ap
                 WHERE ap.usuario_id = $1::uuid AND ap.tienda_id = t.id AND ap.estado = 'activa'
               )",
@@ -360,7 +360,7 @@ impl Ofertas {
             "SELECT {COLUMNAS_OFERTA}
                FROM stores.ofertas o
                JOIN stores.tiendas t ON t.id = o.tienda_id
-              WHERE t.vendedor_id = $1::uuid OR EXISTS (
+              WHERE t.vendedor_id = $1::uuid OR t.propietario_usuario_id = $1::uuid OR EXISTS (
                 SELECT 1 FROM identity.asignaciones_personal ap
                 WHERE ap.usuario_id = $1::uuid AND ap.tienda_id = t.id AND ap.estado = 'activa'
               )
@@ -567,7 +567,8 @@ impl Ofertas {
         let fila = sqlx::query(
             "SELECT o.*, t.vendedor_id FROM stores.ofertas o
                JOIN stores.tiendas t ON t.id = o.tienda_id
-              WHERE o.id = $1::uuid AND (t.vendedor_id = $2::uuid OR EXISTS (
+              WHERE o.id = $1::uuid AND (t.vendedor_id = $2::uuid
+                OR t.propietario_usuario_id = $2::uuid OR EXISTS (
                 SELECT 1 FROM identity.asignaciones_personal ap
                 WHERE ap.usuario_id = $2::uuid AND ap.tienda_id = t.id AND ap.estado = 'activa'
               ))",
