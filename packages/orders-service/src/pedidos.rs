@@ -279,6 +279,8 @@ mod tests {
             metodo_pago: "simulado".into(),
             pago_url: None,
             fulfillment_config: json!({}),
+            notas: String::new(),
+            fecha_venta: None,
             pagada_en: None,
             enviada_en: None,
             entregada_en: None,

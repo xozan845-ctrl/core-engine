@@ -46372,6 +46372,16 @@
           "impuesto_cents": {
             "type": "integer",
             "description": "IVA total de la orden en centavos"
+          },
+          "notas": {
+            "type": "string",
+            "description": "Observaciones internas de la venta"
+          },
+          "fecha_venta": {
+            "type": "string",
+            "format": "date",
+            "nullable": true,
+            "description": "Fecha calendario de la venta registrada por el POS"
           }
         },
         "required": [
@@ -47085,6 +47095,16 @@
             "minimum": 0,
             "maximum": 100,
             "description": "Descuento manual global de la venta, en porcentaje."
+          },
+          "notas": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "Observaciones internas de la venta."
+          },
+          "fecha": {
+            "type": "string",
+            "format": "date",
+            "description": "Fecha calendario de la venta (YYYY-MM-DD)."
           },
           "items": {
             "type": "array",
