@@ -1750,6 +1750,11 @@
           "ubicacion": {
             "type": "string"
           },
+          "duration_minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1440
+          },
           "estado": {
             "type": "string",
             "enum": [
@@ -3171,6 +3176,11 @@
           "empresa_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "negocio_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
           },
           "tipo": {
             "type": "string",
