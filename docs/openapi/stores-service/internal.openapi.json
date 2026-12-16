@@ -97,6 +97,55 @@
         ]
       }
     },
+    "/internal/ofertas/empresa/{empresaId}/item/{itemId}/asegurar": {
+      "post": {
+        "operationId": "InternalController_asegurarOfertaEmpresa",
+        "parameters": [
+          {
+            "name": "empresaId",
+            "required": true,
+            "in": "path",
+            "description": "Id de la empresa dueña de la oferta",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "itemId",
+            "required": true,
+            "in": "path",
+            "description": "Id del item del catálogo",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Oferta activa de la empresa para el item (creada con margen 0 si no existía)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfertaResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "El item no existe o la empresa no tiene tienda."
+          }
+        },
+        "security": [
+          {
+            "internalKey": []
+          }
+        ],
+        "summary": "Asegurar oferta de empresa para un item (servicio→servicio)",
+        "tags": [
+          "Tiendas (interno)"
+        ]
+      }
+    },
     "/internal/ofertas/producto/{productoId}/empresa/{empresaId}/activa": {
       "get": {
         "operationId": "InternalController_ofertaActivaEmpresa",
