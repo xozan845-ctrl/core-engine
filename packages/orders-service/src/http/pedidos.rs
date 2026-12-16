@@ -206,11 +206,18 @@ async fn crear_venta_empresa(
                 {"campo": "items", "restricciones": ["item_id requerido", "cantidad >= 1"]}
             ])));
         }
-        let oferta = checkout
+        let oferta = match checkout
             .clientes
             .oferta_activa_de_empresa(&empresa, item_id)
             .await
-            .ok_or_else(|| ApiError::no_encontrado("Oferta activa", item_id))?;
+        {
+            Some(oferta) => oferta,
+            None => checkout
+                .clientes
+                .asegurar_oferta_empresa(&empresa, item_id)
+                .await
+                .ok_or_else(|| ApiError::no_encontrado("Oferta activa", item_id))?,
+        };
         lineas.push(LineaEntrada {
             oferta_id: oferta.id,
             cantidad: item.cantidad,
