@@ -247,6 +247,7 @@ pub fn build_router(state: AppState) -> Router {
             "/internal/extensiones/valores",
             post(internal::valores_extensiones),
         )
+        .route("/internal/partes", post(internal::crear_parte))
         .route("/internal/partes/{id}", get(internal::parte))
         .route(
             "/api/v2/empresas/{empresa_id}/extensiones",

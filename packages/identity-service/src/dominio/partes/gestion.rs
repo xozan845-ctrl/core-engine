@@ -403,7 +403,7 @@ pub(super) fn normalizar_parte_parcial(datos: &Value) -> Result<Value, ApiError>
     Ok(Value::Object(salida))
 }
 
-fn conflicto_identificador(error: sqlx::Error) -> ApiError {
+pub(super) fn conflicto_identificador(error: sqlx::Error) -> ApiError {
     if es_unico(&error) {
         return ApiError::conflicto("Ya existe una parte con ese identificador.");
     }
