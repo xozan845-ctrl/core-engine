@@ -194,6 +194,7 @@ pub fn serializar(fila: &Value) -> Result<Value, ApiError> {
     let mut objeto = Map::new();
     objeto.insert("item_id".into(), Value::String(texto("item_id")));
     objeto.insert("empresa_id".into(), Value::String(texto("empresa_id")));
+    objeto.insert("negocio_id".into(), opcional("negocio_id"));
     objeto.insert("tipo".into(), Value::String(texto("tipo")));
     objeto.insert("codigo".into(), Value::String(texto("codigo")));
     objeto.insert("nombre".into(), Value::String(texto("nombre")));
@@ -435,6 +436,7 @@ pub async fn transaccion(items: &Items) -> Result<Transaction<'static, Postgres>
             let item = serializar(&fila).expect("item");
             assert!(item.get("precio").is_none());
             assert!(item.get("stock").is_none());
+            assert!(item["negocio_id"].is_null());
             assert_eq!(item["unidad"], "Unidad (u)");
             assert_eq!(item["tipo_precio"], "fijo");
             assert_eq!(item["imagenes"], json!([]));

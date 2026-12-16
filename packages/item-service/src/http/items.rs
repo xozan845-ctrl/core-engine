@@ -328,6 +328,16 @@ const ACTUALIZAR_ITEM: &[ReglaCampo] = &[
     campo("garantia_meses", false, &[Regla::Entero, Regla::Min(0.0)]),
     campo("es_materia_prima", false, &[Regla::Booleano]),
     campo("ubicacion", false, &[Regla::Texto]),
+    campo(
+        "duration_minutes",
+        false,
+        &[Regla::Entero, Regla::Min(1.0), Regla::Max(1440.0)],
+    ),
+    campo(
+        "duracion_minutos",
+        false,
+        &[Regla::Entero, Regla::Min(1.0), Regla::Max(1440.0)],
+    ),
     campo("estado", false, &[Regla::En(&["activo", "inactivo"])]),
     campo(
         "estado_operativo",
@@ -454,6 +464,7 @@ pub async fn actualizar(
         for (clave, valor) in cuerpo.as_object().cloned().unwrap_or_default() {
             let destino = match clave.as_str() {
                 "precio_base" => "precio".to_string(),
+                "duration_minutes" | "duracion_minutos" => "duracion_minutos".to_string(),
                 "estado_operativo" => "estado".to_string(),
                 otro => otro.to_string(),
             };
