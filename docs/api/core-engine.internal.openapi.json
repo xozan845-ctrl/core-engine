@@ -945,6 +945,76 @@
         ]
       }
     },
+    "/internal/partes": {
+      "post": {
+        "operationId": "InternalController_crearParte",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "empresa_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "creado_por": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "tipo": {
+                    "type": "string",
+                    "enum": [
+                      "persona",
+                      "organizacion"
+                    ]
+                  },
+                  "nombre": {
+                    "type": "string"
+                  },
+                  "nombre_comercial": {
+                    "type": "string"
+                  },
+                  "metadata": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                },
+                "required": [
+                  "empresa_id",
+                  "creado_por",
+                  "tipo",
+                  "nombre"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Parte creada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "internalKey": []
+          }
+        ],
+        "summary": "Alta de parte (servicio→servicio)",
+        "tags": [
+          "Usuarios (interno)"
+        ]
+      }
+    },
     "/internal/usuarios/{id}": {
       "get": {
         "operationId": "InternalController_usuario",
