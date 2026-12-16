@@ -293,7 +293,9 @@ async fn provisionar(url: &str) {
           devuelta_en timestamptz,
           tipo_orden text NOT NULL DEFAULT 'compra',
           fulfillment_config jsonb NOT NULL DEFAULT '{}'::jsonb,
-          metodo_pago text NOT NULL DEFAULT 'simulado'
+          metodo_pago text NOT NULL DEFAULT 'simulado',
+          notas text NOT NULL DEFAULT '',
+          fecha_venta date
         );
 
         CREATE TABLE orders.orden_timeline (
@@ -324,7 +326,7 @@ async fn provisionar(url: &str) {
               (id, vendedor_id, comprador_id, parte_id, tienda_id, estado,
                total_cents, impuesto_cents, comision_cents, descuento_cupon_cents, cupon_codigo,
                moneda, items_json, creado_en,
-               actualizado_en, tipo_orden, fulfillment_config, metodo_pago)
+               actualizado_en, tipo_orden, fulfillment_config, metodo_pago, notas, fecha_venta)
             VALUES (
               NEW.aggregate_id,
               (NEW.payload->'items'->0->>'vendedor_id')::uuid,
@@ -343,7 +345,9 @@ async fn provisionar(url: &str) {
               NEW.creado_en,
               COALESCE(NEW.payload->>'tipo_orden', 'compra'),
               COALESCE(NEW.payload->'fulfillment_config', '{}'::jsonb),
-              COALESCE(NEW.payload->>'metodo_pago', 'simulado')
+              COALESCE(NEW.payload->>'metodo_pago', 'simulado'),
+              COALESCE(NEW.payload->>'notas', ''),
+              NULLIF(NEW.payload->>'fecha_venta', '')::date
             )
             ON CONFLICT (id) DO NOTHING;
           ELSIF NEW.tipo = 'OrderStatusUpdatedEvent' THEN
@@ -813,6 +817,36 @@ async fn debe_aplicar_el_descuento_manual_global() {
         .expect("venta con descuento");
     assert_eq!(orden.total_cents, 18_000);
     assert_eq!(orden.items[0].descuento_cents, 2_000);
+}
+
+#[tokio::test]
+async fn debe_proyectar_notas_y_fecha_de_venta() {
+    let _guard = DB_LOCK.lock().await;
+    let Some(db) = con_bd().await else { return };
+    let (checkout, _, _) = infra(Arc::clone(&db), 10);
+    let mut comando = compra(1);
+    comando.notas = Some("  Entregar mañana  ".into());
+    comando.fecha_venta = Some("2026-12-15".into());
+    let orden = checkout.ejecutar(&comando, COMPRADOR).await.expect("orden");
+    assert_eq!(orden.notas, "Entregar mañana");
+    assert_eq!(orden.fecha_venta.as_deref(), Some("2026-12-15"));
+
+    let vista = OrderViewRepository
+        .encontrar(&db, &orden.id)
+        .await
+        .expect("vista")
+        .expect("existe");
+    assert_eq!(vista.notas, "Entregar mañana");
+    assert_eq!(vista.fecha_venta.as_deref(), Some("2026-12-15"));
+
+    let payload: Value = sqlx::query_scalar(
+        "SELECT payload FROM orders.outbox WHERE tipo = 'order.created' LIMIT 1",
+    )
+    .fetch_one(db.pool())
+    .await
+    .expect("outbox");
+    assert_eq!(payload["data"]["notas"], "Entregar mañana");
+    assert_eq!(payload["data"]["fecha_venta"], "2026-12-15");
 }
 
 #[tokio::test]

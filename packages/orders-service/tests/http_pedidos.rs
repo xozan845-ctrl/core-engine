@@ -281,3 +281,49 @@ async fn debe_rechazar_descuento_invalido_en_venta_de_empresa() {
     let valor: Value = serde_json::from_str(&cuerpo(response).await).expect("json");
     assert_eq!(valor["detalles"][0]["campo"], "descuento_porcentaje");
 }
+
+#[tokio::test]
+async fn debe_validar_notas_y_fecha_en_venta_de_empresa() {
+    let mut request =
+        Request::post("/api/v2/orders/empresa").header("content-type", "application/json");
+    for (clave, valor) in empresario() {
+        request = request.header(clave, valor);
+    }
+    let response = app()
+        .oneshot(
+            request
+                .body(Body::from(
+                    r#"{"fecha":"2026-13-40","items":[{"item_id":"44444444-4444-4444-4444-444444444444","cantidad":1}]}"#,
+                ))
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let valor: Value = serde_json::from_str(&cuerpo(response).await).expect("json");
+    assert_eq!(valor["detalles"][0]["campo"], "fecha");
+
+    let notas = "x".repeat(1001);
+    let mut request =
+        Request::post("/api/v2/orders/empresa").header("content-type", "application/json");
+    for (clave, valor) in empresario() {
+        request = request.header(clave, valor);
+    }
+    let response = app()
+        .oneshot(
+            request
+                .body(Body::from(
+                    serde_json::json!({
+                        "notas": notas,
+                        "items": [{"item_id": "44444444-4444-4444-4444-444444444444", "cantidad": 1}]
+                    })
+                    .to_string(),
+                ))
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let valor: Value = serde_json::from_str(&cuerpo(response).await).expect("json");
+    assert_eq!(valor["detalles"][0]["campo"], "notas");
+}

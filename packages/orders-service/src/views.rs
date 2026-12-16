@@ -16,6 +16,7 @@ const COLUMNAS: &str = "id, vendedor_id, comprador_id, parte_id, tienda_id, nego
               descuento_cupon_cents, cupon_codigo, moneda,
               items_json, direccion_envio, creado_en, actualizado_en,
               tipo_orden, metodo_pago, fulfillment_config,
+              notas, fecha_venta,
               pagada_en, enviada_en, entregada_en, cancelada_en, devuelta_en";
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -45,6 +46,10 @@ pub struct OrderView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pago_url: Option<String>,
     pub fulfillment_config: Value,
+    #[serde(default)]
+    pub notas: String,
+    #[serde(default)]
+    pub fecha_venta: Option<String>,
     pub pagada_en: Option<String>,
     pub enviada_en: Option<String>,
     pub entregada_en: Option<String>,
@@ -314,6 +319,12 @@ pub fn serializar(fila: &sqlx::postgres::PgRow) -> Result<OrderView, ApiError> {
         fulfillment_config: fila
             .try_get("fulfillment_config")
             .unwrap_or(Value::Object(Default::default())),
+        notas: fila.try_get("notas").unwrap_or_default(),
+        fecha_venta: fila
+            .try_get::<Option<chrono::NaiveDate>, _>("fecha_venta")
+            .ok()
+            .flatten()
+            .map(|fecha| fecha.format("%Y-%m-%d").to_string()),
         pagada_en: fila.try_get("pagada_en").ok().map(iso_ms),
         enviada_en: fila.try_get("enviada_en").ok().map(iso_ms),
         entregada_en: fila.try_get("entregada_en").ok().map(iso_ms),
@@ -366,6 +377,8 @@ mod tests {
             metodo_pago: "simulado".into(),
             pago_url: None,
             fulfillment_config: Value::Object(Default::default()),
+            notas: String::new(),
+            fecha_venta: None,
             pagada_en: None,
             enviada_en: None,
             entregada_en: None,
