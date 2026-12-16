@@ -322,6 +322,43 @@ async fn debe_publicar_oferta_cambiar_margen_y_sincronizar_stock() {
 }
 
 #[tokio::test]
+async fn debe_gestionar_ofertas_del_empresario_propietario_de_la_tienda() {
+    let (_guard, _db, tiendas, ofertas) = preparar().await;
+    let tienda = tiendas
+        .crear(
+            EMPRESA,
+            None,
+            USUARIO,
+            None,
+            "Tienda Empresario",
+            None,
+            Some("tienda-empresario"),
+            None,
+        )
+        .await
+        .expect("tienda");
+    let tienda_id = tienda["id"].as_str().expect("id");
+
+    let oferta = ofertas
+        .publicar_item(USUARIO, tienda_id, ITEM, 20, "NIO")
+        .await
+        .expect("oferta");
+    let oferta_id = oferta["id"].as_str().expect("oferta id");
+    let actualizada = ofertas
+        .cambiar_margen(oferta_id, USUARIO, 30)
+        .await
+        .expect("margen propietario");
+    assert_eq!(actualizada["precio_venta"], "1300.00");
+
+    let pagina = ofertas
+        .de_vendedor(USUARIO, Some("1"), Some("20"))
+        .await
+        .expect("pagina propietario");
+    assert_eq!(pagina["total"], 1);
+    assert_eq!(pagina["items"][0]["id"], oferta_id);
+}
+
+#[tokio::test]
 async fn debe_consumir_stock_updated_una_sola_vez() {
     let (_guard, db, tiendas, ofertas) = preparar().await;
     let tienda = crear_tienda(&tiendas, "Mi Tienda", Some("mi-tienda")).await;
