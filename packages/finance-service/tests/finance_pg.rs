@@ -3,7 +3,10 @@
 
 use async_trait::async_trait;
 use finance_service::auth::UsuarioContexto;
-use finance_service::comercio::{Comercio, CreditoInterno, CuentaCreditoInput, Gasto};
+use finance_service::comercio::{
+    ClienteComercio, Comercio, CreditoInterno, CuentaCreditoInput, Gasto, ImportarClientes,
+    PartesRemotas,
+};
 use finance_service::consumidor::Consumidor;
 use finance_service::contabilidad::{Contabilidad, DetalleAsiento, ParametrosAsiento};
 use finance_service::db::Db;
@@ -96,6 +99,41 @@ impl Ordenes for OrdenesSnapshot {
     }
 }
 
+struct PartesFake {
+    db: Arc<Db>,
+}
+
+#[async_trait]
+impl PartesRemotas for PartesFake {
+    async fn crear_parte(
+        &self,
+        datos: &serde_json::Value,
+    ) -> Result<String, finance_service::errors::ApiError> {
+        let empresa_id = datos["empresa_id"].as_str().unwrap_or_default();
+        let creado_por = datos["creado_por"].as_str().unwrap_or_default();
+        let tipo = datos["tipo"].as_str().unwrap_or("persona");
+        let nombre = datos["nombre"].as_str().unwrap_or_default();
+        let nombre_comercial = datos["nombre_comercial"].as_str().unwrap_or_default();
+        let metadata = datos.get("metadata").cloned().unwrap_or_else(|| json!({}));
+        let id: Uuid = sqlx::query_scalar(
+            "INSERT INTO identity.partes
+               (empresa_id, tipo, nombre, nombre_comercial, metadata, creado_por)
+             VALUES ($1::uuid, $2, $3, $4, $5::jsonb, $6::uuid)
+             RETURNING id",
+        )
+        .bind(empresa_id)
+        .bind(tipo)
+        .bind(nombre)
+        .bind(nombre_comercial)
+        .bind(metadata)
+        .bind(creado_por)
+        .fetch_one(self.db.pool())
+        .await
+        .map_err(|_| finance_service::errors::ApiError::interno())?;
+        Ok(id.to_string())
+    }
+}
+
 async fn provisionar(url: &str) {
     let pool = sqlx::PgPool::connect(url).await.expect("postgres");
     sqlx::raw_sql(
@@ -106,9 +144,14 @@ async fn provisionar(url: &str) {
         CREATE SCHEMA identity;
 
         CREATE TABLE IF NOT EXISTS identity.partes (
-          id uuid PRIMARY KEY,
+          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
           empresa_id uuid NOT NULL,
+          tipo text NOT NULL DEFAULT 'persona',
           nombre text NOT NULL,
+          nombre_comercial text NOT NULL DEFAULT '',
+          estado text NOT NULL DEFAULT 'activo',
+          metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
+          creado_por uuid NOT NULL DEFAULT gen_random_uuid(),
           eliminado_en timestamptz
         );
 
@@ -689,6 +732,85 @@ async fn debe_aislar_el_libro_de_comercio_por_ambito() {
         )
         .await
         .is_err());
+}
+
+#[tokio::test]
+async fn debe_crear_parte_y_buyer_id_para_clientes_de_comercio() {
+    let Some(url) = url() else { return };
+    let _guard = DB_LOCK.lock().await;
+    provisionar(&url).await;
+    let db = Arc::new(Db::conectar(&url).await.expect("db"));
+    let comercio = Comercio::con_partes(
+        Arc::clone(&db),
+        Arc::new(PartesFake {
+            db: Arc::clone(&db),
+        }),
+    );
+    let empresa = "44444444-4444-4444-8444-444444444444";
+    let empresario = usuario("empresario", Some(empresa));
+
+    let creado = comercio
+        .crear_cliente(
+            ClienteComercio {
+                name: "  Ana Pérez  ".into(),
+                phone: Some("8888-1111".into()),
+                email: Some("ana@example.com".into()),
+                company: Some("ACME".into()),
+                ..Default::default()
+            },
+            &empresario,
+        )
+        .await
+        .expect("cliente");
+    assert_eq!(creado["name"], "Ana Pérez");
+    let buyer_id = creado["buyerId"].as_str().expect("buyerId");
+    let parte_id = Uuid::parse_str(buyer_id).expect("uuid de parte");
+    let enlazado: Option<Uuid> =
+        sqlx::query_scalar("SELECT parte_id FROM finance.workspace_registros WHERE id = $1::uuid")
+            .bind(Uuid::parse_str(creado["id"].as_str().expect("id")).unwrap())
+            .fetch_one(db.pool())
+            .await
+            .expect("registro");
+    assert_eq!(enlazado, Some(parte_id));
+    let (tipo, nombre_comercial): (String, String) =
+        sqlx::query_as("SELECT tipo, nombre_comercial FROM identity.partes WHERE id = $1::uuid")
+            .bind(parte_id)
+            .fetch_one(db.pool())
+            .await
+            .expect("parte");
+    assert_eq!(tipo, "organizacion");
+    assert_eq!(nombre_comercial, "ACME");
+
+    let importados = comercio
+        .importar_clientes(
+            ImportarClientes {
+                clientes: vec![ClienteComercio {
+                    name: "Luis".into(),
+                    phone: Some("7777-2222".into()),
+                    ..Default::default()
+                }],
+            },
+            &empresario,
+        )
+        .await
+        .expect("importacion");
+    assert_eq!(importados.imported, 1);
+    let clientes = comercio
+        .listar("clientes", &empresario, None)
+        .await
+        .expect("listado");
+    assert_eq!(clientes.len(), 2);
+    assert!(clientes.iter().all(|cliente| cliente
+        .get("buyerId")
+        .and_then(|value| value.as_str())
+        .is_some()));
+    let partes: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM identity.partes WHERE empresa_id = $1::uuid")
+            .bind(Uuid::parse_str(empresa).unwrap())
+            .fetch_one(db.pool())
+            .await
+            .expect("conteo");
+    assert_eq!(partes, 2);
 }
 
 #[tokio::test]
