@@ -6,6 +6,14 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::time::Duration;
 
+fn filas_de_precios(valor: &Value) -> Option<&[Value]> {
+    valor
+        .get("precios")
+        .and_then(Value::as_array)
+        .or_else(|| valor.as_array())
+        .map(Vec::as_slice)
+}
+
 #[derive(Clone)]
 pub struct Proyecciones {
     pricing_url: String,
@@ -121,7 +129,7 @@ impl Proyecciones {
         let Ok(valor) = respuesta.json::<Value>().await else {
             return HashMap::new();
         };
-        let Some(filas) = valor.as_array() else {
+        let Some(filas) = filas_de_precios(&valor) else {
             return HashMap::new();
         };
         let mut precios = HashMap::new();
@@ -234,7 +242,9 @@ mod tests {
             .route(
                 "/internal/items/precios",
                 post(|| async {
-                    axum::Json(json!([{"clave": "item", "precio_unitario_cents": 1200}]))
+                    axum::Json(json!({
+                        "precios": [{"clave": "item", "precio_unitario_cents": 1200}]
+                    }))
                 }),
             )
             .route(
@@ -263,6 +273,19 @@ mod tests {
             .stock_inicial("empresa", "item", "SKU", 5, None)
             .await
             .expect("stock");
+    }
+
+    #[test]
+    fn debe_aceptar_precios_en_objeto_o_arreglo() {
+        let fila = json!({"clave": "item", "precio_unitario_cents": 1200});
+        assert_eq!(
+            filas_de_precios(&json!({"precios": [fila.clone()]}))
+                .expect("objeto")
+                .len(),
+            1
+        );
+        assert_eq!(filas_de_precios(&json!([fila])).expect("arreglo").len(), 1);
+        assert!(filas_de_precios(&json!({"otro": []})).is_none());
     }
 
     #[tokio::test]
