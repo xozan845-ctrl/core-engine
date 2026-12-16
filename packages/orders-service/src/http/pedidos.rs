@@ -63,6 +63,10 @@ struct VentaEmpresaRequest {
     #[serde(default)]
     descuento_porcentaje: Option<i64>,
     #[serde(default)]
+    notas: Option<String>,
+    #[serde(default)]
+    fecha: Option<String>,
+    #[serde(default)]
     items: Vec<ItemVentaEmpresa>,
 }
 
@@ -195,6 +199,35 @@ async fn crear_venta_empresa(
             ])));
         }
     }
+    let notas = dto
+        .notas
+        .as_deref()
+        .map(str::trim)
+        .filter(|valor| !valor.is_empty())
+        .map(str::to_string);
+    if let Some(notas) = notas.as_deref() {
+        if notas.chars().count() > 1000 {
+            return Err(ApiError::validacion(json!([
+                {"campo": "notas", "restricciones": ["maxLength:1000"]}
+            ])));
+        }
+    }
+    let fecha_venta = match dto
+        .fecha
+        .as_deref()
+        .map(str::trim)
+        .filter(|valor| !valor.is_empty())
+    {
+        Some(valor) => {
+            let fecha = chrono::NaiveDate::parse_from_str(valor, "%Y-%m-%d").map_err(|_| {
+                ApiError::validacion(json!([
+                    {"campo": "fecha", "restricciones": ["isDate"]}
+                ]))
+            })?;
+            Some(fecha.format("%Y-%m-%d").to_string())
+        }
+        None => None,
+    };
 
     let empresa = usuario.tenant()?.to_string();
     let checkout = state.checkout()?;
@@ -235,6 +268,8 @@ async fn crear_venta_empresa(
         metodo_pago: dto.metodo_pago,
         moneda_pago: dto.moneda_pago,
         descuento_porcentaje: dto.descuento_porcentaje,
+        notas,
+        fecha_venta,
         ..Default::default()
     };
     comando.empresa_esperada = Some(empresa);

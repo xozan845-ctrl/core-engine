@@ -88,6 +88,12 @@ pub struct ComandoCrear {
     /// Comprador efectivo de la orden; si falta se usa el actor que ejecuta.
     #[serde(skip)]
     pub comprador_id: Option<String>,
+    /// Notas internas de la venta de empresa (POS).
+    #[serde(skip)]
+    pub notas: Option<String>,
+    /// Fecha calendario de la venta de empresa (`YYYY-MM-DD`).
+    #[serde(skip)]
+    pub fecha_venta: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
