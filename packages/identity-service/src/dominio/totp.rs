@@ -1,7 +1,7 @@
 //! TOTP RFC 6238 (SHA-1, 6 dígitos, 30 s) para MFA opcional.
 
 use data_encoding::BASE32_NOPAD;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use rand::Rng;
 use sha1::Sha1;
 
