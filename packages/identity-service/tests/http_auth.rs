@@ -3292,6 +3292,529 @@ async fn debe_gestionar_personal_e_incorporaciones() {
 }
 
 #[tokio::test]
+async fn debe_actualizar_y_eliminar_personal_con_protecciones() {
+    let Some(ctx) = preparar().await else {
+        return;
+    };
+    let empresario = ctx
+        .usuarios
+        .crear(CrearUsuario {
+            nombre: "Empresario".into(),
+            correo: correo(),
+            contrasena: "ClaveSegura2026!".into(),
+            rol: "empresario".into(),
+            tenant_id: None,
+            personal_id: None,
+        })
+        .await
+        .expect("empresario");
+    let actor = autorizacion(&empresario.id, "empresario");
+    let slug = format!("empresa-{}", &Uuid::new_v4().simple().to_string()[..8]);
+    let (status, creada) = enviar(
+        &ctx.app,
+        "POST",
+        "/api/v2/empresas",
+        json!({
+            "nombre": "Empresa personal CRUD",
+            "slug": slug,
+            "vertical_id": "retail",
+            "pack_codigo": "pack_retail"
+        }),
+        &headers(&actor),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let empresa_id = creada["data"]["id"].as_str().expect("empresa").to_string();
+    let mut actor_pares = actor.clone();
+    actor_pares.push(("x-tenant", empresa_id.clone()));
+    let actor_headers = headers(&actor_pares);
+
+    let (status, roles) = enviar(
+        &ctx.app,
+        "GET",
+        &format!("/api/v2/empresas/{empresa_id}/roles"),
+        Value::Null,
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let rol_empresario = roles["data"]
+        .as_array()
+        .expect("roles")
+        .iter()
+        .find(|rol| rol["codigo"] == "empresario")
+        .expect("rol empresario");
+    let rol_empresario_id = rol_empresario["id"]
+        .as_str()
+        .expect("rol empresario id")
+        .to_string();
+
+    let (status, error) = enviar(
+        &ctx.app,
+        "PATCH",
+        &format!("/api/v2/empresas/{empresa_id}/roles/{rol_empresario_id}"),
+        json!({ "activo": false }),
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error["codigo"], "ROL_PROTEGIDO");
+
+    let (status, error) = enviar(
+        &ctx.app,
+        "DELETE",
+        &format!("/api/v2/empresas/{empresa_id}/roles/{rol_empresario_id}"),
+        Value::Null,
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error["codigo"], "ROL_PROTEGIDO");
+
+    let (status, error) = enviar(
+        &ctx.app,
+        "POST",
+        &format!("/api/v2/empresas/{empresa_id}/roles"),
+        json!({
+            "codigo": "empresario",
+            "nombre": "Otro empresario",
+            "permisos": { "acciones": ["catalogo.leer"] }
+        }),
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error["codigo"], "ROL_RESERVADO");
+
+    let (status, asignaciones) = enviar(
+        &ctx.app,
+        "GET",
+        &format!("/api/v2/empresas/{empresa_id}/asignaciones-personal"),
+        Value::Null,
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let asignacion_owner = asignaciones["data"]
+        .as_array()
+        .expect("asignaciones")
+        .iter()
+        .find(|asignacion| asignacion["usuario_id"] == empresario.id)
+        .expect("asignación owner");
+    let asignacion_owner_id = asignacion_owner["id"]
+        .as_str()
+        .expect("asignación owner id")
+        .to_string();
+    assert_eq!(asignacion_owner["rol_codigo"], "empresario");
+
+    let (status, error) = enviar(
+        &ctx.app,
+        "PATCH",
+        &format!("/api/v2/empresas/{empresa_id}/asignaciones-personal/{asignacion_owner_id}"),
+        json!({ "participacion_porcentaje": 10 }),
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(error["codigo"], "ACCESO_DENEGADO");
+
+    let (status, error) = enviar(
+        &ctx.app,
+        "DELETE",
+        &format!("/api/v2/empresas/{empresa_id}/asignaciones-personal/{asignacion_owner_id}"),
+        Value::Null,
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(error["codigo"], "ACCESO_DENEGADO");
+
+    let (status, rol) = enviar(
+        &ctx.app,
+        "POST",
+        &format!("/api/v2/empresas/{empresa_id}/roles"),
+        json!({
+            "codigo": "supervisor",
+            "nombre": "Supervisor",
+            "descripcion": "Inicial",
+            "permisos": { "acciones": ["catalogo.leer", "ordenes.leer"] }
+        }),
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let rol_id = rol["data"]["id"].as_str().expect("rol id").to_string();
+
+    let admin_global = autorizacion(&Uuid::new_v4().to_string(), "super_admin");
+    let (status, error) = enviar(
+        &ctx.app,
+        "PATCH",
+        &format!("/api/v2/empresas/{empresa_id}/asignaciones-personal/{asignacion_owner_id}"),
+        json!({ "rol_empresa_id": rol_id }),
+        &headers(&admin_global),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error["codigo"], "ULTIMO_EMPRESARIO");
+
+    let (status, error) = enviar(
+        &ctx.app,
+        "DELETE",
+        &format!("/api/v2/empresas/{empresa_id}/asignaciones-personal/{asignacion_owner_id}"),
+        Value::Null,
+        &headers(&admin_global),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error["codigo"], "ULTIMO_EMPRESARIO");
+
+    let (status, actualizado) = enviar(
+        &ctx.app,
+        "PATCH",
+        &format!("/api/v2/empresas/{empresa_id}/roles/{rol_id}"),
+        json!({
+            "codigo": "supervisor_turno",
+            "nombre": "Supervisor de turno",
+            "descripcion": "Turno tarde",
+            "permisos": { "acciones": ["catalogo.leer"] }
+        }),
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(actualizado["data"]["codigo"], "supervisor_turno");
+    assert_eq!(actualizado["data"]["nombre"], "Supervisor de turno");
+    assert_eq!(
+        actualizado["data"]["permisos"]["acciones"],
+        json!(["catalogo.leer"])
+    );
+
+    let (status, error) = enviar(
+        &ctx.app,
+        "PATCH",
+        &format!("/api/v2/empresas/{empresa_id}/roles/{rol_id}"),
+        json!({ "codigo": "empresario" }),
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error["codigo"], "ROL_RESERVADO");
+
+    let (status, temporal) = enviar(
+        &ctx.app,
+        "POST",
+        &format!("/api/v2/empresas/{empresa_id}/roles"),
+        json!({
+            "codigo": "temporal",
+            "nombre": "Temporal",
+            "permisos": { "acciones": ["catalogo.leer"] }
+        }),
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let temporal_id = temporal["data"]["id"]
+        .as_str()
+        .expect("temporal")
+        .to_string();
+    let (status, eliminado) = enviar(
+        &ctx.app,
+        "DELETE",
+        &format!("/api/v2/empresas/{empresa_id}/roles/{temporal_id}"),
+        Value::Null,
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(eliminado["data"]["ok"], true);
+
+    let (status, puesto) = enviar(
+        &ctx.app,
+        "POST",
+        &format!("/api/v2/empresas/{empresa_id}/puestos"),
+        json!({ "codigo": "caja_1", "nombre": "Caja 1", "tipo": "operativo" }),
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let puesto_libre_id = puesto["data"]["id"].as_str().expect("puesto").to_string();
+    let (status, actualizado) = enviar(
+        &ctx.app,
+        "PATCH",
+        &format!("/api/v2/empresas/{empresa_id}/puestos/{puesto_libre_id}"),
+        json!({ "nombre": "Caja Principal", "tipo": "caja", "activo": false }),
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(actualizado["data"]["nombre"], "Caja Principal");
+    assert_eq!(actualizado["data"]["tipo"], "caja");
+    assert_eq!(actualizado["data"]["activo"], false);
+    let (status, eliminado) = enviar(
+        &ctx.app,
+        "DELETE",
+        &format!("/api/v2/empresas/{empresa_id}/puestos/{puesto_libre_id}"),
+        Value::Null,
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(eliminado["data"]["ok"], true);
+
+    let (status, puesto) = enviar(
+        &ctx.app,
+        "POST",
+        &format!("/api/v2/empresas/{empresa_id}/puestos"),
+        json!({ "codigo": "caja_2", "nombre": "Caja 2" }),
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let puesto_id = puesto["data"]["id"].as_str().expect("puesto 2").to_string();
+
+    let correo_invitacion = correo();
+    let (status, invitacion) = enviar(
+        &ctx.app,
+        "POST",
+        &format!("/api/v2/empresas/{empresa_id}/invitaciones/personal"),
+        json!({
+            "correo": correo_invitacion,
+            "nombre": "Nuevo",
+            "rol_empresa_id": rol_id,
+            "puesto_id": puesto_id,
+            "participacion_porcentaje": 25,
+            "canal": "whatsapp"
+        }),
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(invitacion["data"]["participacion_porcentaje"], 25);
+    let invitacion_id = invitacion["data"]["id"]
+        .as_str()
+        .expect("invitación id")
+        .to_string();
+
+    let (status, error) = enviar(
+        &ctx.app,
+        "DELETE",
+        &format!("/api/v2/empresas/{empresa_id}/roles/{rol_id}"),
+        Value::Null,
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error["codigo"], "ROL_EN_USO");
+
+    let (status, error) = enviar(
+        &ctx.app,
+        "DELETE",
+        &format!("/api/v2/empresas/{empresa_id}/puestos/{puesto_id}"),
+        Value::Null,
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error["codigo"], "PUESTO_EN_USO");
+
+    let (status, actualizada) = enviar(
+        &ctx.app,
+        "PATCH",
+        &format!("/api/v2/empresas/{empresa_id}/invitaciones/personal/{invitacion_id}"),
+        json!({
+            "nombre": "Nombre corregido",
+            "tipo": "contratacion",
+            "participacion_porcentaje": 30,
+            "puesto_id": null
+        }),
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(actualizada["data"]["nombre"], "Nombre corregido");
+    assert_eq!(actualizada["data"]["tipo"], "contratacion");
+    assert_eq!(actualizada["data"]["participacion_porcentaje"], 30);
+    assert_eq!(actualizada["data"]["puesto_id"], Value::Null);
+
+    let (status, error) = enviar(
+        &ctx.app,
+        "DELETE",
+        &format!("/api/v2/empresas/{empresa_id}/invitaciones/personal/{invitacion_id}"),
+        Value::Null,
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error["codigo"], "INVITACION_PENDIENTE");
+
+    let (status, _) = enviar(
+        &ctx.app,
+        "POST",
+        &format!("/api/v2/empresas/{empresa_id}/invitaciones/personal/{invitacion_id}/revocar"),
+        Value::Null,
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, eliminada) = enviar(
+        &ctx.app,
+        "DELETE",
+        &format!("/api/v2/empresas/{empresa_id}/invitaciones/personal/{invitacion_id}"),
+        Value::Null,
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(eliminada["data"]["ok"], true);
+
+    let correo_aceptar = correo();
+    let (status, invitacion) = enviar(
+        &ctx.app,
+        "POST",
+        &format!("/api/v2/empresas/{empresa_id}/invitaciones/personal"),
+        json!({
+            "correo": correo_aceptar,
+            "rol_empresa_id": rol_id,
+            "puesto_id": puesto_id,
+            "participacion_porcentaje": 35,
+            "canal": "whatsapp"
+        }),
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let url = invitacion["data"]["url_invitacion"]
+        .as_str()
+        .expect("url invitación");
+    let token = url.rsplit('/').next().expect("token").to_string();
+    let (status, sesion) = enviar(
+        &ctx.app,
+        "POST",
+        &format!("/api/v2/incorporaciones/{token}/aceptar"),
+        json!({ "nombre": "Persona Nueva", "contrasena": "ClaveSegura2026!" }),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(sesion["data"]["usuario"]["participacion_porcentaje"], 35);
+    let usuario_id = sesion["data"]["usuario"]["id"]
+        .as_str()
+        .expect("usuario aceptado")
+        .to_string();
+
+    let (status, asignaciones) = enviar(
+        &ctx.app,
+        "GET",
+        &format!("/api/v2/empresas/{empresa_id}/asignaciones-personal"),
+        Value::Null,
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let asignacion = asignaciones["data"]
+        .as_array()
+        .expect("asignaciones")
+        .iter()
+        .find(|asignacion| asignacion["usuario_id"] == usuario_id)
+        .expect("asignación invitada");
+    assert_eq!(asignacion["participacion_porcentaje"], 35);
+    let asignacion_id = asignacion["id"]
+        .as_str()
+        .expect("asignación id")
+        .to_string();
+
+    let (status, actualizada) = enviar(
+        &ctx.app,
+        "PATCH",
+        &format!("/api/v2/empresas/{empresa_id}/asignaciones-personal/{asignacion_id}"),
+        json!({
+            "participacion_porcentaje": 40,
+            "estado": "suspendida"
+        }),
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(actualizada["data"]["participacion_porcentaje"], 40);
+    assert_eq!(actualizada["data"]["estado"], "suspendida");
+    let participacion_usuario: Option<i32> = sqlx::query_scalar(
+        "SELECT participacion_porcentaje FROM identity.usuarios WHERE id = $1::uuid",
+    )
+    .bind(&usuario_id)
+    .fetch_one(ctx.db.pool())
+    .await
+    .expect("participación usuario");
+    assert_eq!(participacion_usuario, Some(40));
+
+    let (status, finalizada) = enviar(
+        &ctx.app,
+        "DELETE",
+        &format!("/api/v2/empresas/{empresa_id}/asignaciones-personal/{asignacion_id}"),
+        Value::Null,
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(finalizada["data"]["ok"], true);
+
+    let (status, asignaciones) = enviar(
+        &ctx.app,
+        "GET",
+        &format!("/api/v2/empresas/{empresa_id}/asignaciones-personal"),
+        Value::Null,
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let finalizada = asignaciones["data"]
+        .as_array()
+        .expect("asignaciones")
+        .iter()
+        .find(|asignacion| asignacion["id"] == asignacion_id)
+        .expect("asignación finalizada");
+    assert_eq!(finalizada["estado"], "finalizada");
+    assert!(finalizada["termina_en"].is_string());
+
+    let (status, error) = enviar(
+        &ctx.app,
+        "DELETE",
+        &format!("/api/v2/empresas/{empresa_id}/asignaciones-personal/{asignacion_id}"),
+        Value::Null,
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error["codigo"], "ASIGNACION_FINALIZADA");
+
+    let (status, auditoria) = enviar(
+        &ctx.app,
+        "GET",
+        &format!("/api/v2/empresas/{empresa_id}/auditoria"),
+        Value::Null,
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let acciones: Vec<&str> = auditoria["data"]
+        .as_array()
+        .expect("auditoria")
+        .iter()
+        .filter_map(|evento| evento["accion"].as_str())
+        .collect();
+    for accion in [
+        "rol.eliminado",
+        "puesto.actualizado",
+        "puesto.eliminado",
+        "invitacion.actualizada",
+        "invitacion.eliminada",
+        "asignacion.actualizada",
+        "asignacion.finalizada",
+    ] {
+        assert!(acciones.contains(&accion), "falta auditoría {accion}");
+    }
+}
+
+#[tokio::test]
 async fn debe_gestionar_partes_contactos_direcciones_y_relaciones() {
     let Some(ctx) = preparar().await else {
         return;
