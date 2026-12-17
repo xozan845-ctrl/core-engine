@@ -28815,6 +28815,32 @@
                 }
               }
             }
+          },
+          "402": {
+            "description": "Se requiere suscripción de plataforma para superar el cupo gratuito de tiendas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "codigo",
+                    "mensaje"
+                  ],
+                  "properties": {
+                    "codigo": {
+                      "type": "string"
+                    },
+                    "mensaje": {
+                      "type": "string"
+                    },
+                    "detalles": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
