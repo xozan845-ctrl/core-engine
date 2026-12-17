@@ -222,12 +222,8 @@ pub fn crear_access_token(
     let (kid, secreto) = claves.firma_activa();
     let mut header = Header::new(Algorithm::HS256);
     header.kid = kid.map(str::to_string);
-    encode(
-        &header,
-        &payload,
-        &EncodingKey::from_secret(secreto.as_bytes()),
-    )
-    .map_err(|_| ApiError::interno())
+    let clave = EncodingKey::from_secret(secreto.as_bytes()).map_err(|_| ApiError::interno())?;
+    encode(&header, &payload, &clave).map_err(|_| ApiError::interno())
 }
 
 pub fn crear_refresh_token(
@@ -241,12 +237,8 @@ pub fn crear_refresh_token(
     let (kid, secreto) = claves.firma_activa();
     let mut header = Header::new(Algorithm::HS256);
     header.kid = kid.map(str::to_string);
-    encode(
-        &header,
-        &payload,
-        &EncodingKey::from_secret(secreto.as_bytes()),
-    )
-    .map_err(|_| ApiError::interno())
+    let clave = EncodingKey::from_secret(secreto.as_bytes()).map_err(|_| ApiError::interno())?;
+    encode(&header, &payload, &clave).map_err(|_| ApiError::interno())
 }
 
 pub fn verificar_token(token: &str, claves: &ClavesJwt) -> Result<TokenPayload, ApiError> {
@@ -255,13 +247,11 @@ pub fn verificar_token(token: &str, claves: &ClavesJwt) -> Result<TokenPayload, 
         .ok_or_else(|| ApiError::no_autorizado("El token es invalido o expiro."))?;
     let mut validacion = Validation::new(Algorithm::HS256);
     validacion.validate_exp = true;
-    decode::<TokenPayload>(
-        token,
-        &DecodingKey::from_secret(secreto.as_bytes()),
-        &validacion,
-    )
-    .map(|datos| datos.claims)
-    .map_err(|_| ApiError::no_autorizado("El token es invalido o expiro."))
+    let clave = DecodingKey::from_secret(secreto.as_bytes())
+        .map_err(|_| ApiError::no_autorizado("El token es invalido o expiro."))?;
+    decode::<TokenPayload>(token, &clave, &validacion)
+        .map(|datos| datos.claims)
+        .map_err(|_| ApiError::no_autorizado("El token es invalido o expiro."))
 }
 
 /// Crea una sesión completa. `expira_en` es el TTL del access token en
