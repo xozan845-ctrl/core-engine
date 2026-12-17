@@ -124,7 +124,7 @@ mod tests {
         encode(
             &header,
             &serde_json::json!({ "sub": "u-1" }),
-            &EncodingKey::from_secret(secreto.as_bytes()),
+            &EncodingKey::from_secret(secreto.as_bytes()).expect("clave"),
         )
         .expect("token")
     }
