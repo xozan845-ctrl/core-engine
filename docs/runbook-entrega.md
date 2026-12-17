@@ -116,6 +116,13 @@ gh workflow run deploy.yml --ref staging -f environment=stage
 promovidas, espera el smoke `GET /health` del gateway y ejecuta el flujo E2E
 (`R-CD-12`). Al terminar, hace teardown del stack.
 
+> En el host de staging gestionado por Dockploy, `stage-images.yml` publica las
+> imágenes `:stage` de forma asíncrona al empujar `staging`. Si el auto-deploy
+> de Dockploy se ejecutó antes de que terminara `stage-images.yml`, las
+> imágenes desplegadas siguen siendo las anteriores: comprueba `GET /version`
+> (`stage-<sha>`) y, si no coincide con `staging`, pulsa **Redeploy** en
+> Dockploy o vuelve a disparar el despliegue cuando el workflow haya terminado.
+
 **En un host de stage** (equivalente manual):
 
 ```bash
