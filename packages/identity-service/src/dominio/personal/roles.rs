@@ -3,6 +3,14 @@ use super::prelude::*;
 use super::*;
 use serde_json::json;
 
+fn codigo_rol_reservado(codigo: &str) -> Option<&'static str> {
+    match codigo {
+        "empresario" => Some("empresario"),
+        "vendedor" => Some("vendedor"),
+        _ => None,
+    }
+}
+
 impl Personal {
     pub async fn crear_rol(
         &self,
@@ -12,6 +20,15 @@ impl Personal {
     ) -> Result<Value, ApiError> {
         let contexto = self.contexto(actor, empresa_id).await?;
         let codigo = validar_codigo(&datos.codigo, CODIGO)?;
+        if let Some(reservado) = codigo_rol_reservado(&codigo) {
+            return Err(ApiError::nueva(
+                "ROL_RESERVADO",
+                format!(
+                    "El código \"{reservado}\" está reservado para los roles base de la empresa."
+                ),
+                StatusCode::CONFLICT,
+            ));
+        }
         let nombre = datos.nombre.trim();
         if !(2..=120).contains(&nombre.chars().count()) {
             return Err(ApiError::dominio(
@@ -113,13 +130,15 @@ impl Personal {
         actor: &UsuarioContexto,
         empresa_id: &str,
         rol_id: &str,
-        activo: bool,
+        datos: ActualizarRol,
     ) -> Result<Value, ApiError> {
         let contexto = self.contexto(actor, empresa_id).await?;
         let mut tx = self.db.transaccion().await.map_err(interno)?;
         let actual = sqlx::query(
-            "SELECT negocio_id FROM identity.roles_empresa
-              WHERE id = $1::uuid AND empresa_id = $2::uuid",
+            "SELECT codigo, nombre, descripcion, permisos, activo, negocio_id
+               FROM identity.roles_empresa
+              WHERE id = $1::uuid AND empresa_id = $2::uuid
+              FOR UPDATE",
         )
         .bind(rol_id)
         .bind(empresa_id)
@@ -127,35 +146,194 @@ impl Personal {
         .await
         .map_err(interno)?
         .ok_or_else(|| ApiError::no_encontrado("Rol", rol_id))?;
+        let codigo_actual: String = actual.try_get("codigo").map_err(interno)?;
+        let nombre_actual: String = actual.try_get("nombre").map_err(interno)?;
+        let descripcion_actual: String = actual.try_get("descripcion").map_err(interno)?;
+        let permisos_actual: Value = actual.try_get("permisos").map_err(interno)?;
+        let activo_actual: bool = actual.try_get("activo").map_err(interno)?;
         let negocio_id: Option<Uuid> = actual.try_get("negocio_id").map_err(interno)?;
-        Self::exigir_gestion(&contexto, negocio_id.map(|id| id.to_string()).as_deref())?;
+        let negocio_texto = negocio_id.map(|id| id.to_string());
+        Self::exigir_gestion(&contexto, negocio_texto.as_deref())?;
+        if codigo_actual == ROL_EMPRESARIO {
+            return Err(ApiError::nueva(
+                "ROL_PROTEGIDO",
+                "El rol empresario es base de la empresa y no se puede modificar, desactivar ni eliminar.",
+                StatusCode::CONFLICT,
+            ));
+        }
+        let codigo = match datos.codigo.as_deref() {
+            Some(valor) => {
+                let nuevo = validar_codigo(valor, CODIGO)?;
+                if nuevo != codigo_actual {
+                    if let Some(reservado) = codigo_rol_reservado(&nuevo) {
+                        return Err(ApiError::nueva(
+                            "ROL_RESERVADO",
+                            format!(
+                                "El código \"{reservado}\" está reservado para los roles base de la empresa."
+                            ),
+                            StatusCode::CONFLICT,
+                        ));
+                    }
+                }
+                nuevo
+            }
+            None => codigo_actual,
+        };
+        let nombre = match datos.nombre.as_deref() {
+            Some(valor) => {
+                let valor = valor.trim();
+                if !(2..=120).contains(&valor.chars().count()) {
+                    return Err(ApiError::dominio(
+                        "NOMBRE_INVALIDO",
+                        "El nombre debe tener entre 2 y 120 caracteres.",
+                    ));
+                }
+                valor.to_string()
+            }
+            None => nombre_actual,
+        };
+        let descripcion = match datos.descripcion.as_deref() {
+            Some(valor) => {
+                let valor = valor.trim();
+                if valor.chars().count() > 500 {
+                    return Err(ApiError::dominio(
+                        "DESCRIPCION_INVALIDA",
+                        "La descripción no puede superar los 500 caracteres.",
+                    ));
+                }
+                valor.to_string()
+            }
+            None => descripcion_actual,
+        };
+        let permisos = match datos.permisos.as_ref() {
+            Some(valor) => {
+                let limpios = validar_permisos(valor)?;
+                self.validar_catalogo_permisos(&limpios).await?;
+                if !contexto.empresa_global {
+                    let permitidos = contexto.permisos_en(negocio_texto.as_deref());
+                    for accion in acciones_de(&limpios) {
+                        if !permitidos.contains(&accion) {
+                            return Err(ApiError::acceso_denegado(
+                                "Un rol de negocio no puede otorgar permisos que no posee.",
+                            ));
+                        }
+                    }
+                }
+                limpios
+            }
+            None => permisos_actual,
+        };
+        let activo = datos.activo.unwrap_or(activo_actual);
         let fila = sqlx::query(
             "UPDATE identity.roles_empresa AS r
-                SET activo = $1, actualizado_en = NOW()
-              WHERE r.id = $2::uuid AND r.empresa_id = $3::uuid
+                SET codigo = $1, nombre = $2, descripcion = $3,
+                    permisos = $4::jsonb, activo = $5, actualizado_en = NOW()
+              WHERE r.id = $6::uuid AND r.empresa_id = $7::uuid
               RETURNING to_jsonb(r) AS datos",
         )
+        .bind(&codigo)
+        .bind(&nombre)
+        .bind(&descripcion)
+        .bind(&permisos)
         .bind(activo)
         .bind(rol_id)
         .bind(empresa_id)
         .fetch_optional(&mut *tx)
         .await
-        .map_err(interno)?
+        .map_err(conflicto_codigo)?
         .ok_or_else(|| ApiError::no_encontrado("Rol", rol_id))?;
         auditoria::registrar(
             &mut tx,
             &actor.user_id,
             empresa_id,
-            negocio_id.map(|id| id.to_string()).as_deref(),
+            negocio_texto.as_deref(),
             "rol.actualizado",
             "rol_empresa",
             Some(rol_id),
-            json!({ "activo": activo }),
+            json!({
+                "codigo": codigo,
+                "nombre": nombre,
+                "activo": activo,
+            }),
         )
         .await?;
         tx.commit().await.map_err(interno)?;
         let datos: Value = fila.try_get("datos").map_err(interno)?;
         Ok(normalizar_fechas(datos, &["creado_en", "actualizado_en"]))
+    }
+
+    pub async fn eliminar_rol(
+        &self,
+        actor: &UsuarioContexto,
+        empresa_id: &str,
+        rol_id: &str,
+    ) -> Result<Value, ApiError> {
+        let contexto = self.contexto(actor, empresa_id).await?;
+        let mut tx = self.db.transaccion().await.map_err(interno)?;
+        let actual = sqlx::query(
+            "SELECT codigo, negocio_id FROM identity.roles_empresa
+              WHERE id = $1::uuid AND empresa_id = $2::uuid
+              FOR UPDATE",
+        )
+        .bind(rol_id)
+        .bind(empresa_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(interno)?
+        .ok_or_else(|| ApiError::no_encontrado("Rol", rol_id))?;
+        let codigo: String = actual.try_get("codigo").map_err(interno)?;
+        let negocio_id: Option<Uuid> = actual.try_get("negocio_id").map_err(interno)?;
+        let negocio_texto = negocio_id.map(|id| id.to_string());
+        Self::exigir_gestion(&contexto, negocio_texto.as_deref())?;
+        if codigo == ROL_EMPRESARIO {
+            return Err(ApiError::nueva(
+                "ROL_PROTEGIDO",
+                "El rol empresario es base de la empresa y no se puede modificar, desactivar ni eliminar.",
+                StatusCode::CONFLICT,
+            ));
+        }
+        let en_uso: bool = sqlx::query_scalar(
+            "SELECT EXISTS (
+                     SELECT 1 FROM identity.asignaciones_personal
+                      WHERE rol_empresa_id = $1::uuid
+                    )
+                 OR EXISTS (
+                     SELECT 1 FROM identity.invitaciones_personal
+                      WHERE rol_empresa_id = $1::uuid
+                    )",
+        )
+        .bind(rol_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(interno)?;
+        if en_uso {
+            return Err(ApiError::nueva(
+                "ROL_EN_USO",
+                "El rol tiene asignaciones o invitaciones asociadas. Desactívalo en su lugar.",
+                StatusCode::CONFLICT,
+            ));
+        }
+        sqlx::query(
+            "DELETE FROM identity.roles_empresa WHERE id = $1::uuid AND empresa_id = $2::uuid",
+        )
+        .bind(rol_id)
+        .bind(empresa_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(interno)?;
+        auditoria::registrar(
+            &mut tx,
+            &actor.user_id,
+            empresa_id,
+            negocio_texto.as_deref(),
+            "rol.eliminado",
+            "rol_empresa",
+            Some(rol_id),
+            json!({ "codigo": codigo }),
+        )
+        .await?;
+        tx.commit().await.map_err(interno)?;
+        Ok(json!({ "ok": true, "id": rol_id }))
     }
 
     pub async fn crear_puesto(
@@ -206,11 +384,196 @@ impl Personal {
         .fetch_optional(&mut *tx)
         .await
         .map_err(conflicto_codigo)?;
+        auditoria::registrar(
+            &mut tx,
+            &actor.user_id,
+            empresa_id,
+            negocio_id.as_deref(),
+            "puesto.creado",
+            "puesto_empresa",
+            None,
+            json!({ "codigo": codigo, "nombre": nombre, "tipo": tipo }),
+        )
+        .await?;
         tx.commit().await.map_err(interno)?;
         let fila =
             fila.ok_or_else(|| ApiError::dominio("PUESTO_FALLIDO", "No se pudo crear el puesto."))?;
         let datos: Value = fila.try_get("datos").map_err(interno)?;
         Ok(normalizar_fechas(datos, &["creado_en", "actualizado_en"]))
+    }
+
+    pub async fn actualizar_puesto(
+        &self,
+        actor: &UsuarioContexto,
+        empresa_id: &str,
+        puesto_id: &str,
+        datos: ActualizarPuesto,
+    ) -> Result<Value, ApiError> {
+        let contexto = self.contexto(actor, empresa_id).await?;
+        let mut tx = self.db.transaccion().await.map_err(interno)?;
+        let actual = sqlx::query(
+            "SELECT codigo, nombre, tipo, tienda_id, negocio_id, metadata, activo
+               FROM identity.puestos_empresa
+              WHERE id = $1::uuid AND empresa_id = $2::uuid
+              FOR UPDATE",
+        )
+        .bind(puesto_id)
+        .bind(empresa_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(interno)?
+        .ok_or_else(|| ApiError::no_encontrado("Puesto", puesto_id))?;
+        let codigo_actual: String = actual.try_get("codigo").map_err(interno)?;
+        let nombre_actual: String = actual.try_get("nombre").map_err(interno)?;
+        let tipo_actual: String = actual.try_get("tipo").map_err(interno)?;
+        let tienda_actual: Option<Uuid> = actual.try_get("tienda_id").map_err(interno)?;
+        let negocio_id: Option<Uuid> = actual.try_get("negocio_id").map_err(interno)?;
+        let metadata_actual: Value = actual.try_get("metadata").map_err(interno)?;
+        let activo_actual: bool = actual.try_get("activo").map_err(interno)?;
+        let negocio_texto = negocio_id.map(|id| id.to_string());
+        Self::exigir_gestion(&contexto, negocio_texto.as_deref())?;
+        let codigo = match datos.codigo.as_deref() {
+            Some(valor) => validar_codigo(valor, CODIGO)?,
+            None => codigo_actual,
+        };
+        let nombre = match datos.nombre.as_deref() {
+            Some(valor) => {
+                let valor = valor.trim();
+                if !(2..=120).contains(&valor.chars().count()) {
+                    return Err(ApiError::dominio(
+                        "NOMBRE_INVALIDO",
+                        "El nombre debe tener entre 2 y 120 caracteres.",
+                    ));
+                }
+                valor.to_string()
+            }
+            None => nombre_actual,
+        };
+        let tipo = match datos.tipo.as_deref() {
+            Some(valor) => validar_codigo(valor, "tipo")?,
+            None => tipo_actual,
+        };
+        let tienda_id = match datos.tienda_id {
+            Some(Some(id)) => {
+                self.assert_tienda(empresa_id, &id).await?;
+                Some(id)
+            }
+            Some(None) => None,
+            None => tienda_actual.map(|id| id.to_string()),
+        };
+        let metadata = match datos.metadata.as_ref() {
+            Some(valor) => {
+                validar_objeto(Some(valor), "metadata")?;
+                valor.clone()
+            }
+            None => metadata_actual,
+        };
+        let activo = datos.activo.unwrap_or(activo_actual);
+        let fila = sqlx::query(
+            "UPDATE identity.puestos_empresa AS p
+                SET codigo = $1, nombre = $2, tipo = $3, tienda_id = $4::uuid,
+                    metadata = $5::jsonb, activo = $6, actualizado_en = NOW()
+              WHERE p.id = $7::uuid AND p.empresa_id = $8::uuid
+              RETURNING to_jsonb(p) AS datos",
+        )
+        .bind(&codigo)
+        .bind(&nombre)
+        .bind(&tipo)
+        .bind(tienda_id.as_deref())
+        .bind(&metadata)
+        .bind(activo)
+        .bind(puesto_id)
+        .bind(empresa_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(conflicto_codigo)?
+        .ok_or_else(|| ApiError::no_encontrado("Puesto", puesto_id))?;
+        auditoria::registrar(
+            &mut tx,
+            &actor.user_id,
+            empresa_id,
+            negocio_texto.as_deref(),
+            "puesto.actualizado",
+            "puesto_empresa",
+            Some(puesto_id),
+            json!({
+                "codigo": codigo,
+                "nombre": nombre,
+                "tipo": tipo,
+                "activo": activo,
+            }),
+        )
+        .await?;
+        tx.commit().await.map_err(interno)?;
+        let datos: Value = fila.try_get("datos").map_err(interno)?;
+        Ok(normalizar_fechas(datos, &["creado_en", "actualizado_en"]))
+    }
+
+    pub async fn eliminar_puesto(
+        &self,
+        actor: &UsuarioContexto,
+        empresa_id: &str,
+        puesto_id: &str,
+    ) -> Result<Value, ApiError> {
+        let contexto = self.contexto(actor, empresa_id).await?;
+        let mut tx = self.db.transaccion().await.map_err(interno)?;
+        let actual = sqlx::query(
+            "SELECT codigo, negocio_id FROM identity.puestos_empresa
+              WHERE id = $1::uuid AND empresa_id = $2::uuid
+              FOR UPDATE",
+        )
+        .bind(puesto_id)
+        .bind(empresa_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(interno)?
+        .ok_or_else(|| ApiError::no_encontrado("Puesto", puesto_id))?;
+        let codigo: String = actual.try_get("codigo").map_err(interno)?;
+        let negocio_id: Option<Uuid> = actual.try_get("negocio_id").map_err(interno)?;
+        let negocio_texto = negocio_id.map(|id| id.to_string());
+        Self::exigir_gestion(&contexto, negocio_texto.as_deref())?;
+        let en_uso: bool = sqlx::query_scalar(
+            "SELECT EXISTS (
+                     SELECT 1 FROM identity.asignaciones_personal
+                      WHERE puesto_id = $1::uuid
+                    )
+                 OR EXISTS (
+                     SELECT 1 FROM identity.invitaciones_personal
+                      WHERE puesto_id = $1::uuid
+                    )",
+        )
+        .bind(puesto_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(interno)?;
+        if en_uso {
+            return Err(ApiError::nueva(
+                "PUESTO_EN_USO",
+                "El puesto tiene asignaciones o invitaciones asociadas. Desactívalo en su lugar.",
+                StatusCode::CONFLICT,
+            ));
+        }
+        sqlx::query(
+            "DELETE FROM identity.puestos_empresa WHERE id = $1::uuid AND empresa_id = $2::uuid",
+        )
+        .bind(puesto_id)
+        .bind(empresa_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(interno)?;
+        auditoria::registrar(
+            &mut tx,
+            &actor.user_id,
+            empresa_id,
+            negocio_texto.as_deref(),
+            "puesto.eliminado",
+            "puesto_empresa",
+            Some(puesto_id),
+            json!({ "codigo": codigo }),
+        )
+        .await?;
+        tx.commit().await.map_err(interno)?;
+        Ok(json!({ "ok": true, "id": puesto_id }))
     }
 
     pub async fn listar_puestos(
