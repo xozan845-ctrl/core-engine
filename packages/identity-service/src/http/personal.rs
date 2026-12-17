@@ -4,7 +4,8 @@ use super::validacion::{campo, validar, Regla, ReglaCampo};
 use super::Cuerpo;
 use crate::auth::UsuarioContexto;
 use crate::dominio::personal::{
-    AceptarInvitacion, AsignarPersonal, CrearInvitacion, CrearPuesto, CrearRol, TransferirPersonal,
+    AceptarInvitacion, ActualizarAsignacion, ActualizarInvitacion, ActualizarPuesto, ActualizarRol,
+    AsignarPersonal, CrearInvitacion, CrearPuesto, CrearRol, TransferirPersonal,
 };
 use crate::errors::ApiError;
 use crate::state::AppState;
@@ -41,7 +42,28 @@ const ASIGNACION: &[ReglaCampo] = &[
     campo("tienda_id", false, &[Regla::Uuid]),
     campo("puesto_id", false, &[Regla::Uuid]),
     campo("negocio_id", false, &[Regla::Uuid]),
+    campo(
+        "participacion_porcentaje",
+        false,
+        &[Regla::Entero, Regla::Min(0.0), Regla::Max(100.0)],
+    ),
     campo("metadata", false, &[Regla::Objeto]),
+];
+
+const ASIGNACION_ACTUALIZAR: &[ReglaCampo] = &[
+    campo("rol_empresa_id", false, &[Regla::Uuid]),
+    campo("tienda_id", false, &[Regla::Uuid]),
+    campo("puesto_id", false, &[Regla::Uuid]),
+    campo(
+        "participacion_porcentaje",
+        false,
+        &[Regla::Entero, Regla::Min(0.0), Regla::Max(100.0)],
+    ),
+    campo(
+        "estado",
+        false,
+        &[Regla::En(&["activa", "suspendida", "finalizada"])],
+    ),
 ];
 
 const INVITACION: &[ReglaCampo] = &[
@@ -53,10 +75,55 @@ const INVITACION: &[ReglaCampo] = &[
     campo("tienda_id", false, &[Regla::Uuid]),
     campo("puesto_id", false, &[Regla::Uuid]),
     campo("negocio_id", false, &[Regla::Uuid]),
+    campo(
+        "participacion_porcentaje",
+        false,
+        &[Regla::Entero, Regla::Min(0.0), Regla::Max(100.0)],
+    ),
     campo("metadata", false, &[Regla::Objeto]),
 ];
 
-const ROL_ESTADO: &[ReglaCampo] = &[campo("activo", true, &[Regla::Booleano])];
+const INVITACION_ACTUALIZAR: &[ReglaCampo] = &[
+    campo("nombre", false, &[Regla::Texto, Regla::Longitud(2, 120)]),
+    campo("tipo", false, &[Regla::En(&["invitacion", "contratacion"])]),
+    campo("rol_empresa_id", false, &[Regla::Uuid]),
+    campo("tienda_id", false, &[Regla::Uuid]),
+    campo("puesto_id", false, &[Regla::Uuid]),
+    campo(
+        "participacion_porcentaje",
+        false,
+        &[Regla::Entero, Regla::Min(0.0), Regla::Max(100.0)],
+    ),
+];
+
+const ROL_ACTUALIZAR: &[ReglaCampo] = &[
+    campo(
+        "codigo",
+        false,
+        &[Regla::Texto, Regla::Coincide("segmento")],
+    ),
+    campo("nombre", false, &[Regla::Texto, Regla::Longitud(2, 120)]),
+    campo(
+        "descripcion",
+        false,
+        &[Regla::Texto, Regla::MaxLongitud(500)],
+    ),
+    campo("permisos", false, &[Regla::Objeto]),
+    campo("activo", false, &[Regla::Booleano]),
+];
+
+const PUESTO_ACTUALIZAR: &[ReglaCampo] = &[
+    campo(
+        "codigo",
+        false,
+        &[Regla::Texto, Regla::Coincide("segmento")],
+    ),
+    campo("nombre", false, &[Regla::Texto, Regla::Longitud(2, 120)]),
+    campo("tipo", false, &[Regla::Texto, Regla::Coincide("segmento")]),
+    campo("tienda_id", false, &[Regla::Uuid]),
+    campo("metadata", false, &[Regla::Objeto]),
+    campo("activo", false, &[Regla::Booleano]),
+];
 
 const TRANSFERIR: &[ReglaCampo] = &[
     campo("origen_id", true, &[Regla::Uuid]),
@@ -140,7 +207,7 @@ pub async fn actualizar_rol(
     headers: HeaderMap,
     Cuerpo(dto): Cuerpo,
 ) -> Result<Response, ApiError> {
-    validar(ROL_ESTADO, &dto)?;
+    validar(ROL_ACTUALIZAR, &dto)?;
     let actor = actor(&headers)?;
     let rol = state
         .servicios()?
@@ -149,10 +216,30 @@ pub async fn actualizar_rol(
             &actor,
             &empresa_id,
             &rol_id,
-            dto.get("activo").and_then(Value::as_bool).unwrap_or(false),
+            ActualizarRol {
+                codigo: opcional_texto(&dto, "codigo"),
+                nombre: opcional_texto(&dto, "nombre"),
+                descripcion: opcional_texto(&dto, "descripcion"),
+                permisos: opcional_valor(&dto, "permisos"),
+                activo: dto.get("activo").and_then(Value::as_bool),
+            },
         )
         .await?;
     ok(rol)
+}
+
+pub async fn eliminar_rol(
+    State(state): State<AppState>,
+    Path((empresa_id, rol_id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let actor = actor(&headers)?;
+    let respuesta = state
+        .servicios()?
+        .personal
+        .eliminar_rol(&actor, &empresa_id, &rol_id)
+        .await?;
+    ok(respuesta)
 }
 
 pub async fn crear_puesto(
@@ -202,6 +289,48 @@ pub async fn listar_puestos(
     ok(Value::Array(puestos))
 }
 
+pub async fn actualizar_puesto(
+    State(state): State<AppState>,
+    Path((empresa_id, puesto_id)): Path<(String, String)>,
+    headers: HeaderMap,
+    Cuerpo(dto): Cuerpo,
+) -> Result<Response, ApiError> {
+    validar(PUESTO_ACTUALIZAR, &dto)?;
+    let actor = actor(&headers)?;
+    let puesto = state
+        .servicios()?
+        .personal
+        .actualizar_puesto(
+            &actor,
+            &empresa_id,
+            &puesto_id,
+            ActualizarPuesto {
+                codigo: opcional_texto(&dto, "codigo"),
+                nombre: opcional_texto(&dto, "nombre"),
+                tipo: opcional_texto(&dto, "tipo"),
+                tienda_id: opcional_uuid_anulable(&dto, "tienda_id"),
+                metadata: opcional_valor(&dto, "metadata"),
+                activo: dto.get("activo").and_then(Value::as_bool),
+            },
+        )
+        .await?;
+    ok(puesto)
+}
+
+pub async fn eliminar_puesto(
+    State(state): State<AppState>,
+    Path((empresa_id, puesto_id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let actor = actor(&headers)?;
+    let respuesta = state
+        .servicios()?
+        .personal
+        .eliminar_puesto(&actor, &empresa_id, &puesto_id)
+        .await?;
+    ok(respuesta)
+}
+
 pub async fn asignar(
     State(state): State<AppState>,
     Path(empresa_id): Path<String>,
@@ -231,6 +360,7 @@ pub async fn asignar(
                     .get("negocio_id")
                     .and_then(Value::as_str)
                     .map(str::to_string),
+                participacion_porcentaje: dto.get("participacion_porcentaje").and_then(entero_i32),
                 metadata: dto.get("metadata").cloned(),
             },
         )
@@ -250,6 +380,47 @@ pub async fn listar_asignaciones(
         .listar_asignaciones(&actor, &empresa_id)
         .await?;
     ok(Value::Array(asignaciones))
+}
+
+pub async fn actualizar_asignacion(
+    State(state): State<AppState>,
+    Path((empresa_id, asignacion_id)): Path<(String, String)>,
+    headers: HeaderMap,
+    Cuerpo(dto): Cuerpo,
+) -> Result<Response, ApiError> {
+    validar(ASIGNACION_ACTUALIZAR, &dto)?;
+    let actor = actor(&headers)?;
+    let asignacion = state
+        .servicios()?
+        .personal
+        .actualizar_asignacion(
+            &actor,
+            &empresa_id,
+            &asignacion_id,
+            ActualizarAsignacion {
+                rol_empresa_id: opcional_texto(&dto, "rol_empresa_id"),
+                tienda_id: opcional_uuid_anulable(&dto, "tienda_id"),
+                puesto_id: opcional_uuid_anulable(&dto, "puesto_id"),
+                participacion_porcentaje: opcional_i32_anulable(&dto, "participacion_porcentaje"),
+                estado: opcional_texto(&dto, "estado"),
+            },
+        )
+        .await?;
+    ok(asignacion)
+}
+
+pub async fn eliminar_asignacion(
+    State(state): State<AppState>,
+    Path((empresa_id, asignacion_id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let actor = actor(&headers)?;
+    let respuesta = state
+        .servicios()?
+        .personal
+        .finalizar_asignacion(&actor, &empresa_id, &asignacion_id)
+        .await?;
+    ok(respuesta)
 }
 
 pub async fn transferir(
@@ -320,6 +491,7 @@ pub async fn crear_invitacion(
                     .get("negocio_id")
                     .and_then(Value::as_str)
                     .map(str::to_string),
+                participacion_porcentaje: dto.get("participacion_porcentaje").and_then(entero_i32),
                 metadata: dto.get("metadata").cloned(),
             },
         )
@@ -351,6 +523,48 @@ pub async fn revocar_invitacion(
         .servicios()?
         .personal
         .revocar_invitacion(&actor, &empresa_id, &invitacion_id)
+        .await?;
+    ok(respuesta)
+}
+
+pub async fn actualizar_invitacion(
+    State(state): State<AppState>,
+    Path((empresa_id, invitacion_id)): Path<(String, String)>,
+    headers: HeaderMap,
+    Cuerpo(dto): Cuerpo,
+) -> Result<Response, ApiError> {
+    validar(INVITACION_ACTUALIZAR, &dto)?;
+    let actor = actor(&headers)?;
+    let invitacion = state
+        .servicios()?
+        .personal
+        .actualizar_invitacion(
+            &actor,
+            &empresa_id,
+            &invitacion_id,
+            ActualizarInvitacion {
+                nombre: opcional_texto_anulable(&dto, "nombre"),
+                tipo: opcional_texto(&dto, "tipo"),
+                rol_empresa_id: opcional_texto(&dto, "rol_empresa_id"),
+                tienda_id: opcional_uuid_anulable(&dto, "tienda_id"),
+                puesto_id: opcional_uuid_anulable(&dto, "puesto_id"),
+                participacion_porcentaje: opcional_i32_anulable(&dto, "participacion_porcentaje"),
+            },
+        )
+        .await?;
+    ok(invitacion)
+}
+
+pub async fn eliminar_invitacion(
+    State(state): State<AppState>,
+    Path((empresa_id, invitacion_id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let actor = actor(&headers)?;
+    let respuesta = state
+        .servicios()?
+        .personal
+        .eliminar_invitacion(&actor, &empresa_id, &invitacion_id)
         .await?;
     ok(respuesta)
 }
@@ -396,6 +610,54 @@ fn texto(valor: &Value, clave: &str) -> String {
         .map(str::trim)
         .unwrap_or("")
         .to_string()
+}
+
+fn entero_i32(valor: &Value) -> Option<i32> {
+    valor.as_i64().and_then(|numero| i32::try_from(numero).ok())
+}
+
+fn opcional_texto(dto: &Value, clave: &str) -> Option<String> {
+    dto.get(clave)
+        .filter(|valor| !valor.is_null())
+        .and_then(Value::as_str)
+        .map(|valor| valor.trim().to_string())
+}
+
+fn opcional_valor(dto: &Value, clave: &str) -> Option<Value> {
+    dto.get(clave).filter(|valor| !valor.is_null()).cloned()
+}
+
+fn opcional_texto_anulable(dto: &Value, clave: &str) -> Option<Option<String>> {
+    dto.get(clave).map(|valor| {
+        if valor.is_null() {
+            None
+        } else {
+            valor
+                .as_str()
+                .map(|texto| texto.trim().to_string())
+                .filter(|texto| !texto.is_empty())
+        }
+    })
+}
+
+fn opcional_uuid_anulable(dto: &Value, clave: &str) -> Option<Option<String>> {
+    dto.get(clave).map(|valor| {
+        if valor.is_null() {
+            None
+        } else {
+            valor.as_str().map(str::to_string)
+        }
+    })
+}
+
+fn opcional_i32_anulable(dto: &Value, clave: &str) -> Option<Option<i32>> {
+    dto.get(clave).map(|valor| {
+        if valor.is_null() {
+            None
+        } else {
+            entero_i32(valor)
+        }
+    })
 }
 
 #[cfg(test)]

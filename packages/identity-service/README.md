@@ -334,17 +334,26 @@ resuelve el secreto por `kid` y rechaza los desconocidos.
 ## 5. Personal, roles y permisos
 
 - **Roles configurables por empresa** (`identity.roles_empresa`) con un JSON de
-  permisos; `POST/GET /empresas/{id}/roles` y
-  `PATCH /empresas/{id}/roles/{rolId}`.
-- **Puestos operativos** (`puestos_empresa`): `POST/GET /empresas/{id}/puestos`.
-- **Asignaciones** (`asignaciones_personal`): un miembro se asigna a un rol y,
-  opcionalmente, a una tienda/puesto. `POST/GET
-  /empresas/{id}/asignaciones-personal`.
-- **Invitaciones** de personal: enlace de **72 h** con token hasheado; se
-  revocan y se consumen por
+  permisos; `GET/POST /empresas/{id}/roles`,
+  `PATCH/DELETE /empresas/{id}/roles/{rolId}`. Los códigos `empresario` y
+  `vendedor` están reservados; el rol `empresario` no se edita, desactiva ni
+  elimina, y un rol en uso por asignaciones o invitaciones no se borra.
+- **Puestos operativos** (`puestos_empresa`): `GET/POST
+  /empresas/{id}/puestos` y `PATCH/DELETE /empresas/{id}/puestos/{puestoId}`
+  (un puesto en uso debe desactivarse en lugar de borrarse).
+- **Asignaciones** (`asignaciones_personal`): un miembro se asigna a un rol,
+  tienda/puesto y `participacion_porcentaje`; `GET/POST
+  /empresas/{id}/asignaciones-personal`,
+  `PATCH/DELETE /empresas/{id}/asignaciones-personal/{asignacionId}`. El
+  `DELETE` finaliza la asignación conservando el historial. No se modifica ni
+  elimina la propia asignación, solo un empresario administra asignaciones
+  `empresario` y siempre queda al menos un empresario transversal activo.
+- **Invitaciones** de personal: enlace de **72 h** con token hasheado;
+  `PATCH/DELETE /empresas/{id}/invitaciones/personal/{invitacionId}` (editar o
+  borrar del historial solo fuera de pendientes), revocación y consumo por
   `GET/POST /api/v2/incorporaciones/{token}[/aceptar]`.
-- Aceptar una incorporación crea cuenta, membresía y sesión, y valida la tienda
-  contra `stores-service`.
+- Aceptar una incorporación crea cuenta, membresía y sesión, propaga la
+  participación y valida la tienda contra `stores-service`.
 - Permisos frecuentes: `personal.leer`, `personal.gestionar`,
   `capacidades.leer`, `capacidades.gestionar`, `ordenes.leer`,
   `catalogo.leer`, etc. Un rol de negocio puede administrar su negocio aunque
@@ -411,7 +420,7 @@ Un esquema inválido devuelve `ESQUEMA_EXTENSION_INVALIDO`; datos inválidos,
 | Capacidades | `GET/PATCH /empresas/{empresaId}/capacidades[/{capacidad}]`, idem por negocio, `GET /empresas/{empresaId}/features`, `GET /empresas/{empresaId}/negocios/{negocioId}/features` |
 | Packs | `GET/POST /packs`, `GET/POST /packs/verticales`, `GET/POST /packs/modelos-operacion`, `GET /packs/{codigo}/{version}` |
 | Negocios | `GET/POST /empresas/{empresaId}/negocios`, `POST .../negocios/{id}/plantillas`, `PATCH .../negocios/{id}/estado`, `GET /negocios/plantillas`, `POST /empresas/{id}/personal/{usuarioId}/transferir` |
-| Personal | `GET/POST /empresas/{id}/roles`, `PATCH .../roles/{rolId}`, `GET/POST /empresas/{id}/puestos`, `GET/POST /empresas/{id}/asignaciones-personal`, `GET/POST /empresas/{id}/invitaciones/personal`, `POST .../invitaciones/personal/{id}/revocar`, `GET/POST /incorporaciones/{token}[/aceptar]` |
+| Personal | `GET/POST /empresas/{id}/roles`, `PATCH/DELETE .../roles/{rolId}`, `GET/POST /empresas/{id}/puestos`, `PATCH/DELETE .../puestos/{puestoId}`, `GET/POST /empresas/{id}/asignaciones-personal`, `PATCH/DELETE .../asignaciones-personal/{asignacionId}`, `GET/POST /empresas/{id}/invitaciones/personal`, `PATCH/DELETE .../invitaciones/personal/{id}`, `POST .../invitaciones/personal/{id}/revocar`, `GET/POST /incorporaciones/{token}[/aceptar]` |
 | Partes | CRUD de partes, contactos, direcciones y relaciones bajo `/empresas/{id}/partes/**` |
 | Registros | CRUD de registros y esquemas bajo `/empresas/{id}/partes/{parteId}/registros` y `/empresas/{id}/registros/esquemas` |
 | Extensiones | `/empresas/{id}/extensiones/**` |

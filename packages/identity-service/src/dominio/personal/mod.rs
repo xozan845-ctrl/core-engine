@@ -35,6 +35,7 @@ use self::prelude::*;
 
 const TOKEN_TTL_HORAS: i64 = 72;
 const CODIGO: &str = "código";
+const ROL_EMPRESARIO: &str = "empresario";
 
 pub struct CrearRol {
     pub codigo: String,
@@ -42,6 +43,15 @@ pub struct CrearRol {
     pub descripcion: Option<String>,
     pub permisos: Value,
     pub negocio_id: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ActualizarRol {
+    pub codigo: Option<String>,
+    pub nombre: Option<String>,
+    pub descripcion: Option<String>,
+    pub permisos: Option<Value>,
+    pub activo: Option<bool>,
 }
 
 #[derive(Debug, Clone)]
@@ -55,13 +65,33 @@ pub struct CrearPuesto {
 }
 
 #[derive(Debug, Clone)]
+pub struct ActualizarPuesto {
+    pub codigo: Option<String>,
+    pub nombre: Option<String>,
+    pub tipo: Option<String>,
+    pub tienda_id: Option<Option<String>>,
+    pub metadata: Option<Value>,
+    pub activo: Option<bool>,
+}
+
+#[derive(Debug, Clone)]
 pub struct AsignarPersonal {
     pub usuario_id: String,
     pub rol_empresa_id: String,
     pub tienda_id: Option<String>,
     pub puesto_id: Option<String>,
     pub negocio_id: Option<String>,
+    pub participacion_porcentaje: Option<i32>,
     pub metadata: Option<Value>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ActualizarAsignacion {
+    pub rol_empresa_id: Option<String>,
+    pub tienda_id: Option<Option<String>>,
+    pub puesto_id: Option<Option<String>>,
+    pub participacion_porcentaje: Option<Option<i32>>,
+    pub estado: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -74,7 +104,18 @@ pub struct CrearInvitacion {
     pub tienda_id: Option<String>,
     pub puesto_id: Option<String>,
     pub negocio_id: Option<String>,
+    pub participacion_porcentaje: Option<i32>,
     pub metadata: Option<Value>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ActualizarInvitacion {
+    pub nombre: Option<Option<String>>,
+    pub tipo: Option<String>,
+    pub rol_empresa_id: Option<String>,
+    pub tienda_id: Option<Option<String>>,
+    pub puesto_id: Option<Option<String>>,
+    pub participacion_porcentaje: Option<Option<i32>>,
 }
 
 #[derive(Debug, Clone)]

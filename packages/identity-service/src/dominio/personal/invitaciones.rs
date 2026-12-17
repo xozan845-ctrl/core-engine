@@ -15,6 +15,7 @@ impl Personal {
         let rol_negocio = self
             .assert_rol(empresa_id, &datos.rol_empresa_id, true)
             .await?;
+        let rol_codigo = self.codigo_rol(empresa_id, &datos.rol_empresa_id).await?;
         if let Some(tienda_id) = datos.tienda_id.as_deref() {
             self.assert_tienda(empresa_id, tienda_id).await?;
         }
@@ -34,8 +35,33 @@ impl Personal {
             .resolver(empresa_id, objetivo.as_deref())
             .await?;
         Self::exigir_gestion(&contexto, negocio_id.as_deref())?;
+        if !contexto.empresa_global {
+            if rol_codigo == ROL_EMPRESARIO {
+                return Err(ApiError::acceso_denegado(
+                    "Solo el empresario puede invitar con el rol empresario.",
+                ));
+            }
+            let permitidos = contexto.permisos_en(negocio_id.as_deref());
+            for permiso in self.permisos_rol(empresa_id, &datos.rol_empresa_id).await? {
+                if !permitidos.contains(&permiso) {
+                    return Err(ApiError::acceso_denegado(
+                        "Un rol de negocio no puede invitar con permisos que no posee.",
+                    ));
+                }
+            }
+        }
         validar_alcance_negocio(negocio_id.as_deref(), rol_negocio.as_deref(), "rol")?;
         validar_alcance_negocio(negocio_id.as_deref(), puesto_negocio.as_deref(), "puesto")?;
+        let participacion = datos
+            .participacion_porcentaje
+            .map(validar_participacion)
+            .transpose()?;
+        let mut metadata = datos.metadata.clone().unwrap_or_else(|| json!({}));
+        if let Some(porcentaje) = participacion {
+            if let Some(objeto) = metadata.as_object_mut() {
+                objeto.insert("participacion_porcentaje".into(), json!(porcentaje));
+            }
+        }
         let token = token_aleatorio();
         let expira = Utc::now() + Duration::hours(TOKEN_TTL_HORAS);
         let tipo = datos.tipo.as_deref().unwrap_or("invitacion");
@@ -60,7 +86,8 @@ impl Personal {
                VALUES ($1::uuid, $2, $3, $4, $5::uuid, $6::uuid, $7::uuid,
                        $8::uuid, COALESCE($9::jsonb, '{}'::jsonb), $10, $11, $12::uuid)
                RETURNING id, empresa_id, correo, nombre, tipo, rol_empresa_id,
-                         tienda_id, puesto_id, negocio_id, estado, expira_en
+                         tienda_id, puesto_id, negocio_id, estado, expira_en,
+                         metadata
              )
              SELECT to_jsonb(c) || jsonb_build_object(
                       'rol_nombre', r.nombre,
@@ -84,7 +111,7 @@ impl Personal {
         .bind(datos.tienda_id.as_deref())
         .bind(datos.puesto_id.as_deref())
         .bind(negocio_id.as_deref())
-        .bind(datos.metadata.clone())
+        .bind(metadata)
         .bind(hash_token(&token))
         .bind(expira)
         .bind(&actor.user_id)
@@ -110,7 +137,8 @@ impl Personal {
         tx.commit().await.map_err(interno)?;
         let fila = fila
             .ok_or_else(|| ApiError::conflicto("No se pudo generar el enlace de incorporación."))?;
-        let mut datos_invitacion: Value = fila.try_get("datos").map_err(interno)?;
+        let datos_invitacion: Value = fila.try_get("datos").map_err(interno)?;
+        let mut datos_invitacion = con_participacion_invitacion(datos_invitacion);
         let url = format!("{}/incorporacion/{token}", self.frontend_url);
         if canal == "email" {
             self.enviar_invitacion(&datos_invitacion, &url).await;
@@ -152,6 +180,7 @@ impl Personal {
             .iter()
             .map(|fila| {
                 let datos: Value = fila.try_get("datos").map_err(interno)?;
+                let datos = con_participacion_invitacion(datos);
                 Ok(normalizar_fechas(datos, &["expira_en", "creada_en"]))
             })
             .collect()
@@ -203,6 +232,273 @@ impl Personal {
         tx.commit().await.map_err(interno)?;
         let _: Uuid = fila.try_get("id").map_err(interno)?;
         Ok(json!({ "ok": true }))
+    }
+
+    pub async fn actualizar_invitacion(
+        &self,
+        actor: &UsuarioContexto,
+        empresa_id: &str,
+        invitacion_id: &str,
+        datos: ActualizarInvitacion,
+    ) -> Result<Value, ApiError> {
+        let contexto = self.contexto(actor, empresa_id).await?;
+        let mut tx = self.db.transaccion().await.map_err(interno)?;
+        let actual = sqlx::query(
+            "SELECT i.correo, i.nombre, i.tipo, i.rol_empresa_id, i.tienda_id,
+                    i.puesto_id, i.negocio_id, i.metadata, i.estado,
+                    r.codigo AS rol_codigo, r.negocio_id AS rol_negocio_id
+               FROM identity.invitaciones_personal i
+               JOIN identity.roles_empresa r ON r.id = i.rol_empresa_id
+              WHERE i.id = $1::uuid AND i.empresa_id = $2::uuid
+              FOR UPDATE OF i",
+        )
+        .bind(invitacion_id)
+        .bind(empresa_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(interno)?
+        .ok_or_else(|| ApiError::no_encontrado("Invitación", invitacion_id))?;
+        let correo: String = actual.try_get("correo").map_err(interno)?;
+        let nombre_actual: Option<String> = actual.try_get("nombre").map_err(interno)?;
+        let tipo_actual: String = actual.try_get("tipo").map_err(interno)?;
+        let rol_actual_id: Uuid = actual.try_get("rol_empresa_id").map_err(interno)?;
+        let tienda_actual: Option<Uuid> = actual.try_get("tienda_id").map_err(interno)?;
+        let puesto_actual: Option<Uuid> = actual.try_get("puesto_id").map_err(interno)?;
+        let negocio_id: Option<Uuid> = actual.try_get("negocio_id").map_err(interno)?;
+        let metadata_actual: Value = actual.try_get("metadata").map_err(interno)?;
+        let estado: String = actual.try_get("estado").map_err(interno)?;
+        let rol_codigo_actual: String = actual.try_get("rol_codigo").map_err(interno)?;
+        let rol_negocio_actual: Option<Uuid> = actual.try_get("rol_negocio_id").map_err(interno)?;
+        let negocio_texto = negocio_id.map(|id| id.to_string());
+        Self::exigir_gestion(&contexto, negocio_texto.as_deref())?;
+        if estado != "pendiente" {
+            return Err(ApiError::nueva(
+                "INVITACION_NO_PENDIENTE",
+                "Solo se puede editar una invitación pendiente.",
+                StatusCode::CONFLICT,
+            ));
+        }
+        let rol_actual_texto = rol_actual_id.to_string();
+        let rol_deseado_id = datos
+            .rol_empresa_id
+            .clone()
+            .unwrap_or_else(|| rol_actual_texto.clone());
+        let cambio_rol = rol_deseado_id != rol_actual_texto;
+        let (rol_codigo, rol_negocio) = if cambio_rol {
+            let rol_negocio = self.assert_rol(empresa_id, &rol_deseado_id, true).await?;
+            let rol_codigo = self.codigo_rol(empresa_id, &rol_deseado_id).await?;
+            (rol_codigo, rol_negocio)
+        } else {
+            (
+                rol_codigo_actual,
+                rol_negocio_actual.map(|id| id.to_string()),
+            )
+        };
+        if !contexto.empresa_global {
+            if rol_codigo == ROL_EMPRESARIO {
+                return Err(ApiError::acceso_denegado(
+                    "Solo el empresario puede invitar con el rol empresario.",
+                ));
+            }
+            if cambio_rol {
+                let permitidos = contexto.permisos_en(negocio_texto.as_deref());
+                for permiso in self.permisos_rol(empresa_id, &rol_deseado_id).await? {
+                    if !permitidos.contains(&permiso) {
+                        return Err(ApiError::acceso_denegado(
+                            "Un rol de negocio no puede invitar con permisos que no posee.",
+                        ));
+                    }
+                }
+            }
+        }
+        if negocio_id.is_none() && rol_negocio.is_some() {
+            return Err(ApiError::dominio(
+                "NEGOCIO_INCOHERENTE",
+                "El rol pertenece a un negocio y la invitación es transversal.",
+            ));
+        }
+        validar_alcance_negocio(negocio_texto.as_deref(), rol_negocio.as_deref(), "rol")?;
+        let tipo = datos.tipo.clone().unwrap_or(tipo_actual);
+        if tipo != "invitacion" && tipo != "contratacion" {
+            return Err(ApiError::validacion(json!([
+                {"campo": "tipo", "restricciones": ["isIn"]}
+            ])));
+        }
+        let nombre = match datos.nombre {
+            Some(Some(valor)) => {
+                let limpio = valor.trim().to_string();
+                if !(2..=120).contains(&limpio.chars().count()) {
+                    return Err(ApiError::dominio(
+                        "NOMBRE_INVALIDO",
+                        "El nombre debe tener entre 2 y 120 caracteres.",
+                    ));
+                }
+                Some(limpio)
+            }
+            Some(None) => None,
+            None => nombre_actual,
+        };
+        let tienda_actual_texto = tienda_actual.map(|id| id.to_string());
+        let tienda_deseada = match datos.tienda_id.clone() {
+            Some(Some(id)) => Some(id),
+            Some(None) => None,
+            None => tienda_actual_texto.clone(),
+        };
+        if let Some(tienda_id) = tienda_deseada.as_deref() {
+            if Some(tienda_id) != tienda_actual_texto.as_deref() {
+                self.assert_tienda(empresa_id, tienda_id).await?;
+            }
+        }
+        let puesto_actual_texto = puesto_actual.map(|id| id.to_string());
+        let puesto_deseado = match datos.puesto_id.clone() {
+            Some(Some(id)) => Some(id),
+            Some(None) => None,
+            None => puesto_actual_texto.clone(),
+        };
+        let puesto_negocio = if let Some(puesto_id) = puesto_deseado.as_deref() {
+            if Some(puesto_id) != puesto_actual_texto.as_deref() {
+                self.assert_puesto(empresa_id, puesto_id, tienda_deseada.as_deref())
+                    .await?
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        if negocio_id.is_none() && puesto_negocio.is_some() {
+            return Err(ApiError::dominio(
+                "NEGOCIO_INCOHERENTE",
+                "El puesto pertenece a un negocio y la invitación es transversal.",
+            ));
+        }
+        validar_alcance_negocio(
+            negocio_texto.as_deref(),
+            puesto_negocio.as_deref(),
+            "puesto",
+        )?;
+        let mut metadata = metadata_actual;
+        if !metadata.is_object() {
+            metadata = json!({});
+        }
+        if let Some(cambio) = datos.participacion_porcentaje {
+            if let Some(objeto) = metadata.as_object_mut() {
+                match cambio {
+                    Some(valor) => {
+                        let valor = validar_participacion(valor)?;
+                        objeto.insert("participacion_porcentaje".into(), json!(valor));
+                    }
+                    None => {
+                        objeto.remove("participacion_porcentaje");
+                    }
+                }
+            }
+        }
+        let participacion = participacion_metadata(&metadata);
+        let fila = sqlx::query(
+            "WITH actualizada AS (
+               UPDATE identity.invitaciones_personal
+                  SET nombre = $1, tipo = $2, rol_empresa_id = $3::uuid,
+                      tienda_id = $4::uuid, puesto_id = $5::uuid,
+                      metadata = $6::jsonb
+                WHERE id = $7::uuid AND empresa_id = $8::uuid
+                RETURNING *
+             )
+             SELECT to_jsonb(a) || jsonb_build_object(
+                      'rol_nombre', r.nombre,
+                      'empresa_nombre', e.nombre
+                    ) AS datos
+               FROM actualizada a
+               JOIN identity.roles_empresa r ON r.id = a.rol_empresa_id
+               JOIN identity.empresas e ON e.id = a.empresa_id",
+        )
+        .bind(nombre.as_deref())
+        .bind(&tipo)
+        .bind(&rol_deseado_id)
+        .bind(tienda_deseada.as_deref())
+        .bind(puesto_deseado.as_deref())
+        .bind(&metadata)
+        .bind(invitacion_id)
+        .bind(empresa_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(interno)?
+        .ok_or_else(|| ApiError::no_encontrado("Invitación", invitacion_id))?;
+        auditoria::registrar(
+            &mut tx,
+            &actor.user_id,
+            empresa_id,
+            negocio_texto.as_deref(),
+            "invitacion.actualizada",
+            "invitacion_personal",
+            Some(invitacion_id),
+            json!({
+                "correo": correo,
+                "rol_empresa_id": rol_deseado_id,
+                "tipo": tipo,
+                "participacion_porcentaje": participacion,
+            }),
+        )
+        .await?;
+        tx.commit().await.map_err(interno)?;
+        let datos: Value = fila.try_get("datos").map_err(interno)?;
+        let datos = con_participacion_invitacion(datos);
+        Ok(normalizar_fechas(datos, &["expira_en", "creada_en"]))
+    }
+
+    pub async fn eliminar_invitacion(
+        &self,
+        actor: &UsuarioContexto,
+        empresa_id: &str,
+        invitacion_id: &str,
+    ) -> Result<Value, ApiError> {
+        let contexto = self.contexto(actor, empresa_id).await?;
+        let mut tx = self.db.transaccion().await.map_err(interno)?;
+        let actual = sqlx::query(
+            "SELECT correo, estado, negocio_id
+               FROM identity.invitaciones_personal
+              WHERE id = $1::uuid AND empresa_id = $2::uuid
+              FOR UPDATE",
+        )
+        .bind(invitacion_id)
+        .bind(empresa_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(interno)?
+        .ok_or_else(|| ApiError::no_encontrado("Invitación", invitacion_id))?;
+        let correo: String = actual.try_get("correo").map_err(interno)?;
+        let estado: String = actual.try_get("estado").map_err(interno)?;
+        let negocio_id: Option<Uuid> = actual.try_get("negocio_id").map_err(interno)?;
+        let negocio_texto = negocio_id.map(|id| id.to_string());
+        Self::exigir_gestion(&contexto, negocio_texto.as_deref())?;
+        if estado == "pendiente" {
+            return Err(ApiError::nueva(
+                "INVITACION_PENDIENTE",
+                "Revoca la invitación pendiente antes de eliminarla.",
+                StatusCode::CONFLICT,
+            ));
+        }
+        sqlx::query(
+            "DELETE FROM identity.invitaciones_personal
+              WHERE id = $1::uuid AND empresa_id = $2::uuid",
+        )
+        .bind(invitacion_id)
+        .bind(empresa_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(interno)?;
+        auditoria::registrar(
+            &mut tx,
+            &actor.user_id,
+            empresa_id,
+            negocio_texto.as_deref(),
+            "invitacion.eliminada",
+            "invitacion_personal",
+            Some(invitacion_id),
+            json!({ "correo": correo, "estado": estado }),
+        )
+        .await?;
+        tx.commit().await.map_err(interno)?;
+        Ok(json!({ "ok": true, "id": invitacion_id }))
     }
 
     pub async fn consultar_invitacion(&self, token: &str) -> Result<Value, ApiError> {
@@ -276,6 +572,7 @@ impl Personal {
             .get("metadata")
             .cloned()
             .unwrap_or_else(|| json!({}));
+        let participacion = participacion_metadata(&metadata);
         let permisos = invitacion
             .get("rol_permisos")
             .and_then(|valor| valor.get("acciones"))
@@ -290,14 +587,15 @@ impl Personal {
             .unwrap_or_default();
         let fila = sqlx::query(
             "INSERT INTO identity.usuarios
-               (nombre, correo, contrasena_hash, rol, tenant_id)
-             VALUES ($1, $2, $3, 'operativo', $4::uuid)
+               (nombre, correo, contrasena_hash, rol, tenant_id, participacion_porcentaje)
+             VALUES ($1, $2, $3, 'operativo', $4::uuid, $5)
              RETURNING id, nombre, correo, rol, tenant_id, creado_en",
         )
         .bind(nombre)
         .bind(&correo)
         .bind(hash)
         .bind(&empresa_id)
+        .bind(participacion)
         .fetch_one(&mut *tx)
         .await
         .map_err(interno)?;
@@ -305,9 +603,9 @@ impl Personal {
         sqlx::query(
             "INSERT INTO identity.asignaciones_personal AS a
                (empresa_id, usuario_id, rol_empresa_id, tienda_id, puesto_id,
-                negocio_id, metadata, creado_por)
+                negocio_id, participacion_porcentaje, metadata, creado_por)
              VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid,
-                     COALESCE($7::jsonb, '{}'::jsonb), $2::uuid)",
+                     $7, COALESCE($8::jsonb, '{}'::jsonb), $2::uuid)",
         )
         .bind(&empresa_id)
         .bind(usuario_id.to_string())
@@ -315,6 +613,7 @@ impl Personal {
         .bind(tienda_id.as_deref())
         .bind(puesto_id.as_deref())
         .bind(negocio_id.as_deref())
+        .bind(participacion)
         .bind(metadata)
         .execute(&mut *tx)
         .await
@@ -351,7 +650,7 @@ impl Personal {
             rol: "operativo".to_string(),
             tenant_id: Some(empresa_id),
             personal_id: None,
-            participacion_porcentaje: None,
+            participacion_porcentaje: participacion.map(i64::from),
             rol_empresa_id: Some(rol_empresa_id.clone()),
             negocio_id: negocio_id.clone(),
             permisos,

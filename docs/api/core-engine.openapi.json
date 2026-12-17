@@ -14358,7 +14358,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/EstadoRolRequestDto"
+                "$ref": "#/components/schemas/ActualizarRolRequestDto"
               }
             }
           }
@@ -14392,7 +14392,65 @@
             "bearer": []
           }
         ],
-        "summary": "Activar o desactivar un rol configurable",
+        "summary": "Actualizar un rol configurable (datos, permisos o estado)",
+        "tags": [
+          "Personal"
+        ]
+      },
+      "delete": {
+        "operationId": "PersonalController_eliminarRol",
+        "parameters": [
+          {
+            "name": "empresaId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rolId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rol eliminado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/MetaRespuesta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Rol protegido o en uso por asignaciones o invitaciones"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Eliminar un rol configurable sin uso",
         "tags": [
           "Personal"
         ]
@@ -16456,6 +16514,387 @@
         "summary": "Renombrar un negocio",
         "tags": [
           "Negocios"
+        ]
+      }
+    },
+    "/api/v2/empresas/{empresaId}/puestos/{puestoId}": {
+      "patch": {
+        "operationId": "PersonalController_actualizarPuesto",
+        "parameters": [
+          {
+            "name": "empresaId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "puestoId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActualizarPuestoRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Puesto actualizado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/MetaRespuesta"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Actualizar un puesto operativo",
+        "tags": [
+          "Personal"
+        ]
+      },
+      "delete": {
+        "operationId": "PersonalController_eliminarPuesto",
+        "parameters": [
+          {
+            "name": "empresaId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "puestoId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Puesto eliminado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/MetaRespuesta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Puesto en uso por asignaciones o invitaciones"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Eliminar un puesto sin uso",
+        "tags": [
+          "Personal"
+        ]
+      }
+    },
+    "/api/v2/empresas/{empresaId}/asignaciones-personal/{asignacionId}": {
+      "patch": {
+        "operationId": "PersonalController_actualizarAsignacion",
+        "parameters": [
+          {
+            "name": "empresaId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "asignacionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActualizarAsignacionRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Asignación actualizada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/MetaRespuesta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Último empresario o asignación finalizada"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Actualizar rol, alcance, participación o estado de una asignación",
+        "tags": [
+          "Personal"
+        ]
+      },
+      "delete": {
+        "operationId": "PersonalController_eliminarAsignacion",
+        "parameters": [
+          {
+            "name": "empresaId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "asignacionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Asignación finalizada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/MetaRespuesta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Último empresario o asignación ya finalizada"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Finalizar la asignación de una persona del equipo",
+        "tags": [
+          "Personal"
+        ]
+      }
+    },
+    "/api/v2/empresas/{empresaId}/invitaciones/personal/{invitacionId}": {
+      "patch": {
+        "operationId": "PersonalController_actualizarInvitacion",
+        "parameters": [
+          {
+            "name": "empresaId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "invitacionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActualizarInvitacionRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Invitación actualizada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/MetaRespuesta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "La invitación no está pendiente"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Actualizar una invitación de personal pendiente",
+        "tags": [
+          "Personal"
+        ]
+      },
+      "delete": {
+        "operationId": "PersonalController_eliminarInvitacion",
+        "parameters": [
+          {
+            "name": "empresaId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "invitacionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Invitación eliminada del historial",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/MetaRespuesta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "La invitación está pendiente y debe revocarse primero"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Eliminar una invitación no pendiente del historial",
+        "tags": [
+          "Personal"
         ]
       }
     },
@@ -37302,6 +37741,12 @@
           "metadata": {
             "type": "object",
             "additionalProperties": true
+          },
+          "participacion_porcentaje": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "Porcentaje de participación sobre ventas; aplica a roles de vendedor"
           }
         },
         "required": [
@@ -37857,6 +38302,12 @@
           "metadata": {
             "type": "object",
             "additionalProperties": true
+          },
+          "participacion_porcentaje": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "Porcentaje de participación sobre ventas que recibirá la persona al aceptar"
           }
         },
         "required": [
@@ -40470,6 +40921,130 @@
         "required": [
           "regiones"
         ]
+      },
+      "ActualizarRolRequestDto": {
+        "type": "object",
+        "properties": {
+          "codigo": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{1,39}$"
+          },
+          "nombre": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "descripcion": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "permisos": {
+            "$ref": "#/components/schemas/PermisosRequestDto"
+          },
+          "activo": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ActualizarPuestoRequestDto": {
+        "type": "object",
+        "properties": {
+          "codigo": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{1,39}$"
+          },
+          "nombre": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "tipo": {
+            "type": "string"
+          },
+          "tienda_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "activo": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ActualizarAsignacionRequestDto": {
+        "type": "object",
+        "properties": {
+          "rol_empresa_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tienda_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "puesto_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "participacion_porcentaje": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "nullable": true
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "activa",
+              "suspendida",
+              "finalizada"
+            ]
+          }
+        }
+      },
+      "ActualizarInvitacionRequestDto": {
+        "type": "object",
+        "properties": {
+          "nombre": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120,
+            "nullable": true
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "invitacion",
+              "contratacion"
+            ]
+          },
+          "rol_empresa_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tienda_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "puesto_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "participacion_porcentaje": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "nullable": true
+          }
+        }
       },
       "Envelope": {
         "type": "object",
