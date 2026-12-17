@@ -37,7 +37,7 @@ visible sincronizado por eventos.
 | `PORT` | No | `3003` | Puerto |
 | `SERVICIO` | No | `stores-service` | Etiqueta |
 | `INTERNAL_API_KEY` | Recomendada | — | Internos + llamadas salientes |
-| `IDENTITY_SERVICE_URL` | No | `http://identity-service:3001` | Herencia de tema |
+| `IDENTITY_SERVICE_URL` | No | `http://identity-service:3001` | Herencia de tema y cupo de suscripciones |
 | `STORAGE_SERVICE_URL` | No | `http://storage-service:3010` | Validar medios |
 | `ITEM_SERVICE_URL` | No | `http://item-service:3015` | Catálogo |
 | `PRICING_SERVICE_URL` | No | `http://pricing-service:3014` | Precio base |
@@ -118,6 +118,9 @@ visible sincronizado por eventos.
 - Si es `empresario`, la participación se toma de su contexto; si es
   `vendedor`, se valida contra su asignación.
 - Se asigna el negocio predeterminado si no se indica uno.
+- En la capa gratuita la empresa admite hasta **5 tiendas**; al intentar la
+  sexta sin suscripción activa, `identity-service` responde `402
+  SUSCRIPCION_REQUERIDA` con el detalle del plan.
 - Genera slug desde el nombre o usa el solicitado.
 - Un vendedor con tienda existente recibe conflicto.
 

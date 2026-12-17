@@ -1285,6 +1285,77 @@
         ]
       }
     },
+    "/internal/plataforma/tiendas/limite": {
+      "post": {
+        "operationId": "InternalController_limiteTiendas",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerificarLimiteTiendasRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Cupo disponible o suscripción activa",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "permitido"
+                  ],
+                  "properties": {
+                    "permitido": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Se requiere suscripción de plataforma",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "codigo",
+                    "mensaje"
+                  ],
+                  "properties": {
+                    "codigo": {
+                      "type": "string"
+                    },
+                    "mensaje": {
+                      "type": "string"
+                    },
+                    "detalles": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "internalKey": []
+          }
+        ],
+        "summary": "Verificar cupo gratuito de tiendas (servicio→servicio)",
+        "tags": [
+          "Usuarios (interno)"
+        ]
+      }
+    },
     "/internal/extensiones/valores": {
       "post": {
         "operationId": "InternalController_valoresExtensiones",
@@ -4967,6 +5038,23 @@
         "required": [
           "empresa_ids",
           "capacidades"
+        ]
+      },
+      "VerificarLimiteTiendasRequestDto": {
+        "type": "object",
+        "properties": {
+          "empresa_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "cantidad_actual": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "empresa_id",
+          "cantidad_actual"
         ]
       },
       "StockInternoLineaDto": {

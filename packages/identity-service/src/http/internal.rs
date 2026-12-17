@@ -151,6 +151,37 @@ pub async fn capacidades_empresas(
     ok(json!({ "capacidades": filas }))
 }
 
+/// POST /internal/plataforma/tiendas/limite
+/// Verifica si la empresa puede crear otra tienda en la capa gratuita.
+pub async fn limite_tiendas(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Cuerpo(dto): Cuerpo,
+) -> Result<Response, ApiError> {
+    clave_valida(&headers, state.config.internal_api_key.as_deref())?;
+    let empresa_id = texto(&dto, "empresa_id")?;
+    if !es_uuid(&empresa_id) {
+        return Err(ApiError::validacion(json!([
+            {"campo": "empresa_id", "restricciones": ["isUUID"]}
+        ])));
+    }
+    let cantidad_actual = dto
+        .get("cantidad_actual")
+        .and_then(Value::as_i64)
+        .filter(|valor| *valor >= 0)
+        .ok_or_else(|| {
+            ApiError::validacion(json!([
+                {"campo": "cantidad_actual", "restricciones": ["isInt", "min:0"]}
+            ]))
+        })?;
+    state
+        .servicios()?
+        .suscripciones
+        .exigir_tienda_extra(&empresa_id, cantidad_actual)
+        .await?;
+    ok(json!({ "permitido": true }))
+}
+
 /// POST /internal/negocios/addons
 /// Alta/revocación de un add-on por billing/admin. El tenant no puede llamar
 /// esta ruta: exige `x-internal-key`.

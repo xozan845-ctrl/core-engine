@@ -7,7 +7,7 @@ pub mod personalizacion;
 pub mod slug;
 pub mod tema;
 
-use crate::clients::{ObjetosStorage, TemasIdentity};
+use crate::clients::{ObjetosStorage, Suscripciones, TemasIdentity};
 use crate::db::{fila_a_json, Db};
 use crate::errors::ApiError;
 use contenido::{
@@ -42,6 +42,7 @@ pub struct Tiendas {
     db: Arc<Db>,
     temas: Arc<dyn TemasIdentity>,
     storage: Arc<dyn ObjetosStorage>,
+    suscripciones: Arc<dyn Suscripciones>,
 }
 
 fn texto(fila: &Value, clave: &str) -> String {
@@ -97,8 +98,14 @@ impl Tiendas {
         db: Arc<Db>,
         temas: Arc<dyn TemasIdentity>,
         storage: Arc<dyn ObjetosStorage>,
+        suscripciones: Arc<dyn Suscripciones>,
     ) -> Self {
-        Self { db, temas, storage }
+        Self {
+            db,
+            temas,
+            storage,
+            suscripciones,
+        }
     }
 }
 

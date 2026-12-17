@@ -33,7 +33,12 @@ async fn preparar() -> (
         json!({"color_primario": "#111111"}),
     );
     let storage = storage_vacio();
-    let tiendas = std::sync::Arc::new(Tiendas::nueva(std::sync::Arc::clone(&db), temas, storage));
+    let tiendas = std::sync::Arc::new(Tiendas::nueva(
+        std::sync::Arc::clone(&db),
+        temas,
+        storage,
+        suscripciones_ok(),
+    ));
     let ofertas = std::sync::Arc::new(stores_service::ofertas::Ofertas::nueva(
         std::sync::Arc::clone(&db),
         catalogo("1000.00", Some(5), true),
@@ -174,6 +179,7 @@ async fn debe_actualizar_fondo_personalizacion_y_contenido() {
         std::sync::Arc::clone(&_db),
         temas(None, json!({}), None, json!({})),
         storage,
+        suscripciones_ok(),
     );
     let fondo = BackgroundInput::desde_json(&json!({
         "background_objeto_id": uuid_objeto(),
