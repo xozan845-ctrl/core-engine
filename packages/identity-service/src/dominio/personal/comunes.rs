@@ -32,6 +32,33 @@ pub(super) fn validar_correo_invitacion(correo: &str) -> Result<String, ApiError
     Ok(correo)
 }
 
+pub(super) fn validar_participacion(valor: i32) -> Result<i32, ApiError> {
+    if (0..=100).contains(&valor) {
+        Ok(valor)
+    } else {
+        Err(ApiError::dominio(
+            "PARTICIPACION_INVALIDA",
+            "La participación debe estar entre 0 y 100.",
+        ))
+    }
+}
+
+pub(super) fn participacion_metadata(metadata: &Value) -> Option<i32> {
+    metadata
+        .get("participacion_porcentaje")
+        .and_then(Value::as_i64)
+        .and_then(|valor| i32::try_from(valor).ok())
+        .filter(|valor| (0..=100).contains(valor))
+}
+
+pub(super) fn con_participacion_invitacion(mut datos: Value) -> Value {
+    let participacion = datos.get("metadata").and_then(participacion_metadata);
+    if let Some(objeto) = datos.as_object_mut() {
+        objeto.insert("participacion_porcentaje".into(), json!(participacion));
+    }
+    datos
+}
+
 pub(super) fn validar_objeto(valor: Option<&Value>, campo: &str) -> Result<(), ApiError> {
     if let Some(valor) = valor {
         if !valor.is_object() {
