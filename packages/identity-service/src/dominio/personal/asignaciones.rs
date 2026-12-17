@@ -15,14 +15,14 @@ impl Personal {
         let rol_negocio = self
             .assert_rol(empresa_id, &datos.rol_empresa_id, true)
             .await?;
+        let codigo_rol = self.codigo_rol(empresa_id, &datos.rol_empresa_id).await?;
         if !contexto.empresa_global {
             if datos.usuario_id == actor.user_id {
                 return Err(ApiError::acceso_denegado(
                     "Un rol de negocio no puede asignarse permisos a si mismo.",
                 ));
             }
-            let codigo = self.codigo_rol(empresa_id, &datos.rol_empresa_id).await?;
-            if codigo == "empresario" {
+            if codigo_rol == ROL_EMPRESARIO {
                 return Err(ApiError::acceso_denegado(
                     "Solo el empresario puede asignar el rol empresario.",
                 ));
@@ -68,13 +68,17 @@ impl Personal {
         Self::exigir_gestion(&contexto, negocio_id.as_deref())?;
         validar_alcance_negocio(negocio_id.as_deref(), rol_negocio.as_deref(), "rol")?;
         validar_alcance_negocio(negocio_id.as_deref(), puesto_negocio.as_deref(), "puesto")?;
+        let participacion = datos
+            .participacion_porcentaje
+            .map(validar_participacion)
+            .transpose()?;
         let mut tx = self.db.transaccion().await.map_err(interno)?;
         let fila = sqlx::query(
             "INSERT INTO identity.asignaciones_personal AS a
                (empresa_id, usuario_id, rol_empresa_id, tienda_id, puesto_id,
-                negocio_id, metadata, creado_por)
+                negocio_id, participacion_porcentaje, metadata, creado_por)
              VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid,
-                     COALESCE($7::jsonb, '{}'::jsonb), $8::uuid)
+                     $7, COALESCE($8::jsonb, '{}'::jsonb), $9::uuid)
              RETURNING to_jsonb(a) AS datos",
         )
         .bind(empresa_id)
@@ -83,18 +87,47 @@ impl Personal {
         .bind(datos.tienda_id.as_deref())
         .bind(datos.puesto_id.as_deref())
         .bind(negocio_id.as_deref())
+        .bind(participacion)
         .bind(datos.metadata.clone())
         .bind(&actor.user_id)
         .fetch_optional(&mut *tx)
         .await
-        .map_err(interno)?;
-        tx.commit().await.map_err(interno)?;
-        let fila = fila.ok_or_else(|| {
+        .map_err(interno)?
+        .ok_or_else(|| {
             ApiError::dominio("ASIGNACION_FALLIDA", "No se pudo crear la asignación.")
         })?;
-        let datos: Value = fila.try_get("datos").map_err(interno)?;
+        if participacion.is_some() {
+            sqlx::query(
+                "UPDATE identity.usuarios
+                    SET participacion_porcentaje = $2, actualizado_en = NOW()
+                  WHERE id = $1::uuid",
+            )
+            .bind(&datos.usuario_id)
+            .bind(participacion)
+            .execute(&mut *tx)
+            .await
+            .map_err(interno)?;
+        }
+        let datos_fila: Value = fila.try_get("datos").map_err(interno)?;
+        let asignacion_id = texto(&datos_fila, "id");
+        auditoria::registrar(
+            &mut tx,
+            &actor.user_id,
+            empresa_id,
+            negocio_id.as_deref(),
+            "asignacion.creada",
+            "asignacion_personal",
+            Some(&asignacion_id),
+            json!({
+                "usuario_id": datos.usuario_id,
+                "rol_empresa_id": datos.rol_empresa_id,
+                "participacion_porcentaje": participacion,
+            }),
+        )
+        .await?;
+        tx.commit().await.map_err(interno)?;
         Ok(normalizar_fechas(
-            datos,
+            datos_fila,
             &["inicia_en", "termina_en", "creado_en"],
         ))
     }
@@ -175,6 +208,313 @@ impl Personal {
         Ok(asignaciones)
     }
 
+    pub async fn actualizar_asignacion(
+        &self,
+        actor: &UsuarioContexto,
+        empresa_id: &str,
+        asignacion_id: &str,
+        datos: ActualizarAsignacion,
+    ) -> Result<Value, ApiError> {
+        let contexto = self.contexto(actor, empresa_id).await?;
+        let actualizar_participacion = datos.participacion_porcentaje.is_some();
+        let mut tx = self.db.transaccion().await.map_err(interno)?;
+        let actual = sqlx::query(
+            "SELECT a.usuario_id, a.rol_empresa_id, a.tienda_id, a.puesto_id,
+                    a.negocio_id, a.participacion_porcentaje, a.estado,
+                    r.codigo AS rol_codigo, r.negocio_id AS rol_negocio_id
+               FROM identity.asignaciones_personal a
+               JOIN identity.roles_empresa r ON r.id = a.rol_empresa_id
+              WHERE a.id = $1::uuid AND a.empresa_id = $2::uuid
+              FOR UPDATE OF a",
+        )
+        .bind(asignacion_id)
+        .bind(empresa_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(interno)?
+        .ok_or_else(|| ApiError::no_encontrado("Asignación", asignacion_id))?;
+        let usuario_id: Uuid = actual.try_get("usuario_id").map_err(interno)?;
+        let usuario_texto = usuario_id.to_string();
+        let rol_actual_id: Uuid = actual.try_get("rol_empresa_id").map_err(interno)?;
+        let tienda_actual: Option<Uuid> = actual.try_get("tienda_id").map_err(interno)?;
+        let puesto_actual: Option<Uuid> = actual.try_get("puesto_id").map_err(interno)?;
+        let negocio_id: Option<Uuid> = actual.try_get("negocio_id").map_err(interno)?;
+        let participacion_actual: Option<i32> = actual
+            .try_get("participacion_porcentaje")
+            .map_err(interno)?;
+        let estado_actual: String = actual.try_get("estado").map_err(interno)?;
+        let rol_codigo_actual: String = actual.try_get("rol_codigo").map_err(interno)?;
+        let rol_negocio_actual: Option<Uuid> = actual.try_get("rol_negocio_id").map_err(interno)?;
+        let negocio_texto = negocio_id.map(|id| id.to_string());
+        Self::exigir_gestion(&contexto, negocio_texto.as_deref())?;
+        if usuario_texto == actor.user_id {
+            return Err(ApiError::acceso_denegado(
+                "No puedes modificar tu propia asignación.",
+            ));
+        }
+        if estado_actual == "finalizada" {
+            return Err(ApiError::nueva(
+                "ASIGNACION_FINALIZADA",
+                "La asignación está finalizada y no se puede modificar.",
+                StatusCode::CONFLICT,
+            ));
+        }
+        if !contexto.empresa_global && rol_codigo_actual == ROL_EMPRESARIO {
+            return Err(ApiError::acceso_denegado(
+                "Solo el empresario puede administrar asignaciones con rol empresario.",
+            ));
+        }
+        let rol_actual_texto = rol_actual_id.to_string();
+        let rol_deseado_id = datos
+            .rol_empresa_id
+            .clone()
+            .unwrap_or_else(|| rol_actual_texto.clone());
+        let cambio_rol = rol_deseado_id != rol_actual_texto;
+        let (rol_codigo, rol_negocio) = if cambio_rol {
+            let rol_negocio = self.assert_rol(empresa_id, &rol_deseado_id, true).await?;
+            let rol_codigo = self.codigo_rol(empresa_id, &rol_deseado_id).await?;
+            if !contexto.empresa_global {
+                if rol_codigo == ROL_EMPRESARIO {
+                    return Err(ApiError::acceso_denegado(
+                        "Solo el empresario puede asignar el rol empresario.",
+                    ));
+                }
+                let permitidos = contexto.permisos_en(negocio_texto.as_deref());
+                for permiso in self.permisos_rol(empresa_id, &rol_deseado_id).await? {
+                    if !permitidos.contains(&permiso) {
+                        return Err(ApiError::acceso_denegado(
+                            "Un rol de negocio no puede asignar permisos que no posee.",
+                        ));
+                    }
+                }
+            }
+            (rol_codigo, rol_negocio)
+        } else {
+            (
+                rol_codigo_actual.clone(),
+                rol_negocio_actual.map(|id| id.to_string()),
+            )
+        };
+        if negocio_id.is_none() && rol_negocio.is_some() {
+            return Err(ApiError::dominio(
+                "NEGOCIO_INCOHERENTE",
+                "El rol pertenece a un negocio y la asignación es transversal.",
+            ));
+        }
+        validar_alcance_negocio(negocio_texto.as_deref(), rol_negocio.as_deref(), "rol")?;
+        let estado = datos
+            .estado
+            .clone()
+            .unwrap_or_else(|| estado_actual.clone());
+        if !["activa", "suspendida", "finalizada"].contains(&estado.as_str()) {
+            return Err(ApiError::dominio(
+                "ESTADO_INVALIDO",
+                "El estado de la asignación no es válido.",
+            ));
+        }
+        let tienda_actual_texto = tienda_actual.map(|id| id.to_string());
+        let tienda_deseada = match datos.tienda_id.clone() {
+            Some(Some(id)) => Some(id),
+            Some(None) => None,
+            None => tienda_actual_texto.clone(),
+        };
+        if let Some(tienda_id) = tienda_deseada.as_deref() {
+            if Some(tienda_id) != tienda_actual_texto.as_deref() {
+                self.assert_tienda(empresa_id, tienda_id).await?;
+            }
+        }
+        let puesto_actual_texto = puesto_actual.map(|id| id.to_string());
+        let puesto_deseado = match datos.puesto_id.clone() {
+            Some(Some(id)) => Some(id),
+            Some(None) => None,
+            None => puesto_actual_texto.clone(),
+        };
+        let puesto_negocio = if let Some(puesto_id) = puesto_deseado.as_deref() {
+            if Some(puesto_id) != puesto_actual_texto.as_deref() {
+                self.assert_puesto(empresa_id, puesto_id, tienda_deseada.as_deref())
+                    .await?
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        if negocio_id.is_none() && puesto_negocio.is_some() {
+            return Err(ApiError::dominio(
+                "NEGOCIO_INCOHERENTE",
+                "El puesto pertenece a un negocio y la asignación es transversal.",
+            ));
+        }
+        validar_alcance_negocio(
+            negocio_texto.as_deref(),
+            puesto_negocio.as_deref(),
+            "puesto",
+        )?;
+        let participacion = match datos.participacion_porcentaje {
+            Some(Some(valor)) => Some(validar_participacion(valor)?),
+            Some(None) => None,
+            None => participacion_actual,
+        };
+        let era_empresario_activo = rol_codigo_actual == ROL_EMPRESARIO
+            && rol_negocio_actual.is_none()
+            && estado_actual == "activa";
+        let sigue_empresario_activo =
+            rol_codigo == ROL_EMPRESARIO && rol_negocio.is_none() && estado == "activa";
+        if era_empresario_activo && !sigue_empresario_activo {
+            let otros = self
+                .otros_empresarios_activos(&mut tx, empresa_id, asignacion_id)
+                .await?;
+            if otros == 0 {
+                return Err(ApiError::nueva(
+                    "ULTIMO_EMPRESARIO",
+                    "No se puede quitar o degradar al último empresario activo de la empresa.",
+                    StatusCode::CONFLICT,
+                ));
+            }
+        }
+        let fila = sqlx::query(
+            "UPDATE identity.asignaciones_personal AS a
+                SET rol_empresa_id = $1::uuid, tienda_id = $2::uuid,
+                    puesto_id = $3::uuid, participacion_porcentaje = $4,
+                    estado = $5,
+                    termina_en = CASE
+                      WHEN $5 = 'finalizada' THEN COALESCE(a.termina_en, NOW())
+                      ELSE NULL
+                    END
+              WHERE a.id = $6::uuid AND a.empresa_id = $7::uuid
+              RETURNING to_jsonb(a) AS datos",
+        )
+        .bind(&rol_deseado_id)
+        .bind(tienda_deseada.as_deref())
+        .bind(puesto_deseado.as_deref())
+        .bind(participacion)
+        .bind(&estado)
+        .bind(asignacion_id)
+        .bind(empresa_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(interno)?
+        .ok_or_else(|| ApiError::no_encontrado("Asignación", asignacion_id))?;
+        if actualizar_participacion {
+            sqlx::query(
+                "UPDATE identity.usuarios
+                    SET participacion_porcentaje = $2, actualizado_en = NOW()
+                  WHERE id = $1::uuid",
+            )
+            .bind(&usuario_texto)
+            .bind(participacion)
+            .execute(&mut *tx)
+            .await
+            .map_err(interno)?;
+        }
+        auditoria::registrar(
+            &mut tx,
+            &actor.user_id,
+            empresa_id,
+            negocio_texto.as_deref(),
+            "asignacion.actualizada",
+            "asignacion_personal",
+            Some(asignacion_id),
+            json!({
+                "usuario_id": usuario_texto,
+                "rol_empresa_id": rol_deseado_id,
+                "estado": estado,
+                "participacion_porcentaje": participacion,
+            }),
+        )
+        .await?;
+        tx.commit().await.map_err(interno)?;
+        let datos: Value = fila.try_get("datos").map_err(interno)?;
+        Ok(normalizar_fechas(
+            datos,
+            &["inicia_en", "termina_en", "creado_en"],
+        ))
+    }
+
+    pub async fn finalizar_asignacion(
+        &self,
+        actor: &UsuarioContexto,
+        empresa_id: &str,
+        asignacion_id: &str,
+    ) -> Result<Value, ApiError> {
+        let contexto = self.contexto(actor, empresa_id).await?;
+        let mut tx = self.db.transaccion().await.map_err(interno)?;
+        let actual = sqlx::query(
+            "SELECT a.usuario_id, a.negocio_id, a.estado,
+                    r.codigo AS rol_codigo, r.negocio_id AS rol_negocio_id
+               FROM identity.asignaciones_personal a
+               JOIN identity.roles_empresa r ON r.id = a.rol_empresa_id
+              WHERE a.id = $1::uuid AND a.empresa_id = $2::uuid
+              FOR UPDATE OF a",
+        )
+        .bind(asignacion_id)
+        .bind(empresa_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(interno)?
+        .ok_or_else(|| ApiError::no_encontrado("Asignación", asignacion_id))?;
+        let usuario_id: Uuid = actual.try_get("usuario_id").map_err(interno)?;
+        let usuario_texto = usuario_id.to_string();
+        let negocio_id: Option<Uuid> = actual.try_get("negocio_id").map_err(interno)?;
+        let estado: String = actual.try_get("estado").map_err(interno)?;
+        let rol_codigo: String = actual.try_get("rol_codigo").map_err(interno)?;
+        let rol_negocio_id: Option<Uuid> = actual.try_get("rol_negocio_id").map_err(interno)?;
+        let negocio_texto = negocio_id.map(|id| id.to_string());
+        Self::exigir_gestion(&contexto, negocio_texto.as_deref())?;
+        if usuario_texto == actor.user_id {
+            return Err(ApiError::acceso_denegado(
+                "No puedes quitar tu propia asignación.",
+            ));
+        }
+        if estado == "finalizada" {
+            return Err(ApiError::nueva(
+                "ASIGNACION_FINALIZADA",
+                "La asignación ya está finalizada.",
+                StatusCode::CONFLICT,
+            ));
+        }
+        if !contexto.empresa_global && rol_codigo == ROL_EMPRESARIO {
+            return Err(ApiError::acceso_denegado(
+                "Solo el empresario puede quitar asignaciones con rol empresario.",
+            ));
+        }
+        if rol_codigo == ROL_EMPRESARIO && rol_negocio_id.is_none() && estado == "activa" {
+            let otros = self
+                .otros_empresarios_activos(&mut tx, empresa_id, asignacion_id)
+                .await?;
+            if otros == 0 {
+                return Err(ApiError::nueva(
+                    "ULTIMO_EMPRESARIO",
+                    "No se puede quitar al último empresario activo de la empresa.",
+                    StatusCode::CONFLICT,
+                ));
+            }
+        }
+        sqlx::query(
+            "UPDATE identity.asignaciones_personal
+                SET estado = 'finalizada', termina_en = NOW()
+              WHERE id = $1::uuid AND empresa_id = $2::uuid",
+        )
+        .bind(asignacion_id)
+        .bind(empresa_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(interno)?;
+        auditoria::registrar(
+            &mut tx,
+            &actor.user_id,
+            empresa_id,
+            negocio_texto.as_deref(),
+            "asignacion.finalizada",
+            "asignacion_personal",
+            Some(asignacion_id),
+            json!({ "usuario_id": usuario_texto, "rol_codigo": rol_codigo }),
+        )
+        .await?;
+        tx.commit().await.map_err(interno)?;
+        Ok(json!({ "ok": true, "id": asignacion_id }))
+    }
+
     pub async fn transferir(
         &self,
         actor: &UsuarioContexto,
@@ -246,6 +586,27 @@ impl Personal {
         fila.try_get("datos").map_err(interno)
     }
 
+    async fn otros_empresarios_activos(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        empresa_id: &str,
+        asignacion_id: &str,
+    ) -> Result<i64, ApiError> {
+        sqlx::query_scalar(
+            "SELECT COUNT(*)
+               FROM identity.asignaciones_personal a
+               JOIN identity.roles_empresa r ON r.id = a.rol_empresa_id
+              WHERE a.empresa_id = $1::uuid AND a.id <> $2::uuid
+                AND a.estado = 'activa'
+                AND r.codigo = 'empresario' AND r.negocio_id IS NULL",
+        )
+        .bind(empresa_id)
+        .bind(asignacion_id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(interno)
+    }
+
     async fn assert_miembro(&self, empresa_id: &str, usuario_id: &str) -> Result<(), ApiError> {
         let mut tx = self.db.transaccion().await.map_err(interno)?;
         let fila = sqlx::query(
@@ -264,7 +625,11 @@ impl Personal {
         Ok(())
     }
 
-    async fn codigo_rol(&self, empresa_id: &str, rol_id: &str) -> Result<String, ApiError> {
+    pub(super) async fn codigo_rol(
+        &self,
+        empresa_id: &str,
+        rol_id: &str,
+    ) -> Result<String, ApiError> {
         let mut tx = self.db.transaccion().await.map_err(interno)?;
         let codigo: Option<String> = sqlx::query_scalar(
             "SELECT codigo FROM identity.roles_empresa
@@ -279,7 +644,11 @@ impl Personal {
         codigo.ok_or_else(|| ApiError::no_encontrado("Rol", rol_id))
     }
 
-    async fn permisos_rol(&self, empresa_id: &str, rol_id: &str) -> Result<Vec<String>, ApiError> {
+    pub(super) async fn permisos_rol(
+        &self,
+        empresa_id: &str,
+        rol_id: &str,
+    ) -> Result<Vec<String>, ApiError> {
         let mut tx = self.db.transaccion().await.map_err(interno)?;
         let permisos: Option<Value> = sqlx::query_scalar(
             "SELECT permisos FROM identity.roles_empresa

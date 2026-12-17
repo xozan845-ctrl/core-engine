@@ -302,19 +302,31 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route(
             "/api/v2/empresas/{empresa_id}/roles/{rol_id}",
-            patch(personal::actualizar_rol),
+            patch(personal::actualizar_rol).delete(personal::eliminar_rol),
         )
         .route(
             "/api/v2/empresas/{empresa_id}/puestos",
             get(personal::listar_puestos).post(personal::crear_puesto),
         )
         .route(
+            "/api/v2/empresas/{empresa_id}/puestos/{puesto_id}",
+            patch(personal::actualizar_puesto).delete(personal::eliminar_puesto),
+        )
+        .route(
             "/api/v2/empresas/{empresa_id}/asignaciones-personal",
             get(personal::listar_asignaciones).post(personal::asignar),
         )
         .route(
+            "/api/v2/empresas/{empresa_id}/asignaciones-personal/{asignacion_id}",
+            patch(personal::actualizar_asignacion).delete(personal::eliminar_asignacion),
+        )
+        .route(
             "/api/v2/empresas/{empresa_id}/invitaciones/personal",
             get(personal::listar_invitaciones).post(personal::crear_invitacion),
+        )
+        .route(
+            "/api/v2/empresas/{empresa_id}/invitaciones/personal/{invitacion_id}",
+            patch(personal::actualizar_invitacion).delete(personal::eliminar_invitacion),
         )
         .route(
             "/api/v2/empresas/{empresa_id}/invitaciones/personal/{invitacion_id}/revocar",
