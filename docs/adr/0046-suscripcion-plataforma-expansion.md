@@ -63,10 +63,27 @@ operativa), y solo un empresario activo puede añadir negocios.
 - **Límite:** no hay prorrateo, impuestos de plataforma ni factura de la
   suscripción; se documenta como evolución.
 
+## Ampliación 2026-12-17 — cupo gratuito de tiendas
+
+- La capa gratuita mantiene **1 empresa** y **1 negocio**, y añade un máximo de
+  **5 tiendas por empresa**.
+- Nuevo cupo configurable `PLATAFORMA_TIENDAS_GRATIS` (default `5`, `0` exige
+  plan desde la primera tienda).
+- `stores-service` cuenta las tiendas de la empresa y consulta a
+  `identity-service` por `POST /internal/plataforma/tiendas/limite` con
+  `{empresa_id, cantidad_actual}`.
+- Se considera suscripción activa la del fundador de la empresa o la vinculada
+  directamente a la empresa; sin plan, la sexta tienda responde `402
+  SUSCRIPCION_REQUERIDA` con `plan`, `precio_cents`, `moneda` y
+  `periodo_meses`.
+
 ## Criterios de aceptación
 
 - El primer negocio/empresa se crea sin plan.
 - El segundo negocio/empresa devuelve `SUSCRIPCION_REQUERIDA` (402).
-- Un admin confirma el pago y el siguiente negocio se crea.
+- Las primeras 5 tiendas de la empresa se crean sin plan; la sexta devuelve
+  `SUSCRIPCION_REQUERIDA` (402).
+- Un admin confirma el pago y el siguiente negocio/tienda se crea.
 - La suscripción muestra `vigente=true` hasta `fin_en`.
-- Cancelar impide una nueva expansión, pero no desactiva los negocios existentes.
+- Cancelar impide una nueva expansión, pero no desactiva los negocios ni las
+  tiendas existentes.

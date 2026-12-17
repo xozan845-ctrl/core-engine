@@ -160,6 +160,7 @@ async fn main() {
         config.plataforma_plan_codigo.clone(),
         config.plataforma_empresas_gratis,
         config.plataforma_negocios_gratis,
+        config.plataforma_tiendas_gratis,
     ));
     let negocios = Arc::new(Negocios::nuevo(Arc::clone(&db), Arc::clone(&suscripciones)));
     let onboarding = Arc::new(Onboarding::nuevo(Arc::clone(&db)));

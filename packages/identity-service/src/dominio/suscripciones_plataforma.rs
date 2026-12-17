@@ -20,6 +20,7 @@ pub struct SuscripcionesPlataforma {
     plan_codigo: String,
     empresas_gratis: i64,
     negocios_gratis: i64,
+    tiendas_gratis: i64,
 }
 
 impl SuscripcionesPlataforma {
@@ -28,17 +29,23 @@ impl SuscripcionesPlataforma {
         plan_codigo: String,
         empresas_gratis: i64,
         negocios_gratis: i64,
+        tiendas_gratis: i64,
     ) -> Self {
         Self {
             db,
             plan_codigo,
             empresas_gratis: empresas_gratis.max(0),
             negocios_gratis: negocios_gratis.max(0),
+            tiendas_gratis: tiendas_gratis.max(0),
         }
     }
 
     pub fn negocios_gratis(&self) -> i64 {
         self.negocios_gratis
+    }
+
+    pub fn tiendas_gratis(&self) -> i64 {
+        self.tiendas_gratis
     }
 
     /// Plan comercial del MVP, con el precio vigente en base de datos.
@@ -287,18 +294,10 @@ impl SuscripcionesPlataforma {
             return Ok(());
         }
         let plan = self.plan().await?;
-        Err(ApiError::nueva(
-            "SUSCRIPCION_REQUERIDA",
+        Err(error_expansion(
             "Para operar más de un negocio se requiere la suscripción mensual de la plataforma.",
-            StatusCode::PAYMENT_REQUIRED,
-        )
-        .con_detalles(json!({
-            "plan": plan.get("codigo"),
-            "nombre": plan.get("nombre"),
-            "precio_cents": plan.get("precio_cents"),
-            "moneda": plan.get("moneda"),
-            "periodo_meses": plan.get("periodo_meses"),
-        })))
+            &plan,
+        ))
     }
 
     /// Regla de alta de una empresa adicional para el empresario autenticado.
@@ -315,6 +314,47 @@ impl SuscripcionesPlataforma {
         .map_err(interno)?;
         self.exigir_expansion(&actor.user_id, existentes, self.empresas_gratis)
             .await
+    }
+
+    /// Plan activo del fundador de la empresa o de la propia empresa.
+    pub async fn activa_para_empresa(&self, empresa_id: &str) -> Result<bool, ApiError> {
+        sqlx::query_scalar(
+            "SELECT EXISTS (
+                SELECT 1
+                  FROM identity.empresas e
+                  JOIN identity.suscripciones_plataforma s
+                    ON s.usuario_id = e.creado_por OR s.empresa_id = e.id
+                 WHERE e.id = $1::uuid
+                   AND s.estado = 'activa'
+                   AND (s.fin_en IS NULL OR s.fin_en > NOW())
+            )",
+        )
+        .bind(empresa_id)
+        .fetch_one(self.db.pool())
+        .await
+        .map_err(interno)
+    }
+
+    /// Exige plan activo cuando la empresa alcanzó el cupo gratuito de tiendas.
+    pub async fn exigir_tienda_extra(
+        &self,
+        empresa_id: &str,
+        cantidad_actual: i64,
+    ) -> Result<(), ApiError> {
+        if cantidad_actual < self.tiendas_gratis {
+            return Ok(());
+        }
+        if self.activa_para_empresa(empresa_id).await? {
+            return Ok(());
+        }
+        let plan = self.plan().await?;
+        Err(error_expansion(
+            format!(
+                "Para operar más de {} tiendas en la capa gratuita se requiere la suscripción mensual de la plataforma.",
+                self.tiendas_gratis
+            ),
+            &plan,
+        ))
     }
 
     async fn empresa_del_actor(
@@ -363,6 +403,21 @@ impl SuscripcionesPlataforma {
         .map_err(interno)?;
         Ok(propia)
     }
+}
+
+fn error_expansion(mensaje: impl Into<String>, plan: &Value) -> ApiError {
+    ApiError::nueva(
+        "SUSCRIPCION_REQUERIDA",
+        mensaje,
+        StatusCode::PAYMENT_REQUIRED,
+    )
+    .con_detalles(json!({
+        "plan": plan.get("codigo"),
+        "nombre": plan.get("nombre"),
+        "precio_cents": plan.get("precio_cents"),
+        "moneda": plan.get("moneda"),
+        "periodo_meses": plan.get("periodo_meses"),
+    }))
 }
 
 fn interno(error: sqlx::Error) -> ApiError {

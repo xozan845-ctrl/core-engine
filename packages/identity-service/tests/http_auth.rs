@@ -147,6 +147,7 @@ async fn preparar() -> Option<Contexto> {
         "empresario_plus".to_string(),
         1,
         1,
+        5,
     ));
     let negocios = Arc::new(Negocios::nuevo(Arc::clone(&db), Arc::clone(&suscripciones)));
     let onboarding = Arc::new(Onboarding::nuevo(Arc::clone(&db)));
@@ -5696,6 +5697,137 @@ async fn debe_cobrar_el_plan_para_operar_mas_de_un_negocio() {
         error["codigo"],
         "SUSCRIPCION_REQUIERIDA".replace("REQUIERIDA", "REQUERIDA")
     );
+}
+
+#[tokio::test]
+async fn debe_exigir_plan_para_mas_de_cinco_tiendas() {
+    let Some(ctx) = preparar().await else {
+        return;
+    };
+    let empresario = ctx
+        .usuarios
+        .crear(CrearUsuario {
+            nombre: "Empresario tiendas".into(),
+            correo: correo(),
+            contrasena: "ClaveSegura2026!".into(),
+            rol: "empresario".into(),
+            tenant_id: None,
+            personal_id: None,
+        })
+        .await
+        .expect("empresario");
+    let empresa = Uuid::new_v4().to_string();
+    let mut tx = ctx.db.transaccion().await.expect("tx");
+    sqlx::query(
+        "INSERT INTO identity.empresas
+           (id, nombre, slug, vertical_id, pack_codigo, pack_version, creado_por)
+         VALUES ($1::uuid, 'Empresa tiendas', $2, 'retail', 'pack_retail', 1, $3::uuid)",
+    )
+    .bind(&empresa)
+    .bind(format!("tiendas-{}", &empresa[..8]))
+    .bind(&empresario.id)
+    .execute(&mut *tx)
+    .await
+    .expect("empresa");
+    tx.commit().await.expect("commit");
+    let interno = [("x-internal-key", "clave-interna-test")];
+
+    let (status, permitido) = enviar(
+        &ctx.app,
+        "POST",
+        "/internal/plataforma/tiendas/limite",
+        json!({ "empresa_id": empresa, "cantidad_actual": 4 }),
+        &interno,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(permitido["permitido"], true);
+
+    let (status, error) = enviar(
+        &ctx.app,
+        "POST",
+        "/internal/plataforma/tiendas/limite",
+        json!({ "empresa_id": empresa, "cantidad_actual": 5 }),
+        &interno,
+    )
+    .await;
+    assert_eq!(status, StatusCode::PAYMENT_REQUIRED);
+    assert_eq!(error["codigo"], "SUSCRIPCION_REQUERIDA");
+    assert!(error["mensaje"]
+        .as_str()
+        .expect("mensaje")
+        .contains("5 tiendas"));
+    assert_eq!(error["detalles"]["plan"], "empresario_plus");
+    assert_eq!(error["detalles"]["precio_cents"], 3500);
+    assert_eq!(error["detalles"]["moneda"], "USD");
+
+    let (status, error) = enviar(
+        &ctx.app,
+        "POST",
+        "/internal/plataforma/tiendas/limite",
+        json!({ "empresa_id": "no-es-uuid", "cantidad_actual": 5 }),
+        &interno,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(error["codigo"], "VALIDACION");
+    assert_eq!(error["detalles"][0]["campo"], "empresa_id");
+
+    let (status, error) = enviar(
+        &ctx.app,
+        "POST",
+        "/internal/plataforma/tiendas/limite",
+        json!({ "empresa_id": empresa, "cantidad_actual": -1 }),
+        &interno,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(error["codigo"], "VALIDACION");
+    assert_eq!(error["detalles"][0]["campo"], "cantidad_actual");
+
+    let (status, error) = enviar(
+        &ctx.app,
+        "POST",
+        "/internal/plataforma/tiendas/limite",
+        json!({ "empresa_id": empresa, "cantidad_actual": 5 }),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(error["codigo"], "ACCESO_DENEGADO");
+
+    let actor = autorizacion(&empresario.id, "empresario");
+    activar_suscripcion_plataforma(&ctx.app, &actor, &empresa).await;
+    let (status, permitido) = enviar(
+        &ctx.app,
+        "POST",
+        "/internal/plataforma/tiendas/limite",
+        json!({ "empresa_id": empresa, "cantidad_actual": 25 }),
+        &interno,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(permitido["permitido"], true);
+
+    sqlx::query(
+        "UPDATE identity.suscripciones_plataforma
+            SET estado = 'cancelada', fin_en = NOW()
+          WHERE usuario_id = $1::uuid",
+    )
+    .bind(&empresario.id)
+    .execute(ctx.db.pool())
+    .await
+    .expect("cancelar suscripcion");
+    let (status, error) = enviar(
+        &ctx.app,
+        "POST",
+        "/internal/plataforma/tiendas/limite",
+        json!({ "empresa_id": empresa, "cantidad_actual": 5 }),
+        &interno,
+    )
+    .await;
+    assert_eq!(status, StatusCode::PAYMENT_REQUIRED);
+    assert_eq!(error["codigo"], "SUSCRIPCION_REQUERIDA");
 }
 
 #[tokio::test]
