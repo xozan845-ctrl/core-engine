@@ -64,9 +64,10 @@ pub struct Config {
     pub export_signing_key: Option<String>,
     /// Plan comercial que habilita operar más de un negocio (ADR-0046).
     pub plataforma_plan_codigo: String,
-    /// Empresas/negocios incluidos sin cobro antes de exigir el plan.
+    /// Empresas/negocios/tiendas incluidos sin cobro antes de exigir el plan.
     pub plataforma_empresas_gratis: i64,
     pub plataforma_negocios_gratis: i64,
+    pub plataforma_tiendas_gratis: i64,
 }
 
 impl Config {
@@ -213,6 +214,10 @@ impl Config {
                 .and_then(|valor| valor.parse::<i64>().ok())
                 .filter(|valor| *valor >= 0)
                 .unwrap_or(1),
+            plataforma_tiendas_gratis: leer("PLATAFORMA_TIENDAS_GRATIS")
+                .and_then(|valor| valor.parse::<i64>().ok())
+                .filter(|valor| *valor >= 0)
+                .unwrap_or(5),
         })
     }
 
@@ -338,6 +343,7 @@ mod tests {
         assert_eq!(config.plataforma_plan_codigo, "empresario_plus");
         assert_eq!(config.plataforma_empresas_gratis, 1);
         assert_eq!(config.plataforma_negocios_gratis, 1);
+        assert_eq!(config.plataforma_tiendas_gratis, 5);
     }
 
     #[test]
@@ -346,13 +352,18 @@ mod tests {
             ("PLATAFORMA_PLAN_EMPRESARIO", "empresario_plus"),
             ("PLATAFORMA_EMPRESAS_GRATIS", "0"),
             ("PLATAFORMA_NEGOCIOS_GRATIS", "2"),
+            ("PLATAFORMA_TIENDAS_GRATIS", "7"),
         ])
         .expect("config");
         assert_eq!(config.plataforma_empresas_gratis, 0);
         assert_eq!(config.plataforma_negocios_gratis, 2);
+        assert_eq!(config.plataforma_tiendas_gratis, 7);
 
         let invalido = Config::from_pairs([("PLATAFORMA_NEGOCIOS_GRATIS", "-1")]).expect("config");
         assert_eq!(invalido.plataforma_negocios_gratis, 1);
+        let invalido_tiendas =
+            Config::from_pairs([("PLATAFORMA_TIENDAS_GRATIS", "-1")]).expect("config");
+        assert_eq!(invalido_tiendas.plataforma_tiendas_gratis, 5);
     }
 
     #[test]

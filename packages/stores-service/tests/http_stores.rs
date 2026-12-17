@@ -9,7 +9,9 @@ use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use std::sync::Arc;
 use stores_service::auth::CapacidadActiva;
+use stores_service::clients::Suscripciones;
 use stores_service::config::Config;
+use stores_service::errors::ApiError;
 use stores_service::http::{build_router, estado_de_prueba};
 use stores_service::metrics::Metrics;
 use stores_service::ofertas::Ofertas;
@@ -21,6 +23,13 @@ use tower::ServiceExt;
 static DB_LOCK: Mutex<()> = Mutex::const_new(());
 
 fn estado_completo(db: Arc<stores_service::db::Db>) -> AppState {
+    estado_completo_con(db, suscripciones_ok())
+}
+
+fn estado_completo_con(
+    db: Arc<stores_service::db::Db>,
+    suscripciones: Arc<dyn Suscripciones>,
+) -> AppState {
     let config = Config::from_pairs([
         ("SERVICIO", "stores-service"),
         ("INTERNAL_API_KEY", "secreta"),
@@ -33,6 +42,7 @@ fn estado_completo(db: Arc<stores_service::db::Db>) -> AppState {
         Arc::clone(&db),
         Arc::clone(&temas),
         Arc::clone(&storage),
+        suscripciones,
     ));
     let ofertas = Arc::new(Ofertas::nueva(Arc::clone(&db), Arc::clone(&catalogo)));
     AppState::con_dependencias(
@@ -76,6 +86,7 @@ fn estado_completo_verificado(db: Arc<stores_service::db::Db>, orden_valida: boo
         Arc::clone(&db),
         Arc::clone(&temas),
         Arc::clone(&storage),
+        suscripciones_ok(),
     ));
     let ofertas = Arc::new(Ofertas::nueva(Arc::clone(&db), Arc::clone(&catalogo)));
     let capacidades: Arc<dyn stores_service::auth::Capacidades> = Arc::new(CapacidadesFijas(vec![
@@ -316,6 +327,99 @@ fn headers_comprador() -> [(&'static str, &'static str); 3] {
         ("x-user-rol", "comprador"),
         ("x-user-email", "comprador@test.dev"),
     ]
+}
+
+struct SuscripcionesConLimite {
+    maximo: i64,
+    llamadas: std::sync::Mutex<Vec<(String, i64)>>,
+}
+
+#[async_trait::async_trait]
+impl Suscripciones for SuscripcionesConLimite {
+    async fn exigir_tienda_extra(
+        &self,
+        empresa_id: &str,
+        cantidad_actual: i64,
+    ) -> Result<(), ApiError> {
+        self.llamadas
+            .lock()
+            .expect("llamadas")
+            .push((empresa_id.to_string(), cantidad_actual));
+        if cantidad_actual < self.maximo {
+            return Ok(());
+        }
+        Err(ApiError::nueva(
+            "SUSCRIPCION_REQUERIDA",
+            format!(
+                "Para operar más de {} tiendas en la capa gratuita se requiere la suscripción mensual de la plataforma.",
+                self.maximo
+            ),
+            StatusCode::PAYMENT_REQUIRED,
+        )
+        .con_detalles(json!({
+            "plan": "empresario_plus",
+            "precio_cents": 3500,
+            "moneda": "USD",
+        })))
+    }
+}
+
+#[tokio::test]
+async fn debe_aplicar_el_limite_de_cinco_tiendas_en_la_capa_gratuita() {
+    let Some(url) = url() else { return };
+    let _guard = DB_LOCK.lock().await;
+    provisionar(&url).await;
+    let db = db().await;
+    let suscripciones = Arc::new(SuscripcionesConLimite {
+        maximo: 5,
+        llamadas: std::sync::Mutex::new(Vec::new()),
+    });
+    let app = build_router(estado_completo_con(Arc::clone(&db), suscripciones.clone()));
+    let empresario = [
+        ("x-user-id", USUARIO),
+        ("x-user-rol", "empresario"),
+        ("x-tenant", EMPRESA),
+    ];
+
+    for indice in 1..=5 {
+        let (status, valor, _) = enviar(
+            &app,
+            "POST",
+            "/api/v2/vendedores/tienda",
+            &empresario,
+            Some(json!({
+                "nombre": format!("Tienda {indice}"),
+                "slug": format!("tienda-{indice}"),
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{valor}");
+    }
+
+    let (status, error, _) = enviar(
+        &app,
+        "POST",
+        "/api/v2/vendedores/tienda",
+        &empresario,
+        Some(json!({"nombre": "Tienda 6", "slug": "tienda-6"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::PAYMENT_REQUIRED);
+    assert_eq!(error["codigo"], "SUSCRIPCION_REQUERIDA");
+    assert_eq!(error["detalles"]["plan"], "empresario_plus");
+    assert_eq!(error["detalles"]["precio_cents"], 3500);
+
+    let llamadas = suscripciones.llamadas.lock().expect("llamadas").clone();
+    assert_eq!(llamadas.len(), 6);
+    assert_eq!(llamadas[0], (EMPRESA.to_string(), 0));
+    assert_eq!(llamadas[5], (EMPRESA.to_string(), 5));
+    let total: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM stores.tiendas WHERE empresa_id = $1::uuid")
+            .bind(EMPRESA)
+            .fetch_one(db.pool())
+            .await
+            .expect("count tiendas");
+    assert_eq!(total, 5);
 }
 
 #[tokio::test]

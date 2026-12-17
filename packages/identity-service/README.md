@@ -74,6 +74,7 @@ capacidades, tenants, temas o partes).
 | `PLATAFORMA_PLAN_EMPRESARIO` | No | `empresario_plus` | Plan que habilita más de un negocio (ADR-0046) |
 | `PLATAFORMA_EMPRESAS_GRATIS` | No | `1` | Empresas incluidas sin cobro |
 | `PLATAFORMA_NEGOCIOS_GRATIS` | No | `1` | Negocios incluidos sin cobro |
+| `PLATAFORMA_TIENDAS_GRATIS` | No | `5` | Tiendas incluidas sin cobro por empresa |
 
 `EMAIL_MODE` distinto de `log`/`smtp` impide arrancar. Con `smtp`,
 `SMTP_HOST`, `EMAIL_FROM` y el par usuario/contraseña se validan al inicio.
@@ -272,12 +273,18 @@ resuelve el secreto por `kid` y rechaza los desconocidos.
 
 ### Suscripción de plataforma (expansión)
 
-- El primer negocio y la primera empresa son gratuitos por defecto; los cupos
-  se cambian con `PLATAFORMA_EMPRESAS_GRATIS`/`PLATAFORMA_NEGOCIOS_GRATIS`
-  (poner ambos en `0` para cobrar desde el primer empresario).
-- Para operar más de `PLATAFORMA_EMPRESAS_GRATIS` empresas o
-  `PLATAFORMA_NEGOCIOS_GRATIS` negocios se exige el plan `empresario_plus`
-  (USD 35/mes). Sin plan, la operación devuelve `402 SUSCRIPCION_REQUERIDA`.
+- El primer negocio y la primera empresa son gratuitos por defecto; las
+  tiendas de la empresa también tienen cupo gratuito (`5` por defecto), y los
+  cupos se cambian con
+  `PLATAFORMA_EMPRESAS_GRATIS`/`PLATAFORMA_NEGOCIOS_GRATIS`/`PLATAFORMA_TIENDAS_GRATIS`
+  (poner en `0` para cobrar desde el primer recurso).
+- Para operar más de `PLATAFORMA_EMPRESAS_GRATIS` empresas,
+  `PLATAFORMA_NEGOCIOS_GRATIS` negocios o `PLATAFORMA_TIENDAS_GRATIS` tiendas se
+  exige el plan `empresario_plus` (USD 35/mes). Sin plan, la operación devuelve
+  `402 SUSCRIPCION_REQUERIDA`.
+- `stores-service` consulta el cupo de tiendas por la ruta interna
+  `POST /internal/plataforma/tiendas/limite` (`empresa_id`, `cantidad_actual`);
+  si la empresa o su fundador tienen suscripción activa no limita.
 - La suscripción es por empresario y el cobro es manual en el MVP:
   `POST /api/v2/plataforma/suscripciones` crea la solicitud `pendiente` y un
   admin la confirma con
@@ -446,6 +453,7 @@ solo si sigue siendo miembro activo con rol `empresario`.
 | GET | `/internal/empresas/{id}/tema` | stores |
 | GET | `/internal/configuracion-sitio/tema` | stores |
 | POST | `/internal/empresas/capacidades` | Gating por lote de empresas |
+| POST | `/internal/plataforma/tiendas/limite` | stores (cupo gratuito de tiendas) |
 | POST | `/internal/extensiones/valores` | Servicios que leen extensiones |
 | GET | `/internal/partes/{id}` | orders, finance, field, analytics |
 
@@ -510,6 +518,7 @@ empresas, tema, partes y configuración operativa.
 |---|---|
 | `401` en todas las rutas | `JWT_SECRET` distinto entre gateway e identity, o `kid` ausente en `JWT_KEYS` |
 | `403 CAPACIDAD_NO_ACTIVA` en un servicio | Capacidad no activada en empresa/negocio |
+| `402 SUSCRIPCION_REQUERIDA` al crear tienda | La empresa superó `PLATAFORMA_TIENDAS_GRATIS` sin plan activo |
 | Refresh inválido tras reinicio | Sesión revocada o `jti` no persistido |
 | Invitación “no válida” | Token vencido (72 h), ya usado o revocado |
 | `PACK_VERTICAL_INCOMPATIBLE` | Pack de otra vertical |

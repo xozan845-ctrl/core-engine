@@ -2,7 +2,9 @@
 
 use std::sync::Arc;
 use stores_service::auth::CapacidadesHttp;
-use stores_service::clients::{CatalogoHttp, ObjetosStorageHttp, OrdenesHttp, TemasIdentityHttp};
+use stores_service::clients::{
+    CatalogoHttp, ObjetosStorageHttp, OrdenesHttp, SuscripcionesHttp, TemasIdentityHttp,
+};
 use stores_service::config::Config;
 use stores_service::consumidor::{cola, handler_consumidor, StockConsumer};
 use stores_service::db::Db;
@@ -85,10 +87,16 @@ async fn main() {
         std::process::exit(1);
     }
 
+    let suscripciones = Arc::new(SuscripcionesHttp::nueva(
+        config.identity_service_url.clone(),
+        config.internal_api_key.clone(),
+        config.internal_request_timeout_ms,
+    ));
     let tiendas = Arc::new(Tiendas::nueva(
         Arc::clone(&db),
         Arc::clone(&temas) as Arc<dyn stores_service::clients::TemasIdentity>,
         Arc::clone(&storage) as Arc<dyn stores_service::clients::ObjetosStorage>,
+        suscripciones as Arc<dyn stores_service::clients::Suscripciones>,
     ));
     let ofertas = Arc::new(Ofertas::nueva(
         Arc::clone(&db),
