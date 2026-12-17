@@ -12,10 +12,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use stores_service::auth::{CapacidadActiva, Capacidades};
 use stores_service::clients::{
-    Catalogo, ConsultaObjeto, ItemExterno, ObjetoExterno, ObjetosStorage, TemaHerenciaCruda,
-    TemasIdentity,
+    Catalogo, ConsultaObjeto, ItemExterno, ObjetoExterno, ObjetosStorage, Suscripciones,
+    TemaHerenciaCruda, TemasIdentity,
 };
 use stores_service::db::Db;
+use stores_service::errors::ApiError;
 
 pub const EMPRESA: &str = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 pub const USUARIO: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -308,4 +309,22 @@ pub fn capacidades_ok() -> Arc<dyn Capacidades> {
         capacidad_codigo: "catalogo_items".to_string(),
         activo: true,
     }]))
+}
+
+/// Cliente de suscripciones para tests: no limita tiendas.
+pub struct SuscripcionesPermitidas;
+
+#[async_trait]
+impl Suscripciones for SuscripcionesPermitidas {
+    async fn exigir_tienda_extra(
+        &self,
+        _empresa_id: &str,
+        _cantidad_actual: i64,
+    ) -> Result<(), ApiError> {
+        Ok(())
+    }
+}
+
+pub fn suscripciones_ok() -> Arc<dyn Suscripciones> {
+    Arc::new(SuscripcionesPermitidas)
 }

@@ -40,6 +40,16 @@ impl Tiendas {
         };
         let max_intentos = if slug_explicito.is_some() { 1 } else { 3 };
 
+        let existentes: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM stores.tiendas WHERE empresa_id = $1::uuid")
+                .bind(empresa_id)
+                .fetch_one(self.db.pool())
+                .await
+                .map_err(crate::db::interno)?;
+        self.suscripciones
+            .exigir_tienda_extra(empresa_id, existentes)
+            .await?;
+
         for intento in 1..=max_intentos {
             let slug = self
                 .elegir_slug(nombre_final, slug_explicito.as_deref())

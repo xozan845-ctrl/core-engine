@@ -8,6 +8,7 @@
 
 #![allow(clippy::items_after_test_module)]
 
+use crate::errors::ApiError;
 use crate::ofertas::Money;
 use async_trait::async_trait;
 use serde::Deserialize;
@@ -467,6 +468,87 @@ impl OrdenesHttp {
     }
 }
 
+/// Cliente interno de identity para cupos de suscripción (ADR-0046).
+#[async_trait]
+pub trait Suscripciones: Send + Sync {
+    async fn exigir_tienda_extra(
+        &self,
+        empresa_id: &str,
+        cantidad_actual: i64,
+    ) -> Result<(), ApiError>;
+}
+
+pub struct SuscripcionesHttp {
+    url: String,
+    clave: String,
+    timeout: Duration,
+}
+
+impl SuscripcionesHttp {
+    pub fn nueva(url: String, clave: Option<String>, timeout_ms: u64) -> Self {
+        Self {
+            url: url.trim_end_matches('/').to_string(),
+            clave: clave.unwrap_or_default(),
+            timeout: Duration::from_millis(timeout_ms.max(1)),
+        }
+    }
+
+    fn cliente(&self) -> Result<reqwest::Client, ApiError> {
+        reqwest::Client::builder()
+            .timeout(self.timeout)
+            .build()
+            .map_err(|_| ApiError::servicio_no_disponible("identity-service"))
+    }
+}
+
+#[derive(Deserialize)]
+struct ErrorPlataforma {
+    codigo: String,
+    mensaje: String,
+    #[serde(default)]
+    detalles: Option<Value>,
+}
+
+#[async_trait]
+impl Suscripciones for SuscripcionesHttp {
+    async fn exigir_tienda_extra(
+        &self,
+        empresa_id: &str,
+        cantidad_actual: i64,
+    ) -> Result<(), ApiError> {
+        let respuesta = self
+            .cliente()?
+            .post(format!("{}/internal/plataforma/tiendas/limite", self.url))
+            .header("x-internal-key", &self.clave)
+            .json(&serde_json::json!({
+                "empresa_id": empresa_id,
+                "cantidad_actual": cantidad_actual,
+            }))
+            .send()
+            .await
+            .map_err(|_| ApiError::servicio_no_disponible("identity-service"))?;
+        if respuesta.status().is_success() {
+            return Ok(());
+        }
+        if respuesta.status().as_u16() == 402 {
+            let error: ErrorPlataforma = respuesta
+                .json()
+                .await
+                .map_err(|_| ApiError::servicio_no_disponible("identity-service"))?;
+            let mut api_error = ApiError::nueva(
+                error.codigo,
+                error.mensaje,
+                axum::http::StatusCode::PAYMENT_REQUIRED,
+            );
+            if let Some(detalles) = error.detalles {
+                api_error = api_error.con_detalles(detalles);
+            }
+            return Err(api_error);
+        }
+        Err(ApiError::servicio_no_disponible("identity-service"))
+    }
+}
+
 #[async_trait]
 impl Ordenes for OrdenesHttp {
     async fn compra_verificada(&self, order_id: &str, comprador_id: &str, item_id: &str) -> bool {
@@ -510,5 +592,122 @@ impl Ordenes for OrdenesHttp {
                     .iter()
                     .any(|item| item.get("item_id").and_then(Value::as_str) == Some(item_id))
             })
+    }
+}
+
+#[cfg(test)]
+mod suscripciones_tests {
+    use super::*;
+    use axum::http::StatusCode;
+    use axum::routing::post;
+    use axum::{Json, Router};
+    use serde_json::json;
+    use std::sync::Arc;
+    use tokio::sync::Mutex as AsyncMutex;
+
+    async fn levantar(
+        status: StatusCode,
+        cuerpo: Value,
+    ) -> (String, Arc<AsyncMutex<Option<Value>>>) {
+        let recibido = Arc::new(AsyncMutex::new(None));
+        let recibido_handler = Arc::clone(&recibido);
+        let app = Router::new().route(
+            "/internal/plataforma/tiendas/limite",
+            post(move |Json(dto): Json<Value>| {
+                let recibido = Arc::clone(&recibido_handler);
+                let cuerpo = cuerpo.clone();
+                async move {
+                    *recibido.lock().await = Some(dto);
+                    (status, Json(cuerpo))
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("listener");
+        let direccion = listener.local_addr().expect("direccion");
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        (format!("http://{direccion}"), recibido)
+    }
+
+    #[tokio::test]
+    async fn debe_exigir_cupo_de_tiendas_y_propagar_402() {
+        let (url, recibido) = levantar(StatusCode::OK, json!({ "permitido": true })).await;
+        let cliente = SuscripcionesHttp::nueva(url, Some("secreta".into()), 1000);
+        cliente
+            .exigir_tienda_extra("empresa-1", 4)
+            .await
+            .expect("permitido");
+        let dto = recibido.lock().await.clone().expect("dto");
+        assert_eq!(dto["empresa_id"], "empresa-1");
+        assert_eq!(dto["cantidad_actual"], 4);
+
+        let (url, _) = levantar(
+            StatusCode::PAYMENT_REQUIRED,
+            json!({
+                "codigo": "SUSCRIPCION_REQUERIDA",
+                "mensaje": "Para operar más de 5 tiendas en la capa gratuita se requiere la suscripción mensual de la plataforma.",
+                "detalles": { "plan": "empresario_plus", "precio_cents": 3500 }
+            }),
+        )
+        .await;
+        let cliente = SuscripcionesHttp::nueva(url, Some("secreta".into()), 1000);
+        let error = cliente
+            .exigir_tienda_extra("empresa-1", 5)
+            .await
+            .expect_err("402");
+        assert_eq!(error.status, StatusCode::PAYMENT_REQUIRED);
+        assert_eq!(error.codigo, "SUSCRIPCION_REQUERIDA");
+        assert_eq!(
+            error
+                .detalles
+                .as_deref()
+                .and_then(|detalles| detalles.get("precio_cents"))
+                .and_then(Value::as_i64),
+            Some(3500)
+        );
+
+        let (url, _) = levantar(
+            StatusCode::PAYMENT_REQUIRED,
+            json!({ "codigo": "SUSCRIPCION_REQUERIDA", "mensaje": "sin detalles" }),
+        )
+        .await;
+        let cliente = SuscripcionesHttp::nueva(url, None, 1000);
+        let error = cliente
+            .exigir_tienda_extra("empresa-1", 5)
+            .await
+            .expect_err("402 sin detalles");
+        assert_eq!(error.status, StatusCode::PAYMENT_REQUIRED);
+        assert!(error.detalles.is_none());
+
+        let (url, _) = levantar(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({ "codigo": "ERROR_INTERNO" }),
+        )
+        .await;
+        let cliente = SuscripcionesHttp::nueva(url, None, 1000);
+        let error = cliente
+            .exigir_tienda_extra("empresa-1", 5)
+            .await
+            .expect_err("503");
+        assert_eq!(error.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(error.codigo, "SERVICIO_NO_DISPONIBLE");
+
+        let (url, _) = levantar(StatusCode::PAYMENT_REQUIRED, json!("no-json")).await;
+        let cliente = SuscripcionesHttp::nueva(url, None, 1000);
+        let error = cliente
+            .exigir_tienda_extra("empresa-1", 5)
+            .await
+            .expect_err("402 invalido");
+        assert_eq!(error.status, StatusCode::SERVICE_UNAVAILABLE);
+
+        let cliente = SuscripcionesHttp::nueva("http://127.0.0.1:9".to_string(), None, 50);
+        let error = cliente
+            .exigir_tienda_extra("empresa-1", 5)
+            .await
+            .expect_err("red");
+        assert_eq!(error.status, StatusCode::SERVICE_UNAVAILABLE);
     }
 }
