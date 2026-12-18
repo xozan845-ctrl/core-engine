@@ -61,6 +61,7 @@ impl PedidosConsumer {
             return Ok(());
         }
         let order_id = order_id_de(evento)?;
+        self.registrar_reserva_stock(&order_id).await?;
         let actual = sqlx::query(
             "SELECT estado, total_cents, metodo_pago, items_json FROM orders.orden_vista WHERE id = $1",
         )
@@ -155,6 +156,24 @@ impl PedidosConsumer {
             }
         }
         self.marcar_procesado(evento).await
+    }
+
+    async fn registrar_reserva_stock(&self, order_id: &str) -> Result<(), String> {
+        let mut tx = self
+            .db
+            .transaccion_servicio()
+            .await
+            .map_err(|e| e.to_string())?;
+        sqlx::query(
+            "INSERT INTO orders.reservas_stock (order_id)
+             VALUES ($1::uuid) ON CONFLICT (order_id) DO NOTHING",
+        )
+        .bind(parsear_uuid(order_id).map_err(|e| e.mensaje)?)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+        tx.commit().await.map_err(|e| e.to_string())?;
+        Ok(())
     }
 
     async fn ya_procesado(&self, evento: &Value) -> Result<bool, String> {
