@@ -1507,8 +1507,9 @@ async fn debe_procesar_eventos_financieros_una_sola_vez() {
         "data": {
             "order_id": "22222222-2222-4222-8222-222222222222",
             "monto_cents": 13800,
-            "monto_vendedor_cents": 100000,
-            "monto_empresario_cents": 1150,
+            "monto_vendedor_cents": 100150,
+            "monto_empresario_cents": 0,
+            "participacion_empresa_cents": 1050,
             "vendedor_id": "11111111-1111-4111-8111-111111111111",
             "empresa_id": "44444444-4444-4444-8444-444444444444",
             "tienda_id": "88888888-8888-4888-8888-888888888888",
@@ -1521,6 +1522,28 @@ async fn debe_procesar_eventos_financieros_una_sola_vez() {
         .await
         .expect("asientos");
     assert_eq!(total_asientos, 2);
+    let participacion_asentada: i32 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(d.haber_cents), 0)::int
+           FROM finance.asiento_detalles d
+           JOIN finance.asientos a ON a.id = d.asiento_id
+          WHERE a.referencia_id = $1
+            AND d.concepto = 'Participacion empresarial (margen de reventa)'",
+    )
+    .bind("22222222-2222-4222-8222-222222222222")
+    .fetch_one(db.pool())
+    .await
+    .expect("participacion empresarial contabilizada");
+    assert_eq!(participacion_asentada, 1_050);
+    let empresario_subledger: i32 = sqlx::query_scalar(
+        "SELECT empresario_cents FROM finance.ventas_lineas
+          WHERE order_id = $1::uuid AND linea_clave = $2",
+    )
+    .bind(uuid::Uuid::parse_str("22222222-2222-4222-8222-222222222222").expect("order uuid"))
+    .bind("22222222-2222-4222-8222-222222222222")
+    .fetch_one(db.pool())
+    .await
+    .expect("subledger empresario");
+    assert_eq!(empresario_subledger, 1_050);
     let ventas: i32 = sqlx::query_scalar("SELECT ventas FROM finance.metricas_vendedores LIMIT 1")
         .fetch_one(db.pool())
         .await
