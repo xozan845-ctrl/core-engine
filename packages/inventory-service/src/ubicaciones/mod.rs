@@ -211,28 +211,9 @@ impl Ubicaciones {
             Some(valor) => valor.as_bool() == Some(true),
         } && activo;
 
-        if !activo && actual_activo {
-            let mut tx = self.db.transaccion().await.map_err(interno)?;
-            let ocupada: i32 = sqlx::query(
-                "SELECT COALESCE(SUM(stock), 0)::int AS total
-                   FROM inventory.item_stock_ubicacion
-                  WHERE empresa_id = $1::uuid AND ubicacion_id = $2::uuid AND stock > 0",
-            )
-            .bind(empresa_id)
-            .bind(ubicacion_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(interno)?
-            .get("total");
-            tx.commit().await.map_err(interno)?;
-            if ocupada > 0 {
-                return Err(ApiError::conflicto(
-                    "No se puede desactivar una ubicacion con stock.",
-                ));
-            }
-        }
-
         let mut tx = self.db.transaccion().await.map_err(interno)?;
+        self.validar_cambio_activo(&mut tx, empresa_id, ubicacion_id, actual_activo, activo)
+            .await?;
         if predeterminada && !actual_predeterminada {
             sqlx::query(
                 "UPDATE inventory.ubicaciones SET predeterminada = false, actualizado_en = NOW()
