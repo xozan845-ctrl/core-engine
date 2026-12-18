@@ -214,6 +214,23 @@ impl Checkout {
             };
             cupon_restante = (cupon_restante - cupon_linea).max(0);
             let neto_final = (neto - cupon_linea).max(0);
+            item.descuento_cupon_cents = cupon_linea;
+            let participacion_empresa_bps =
+                if item.item_type == "producto" && item.vendedor_id.is_some() {
+                    money::PARTICIPACION_EMPRESA_BPS
+                } else {
+                    0
+                };
+            let costo_linea = item
+                .precio_base_unitario_cents
+                .saturating_mul(item.cantidad)
+                .max(0);
+            item.participacion_empresa_bps = participacion_empresa_bps;
+            item.participacion_empresa_cents = if participacion_empresa_bps > 0 {
+                money::participacion_empresa_sobre_venta_neta(neto_final, costo_linea)?
+            } else {
+                0
+            };
             let config = configs
                 .get(&(item.empresa_id.clone(), item.negocio_id.clone()))
                 .and_then(|config| config.as_ref());

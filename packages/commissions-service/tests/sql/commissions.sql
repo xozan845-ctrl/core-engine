@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS commissions.comisiones (
   comision_cents           integer NOT NULL,
   monto_vendedor_cents     integer NOT NULL,
   monto_empresario_cents   integer,
+  participacion_empresa_cents integer NOT NULL DEFAULT 0,
   participacion_porcentaje integer CHECK (participacion_porcentaje BETWEEN 0 AND 100),
   cantidad                 integer NOT NULL DEFAULT 1,
   estado                   text NOT NULL DEFAULT 'acreditada'
@@ -139,6 +140,7 @@ CREATE TABLE IF NOT EXISTS commissions.compensaciones_devoluciones (
   monto_cents            integer NOT NULL,
   monto_empresario_cents integer,
   monto_comision_cents   integer NOT NULL DEFAULT 0,
+  monto_participacion_empresa_cents integer NOT NULL DEFAULT 0,
   cantidad               integer NOT NULL DEFAULT 0,
   motivo                 text NOT NULL,
   creado_en              timestamptz NOT NULL DEFAULT NOW()
