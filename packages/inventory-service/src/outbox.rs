@@ -138,13 +138,40 @@ impl Outbox {
              VALUES ($1, $2, $3, 'pendiente', NOW())",
             self.tabla
         );
-        sqlx::query(&sql)
+        // La política RLS del outbox es admin/servicio (ADR-0054). Si la
+        // transacción corre con claims de usuario (p. ej. empresario), se
+        // eleva solo durante el INSERT y se restauran los claims al terminar
+        // para no debilitar el aislamiento del resto de la transacción.
+        let claims_previos: Option<String> =
+            sqlx::query_scalar("SELECT current_setting('request.jwt.claims', true)")
+                .fetch_one(&mut **tx)
+                .await
+                .map_err(interno)?;
+        let elevar = claims_previos.as_deref() != Some(crate::db::CLAIMS_SERVICIO);
+        if elevar {
+            sqlx::query("SELECT set_config('request.jwt.claims', $1, true)")
+                .bind(crate::db::CLAIMS_SERVICIO)
+                .execute(&mut **tx)
+                .await
+                .map_err(interno)?;
+        }
+        let resultado = sqlx::query(&sql)
             .bind(event_id)
             .bind(tipo)
             .bind(sqlx::types::Json(&payload))
             .execute(&mut **tx)
-            .await
-            .map_err(interno)?;
+            .await;
+        if elevar && resultado.is_ok() {
+            let previos = claims_previos
+                .as_deref()
+                .unwrap_or(crate::db::CLAIMS_SERVICIO);
+            sqlx::query("SELECT set_config('request.jwt.claims', $1, true)")
+                .bind(previos)
+                .execute(&mut **tx)
+                .await
+                .map_err(interno)?;
+        }
+        resultado.map_err(interno)?;
         Ok(event_id.to_string())
     }
 }
