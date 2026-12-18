@@ -208,7 +208,8 @@ impl LiquidacionesPort for Liquidaciones {
             "UPDATE commissions.comisiones SET estado = 'liquidada'
              WHERE estado = 'acreditada' AND creado_en >= $1::date
                AND creado_en <= $2::date + INTERVAL '1 day' - INTERVAL '1 second'
-             RETURNING id, vendedor_id, empresa_id, negocio_id, monto_vendedor_cents, monto_empresario_cents",
+             RETURNING id, vendedor_id, empresa_id, negocio_id, monto_vendedor_cents, monto_empresario_cents,
+                    participacion_empresa_cents",
         )
         .bind(inicio_fecha)
         .bind(fin_fecha)
@@ -240,9 +241,17 @@ impl LiquidacionesPort for Liquidaciones {
                     .map_err(error_db)?
                     .unwrap_or(0),
             );
+            let participacion_empresa = i64::from(
+                fila.try_get::<i32, _>("participacion_empresa_cents")
+                    .map_err(error_db)?,
+            );
             sumar(&mut por_vendedor, vendedor, monto_vendedor);
             if !empresa.is_empty() {
-                sumar_clave(&mut por_empresa, (empresa, negocio), monto_empresario);
+                sumar_clave(
+                    &mut por_empresa,
+                    (empresa, negocio),
+                    monto_empresario.saturating_add(participacion_empresa),
+                );
             }
         }
 
@@ -261,7 +270,9 @@ impl LiquidacionesPort for Liquidaciones {
         .await
         .map_err(error_db)?;
         let compensaciones_empresas = sqlx::query(
-            "SELECT empresa_id, negocio_id, COALESCE(SUM(monto_empresario_cents), 0)::int AS total
+            "SELECT empresa_id, negocio_id,
+                    COALESCE(SUM(COALESCE(monto_empresario_cents, 0)
+                               + COALESCE(monto_participacion_empresa_cents, 0)), 0)::int AS total
              FROM commissions.compensaciones_devoluciones
              WHERE creado_en >= $1::date
                AND creado_en <= $2::date + INTERVAL '1 day' - INTERVAL '1 second'

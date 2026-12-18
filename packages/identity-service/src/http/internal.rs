@@ -182,6 +182,37 @@ pub async fn limite_tiendas(
     ok(json!({ "permitido": true }))
 }
 
+/// POST /internal/plataforma/almacenes/limite.
+/// Verifica si la empresa puede crear un almacén adicional.
+pub async fn limite_almacenes(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Cuerpo(dto): Cuerpo,
+) -> Result<Response, ApiError> {
+    clave_valida(&headers, state.config.internal_api_key.as_deref())?;
+    let empresa_id = texto(&dto, "empresa_id")?;
+    if !es_uuid(&empresa_id) {
+        return Err(ApiError::validacion(json!([
+            {"campo": "empresa_id", "restricciones": ["isUUID"]}
+        ])));
+    }
+    let cantidad_actual = dto
+        .get("cantidad_actual")
+        .and_then(Value::as_i64)
+        .filter(|valor| *valor >= 0)
+        .ok_or_else(|| {
+            ApiError::validacion(json!([
+                {"campo": "cantidad_actual", "restricciones": ["isInt", "min:0"]}
+            ]))
+        })?;
+    state
+        .servicios()?
+        .suscripciones
+        .exigir_almacen_extra(&empresa_id, cantidad_actual)
+        .await?;
+    ok(json!({ "permitido": true }))
+}
+
 /// POST /internal/negocios/addons
 /// Alta/revocación de un add-on por billing/admin. El tenant no puede llamar
 /// esta ruta: exige `x-internal-key`.

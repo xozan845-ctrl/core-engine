@@ -68,6 +68,7 @@ pub struct Config {
     pub plataforma_empresas_gratis: i64,
     pub plataforma_negocios_gratis: i64,
     pub plataforma_tiendas_gratis: i64,
+    pub plataforma_almacenes_gratis: i64,
 }
 
 impl Config {
@@ -218,6 +219,10 @@ impl Config {
                 .and_then(|valor| valor.parse::<i64>().ok())
                 .filter(|valor| *valor >= 0)
                 .unwrap_or(5),
+            plataforma_almacenes_gratis: leer("PLATAFORMA_ALMACENES_GRATIS")
+                .and_then(|valor| valor.parse::<i64>().ok())
+                .filter(|valor| *valor >= 0)
+                .unwrap_or(2),
         })
     }
 
@@ -344,6 +349,7 @@ mod tests {
         assert_eq!(config.plataforma_empresas_gratis, 1);
         assert_eq!(config.plataforma_negocios_gratis, 1);
         assert_eq!(config.plataforma_tiendas_gratis, 5);
+        assert_eq!(config.plataforma_almacenes_gratis, 2);
     }
 
     #[test]
@@ -353,17 +359,22 @@ mod tests {
             ("PLATAFORMA_EMPRESAS_GRATIS", "0"),
             ("PLATAFORMA_NEGOCIOS_GRATIS", "2"),
             ("PLATAFORMA_TIENDAS_GRATIS", "7"),
+            ("PLATAFORMA_ALMACENES_GRATIS", "3"),
         ])
         .expect("config");
         assert_eq!(config.plataforma_empresas_gratis, 0);
         assert_eq!(config.plataforma_negocios_gratis, 2);
         assert_eq!(config.plataforma_tiendas_gratis, 7);
+        assert_eq!(config.plataforma_almacenes_gratis, 3);
 
         let invalido = Config::from_pairs([("PLATAFORMA_NEGOCIOS_GRATIS", "-1")]).expect("config");
         assert_eq!(invalido.plataforma_negocios_gratis, 1);
         let invalido_tiendas =
             Config::from_pairs([("PLATAFORMA_TIENDAS_GRATIS", "-1")]).expect("config");
         assert_eq!(invalido_tiendas.plataforma_tiendas_gratis, 5);
+        let invalido_almacenes =
+            Config::from_pairs([("PLATAFORMA_ALMACENES_GRATIS", "-1")]).expect("config");
+        assert_eq!(invalido_almacenes.plataforma_almacenes_gratis, 2);
     }
 
     #[test]

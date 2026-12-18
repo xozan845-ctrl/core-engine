@@ -93,7 +93,6 @@ pub struct OfertaExterna {
     pub producto_nombre: String,
     #[serde(default)]
     pub atributos: Option<Value>,
-    pub margen: i64,
     pub precio_base: String,
     pub precio_venta: String,
     #[serde(default)]
@@ -290,9 +289,9 @@ pub trait ClientesPort: Send + Sync {
         None
     }
 
-    /// Publica (margen 0) el item en la primera tienda de la empresa si aún
-    /// no tiene una oferta activa; permite vender items creados tras el
-    /// onboarding sin un paso manual de publicación.
+    /// Publica el item al precio mínimo de reventa en la primera tienda de la
+    /// empresa si aún no tiene una oferta activa; permite vender items creados
+    /// tras el onboarding sin un paso manual de publicación.
     async fn asegurar_oferta_empresa(
         &self,
         _empresa_id: &str,

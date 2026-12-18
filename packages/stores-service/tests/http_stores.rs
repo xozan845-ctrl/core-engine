@@ -233,7 +233,7 @@ async fn debe_recorrer_el_flujo_de_tienda_y_oferta_por_http() {
         Some(json!({
             "tienda_id": tienda_id,
             "item_id": ITEM,
-            "margen": 15,
+            "precio_venta": "1150.00",
             "moneda": "nio"
         })),
     )
@@ -248,7 +248,7 @@ async fn debe_recorrer_el_flujo_de_tienda_y_oferta_por_http() {
         "PATCH",
         &format!("/api/v2/vendedores/productos/{oferta_id}"),
         &vendedor,
-        Some(json!({"margen": 20})),
+        Some(json!({"precio_venta": "1200.00"})),
     )
     .await;
     assert_eq!(status, StatusCode::OK);

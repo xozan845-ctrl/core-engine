@@ -19,7 +19,6 @@ pub struct Calculo {
     pub monto_empresario_cents: i64,
 }
 
-#[derive(Debug, Clone, Serialize)]
 pub struct Comision {
     pub id: String,
     pub order_id: String,
@@ -32,6 +31,9 @@ pub struct Comision {
     pub comision_cents: i64,
     pub monto_vendedor_cents: i64,
     pub monto_empresario_cents: Option<i64>,
+    /// Transferencia separada de la comisión de plataforma, calculada sobre
+    /// el margen de reventa neto de descuentos y antes de impuestos.
+    pub participacion_empresa_cents: i64,
     pub participacion_porcentaje: Option<i64>,
     pub estado: String,
     pub creado_en: String,
@@ -99,6 +101,10 @@ impl Comision {
             monto_empresario_cents: fila
                 .try_get::<Option<i32>, _>("monto_empresario_cents")?
                 .map(i64::from),
+            participacion_empresa_cents: fila
+                .try_get::<Option<i32>, _>("participacion_empresa_cents")?
+                .unwrap_or(0)
+                .into(),
             participacion_porcentaje: fila
                 .try_get::<Option<i32>, _>("participacion_porcentaje")?
                 .map(i64::from),
@@ -189,13 +195,35 @@ impl Comisiones {
         calcular_con_tasa(venta_cents, participacion, self.tasa)
     }
 
-    /// TC-08: registra la comisión de una línea entregada. `None` si ya existía.
+    /// TC-08: registra la comisión de una línea entregada. None si ya existía.
     pub async fn acreditar_linea(
         &self,
         tx: &mut Transaction<'_, Postgres>,
         datos: &DatosLinea,
     ) -> Result<Option<Comision>, ApiError> {
-        let calculo = self.calcular(datos.venta_cents, datos.participacion)?;
+        self.acreditar_linea_con_participacion(tx, datos, 0, true)
+            .await
+    }
+
+    /// Acredita la comisión de plataforma y registra separadamente la
+    /// participación del principal sobre el margen neto de reventa.
+    pub async fn acreditar_linea_con_participacion(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        datos: &DatosLinea,
+        participacion_empresa_cents: i64,
+        aplicar_comision: bool,
+    ) -> Result<Option<Comision>, ApiError> {
+        let tasa = if aplicar_comision { self.tasa } else { 0.0 };
+        let calculo = calcular_con_tasa(datos.venta_cents, datos.participacion, tasa)?;
+        let transferencia = participacion_empresa_cents.max(0);
+        if transferencia > calculo.monto_vendedor_cents {
+            return Err(ApiError::dominio(
+                "PARTICIPACION_EMPRESA_EXCEDE_VENTA",
+                "La participación del principal supera el monto disponible para el revendedor.",
+            ));
+        }
+        let monto_vendedor_cents = calculo.monto_vendedor_cents - transferencia;
         let order_id = parsear_uuid(&datos.order_id)?;
         let existente = sqlx::query(
             "SELECT * FROM commissions.comisiones WHERE order_id = $1 AND linea_clave = $2",
@@ -206,15 +234,15 @@ impl Comisiones {
         .await
         .map_err(error_db)?;
         if existente.is_some() {
-            return Ok(None); // idempotencia por orden y línea
+            return Ok(None);
         }
 
         let fila = sqlx::query(
             "INSERT INTO commissions.comisiones
                 (id, order_id, linea_clave, empresa_id, negocio_id, tienda_id, vendedor_id, venta_cents,
                  comision_cents, monto_vendedor_cents, monto_empresario_cents,
-                 participacion_porcentaje, cantidad, estado)
-             VALUES (gen_random_uuid(), $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'acreditada')
+                 participacion_empresa_cents, participacion_porcentaje, cantidad, estado)
+             VALUES (gen_random_uuid(), $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'acreditada')
              RETURNING *",
         )
         .bind(order_id)
@@ -231,8 +259,9 @@ impl Comisiones {
         .bind(parsear_uuid(&datos.vendedor_id)?)
         .bind(centavos_i32(datos.venta_cents)?)
         .bind(centavos_i32(calculo.comision_cents)?)
-        .bind(centavos_i32(calculo.monto_vendedor_cents)?)
+        .bind(centavos_i32(monto_vendedor_cents)?)
         .bind(centavos_i32(calculo.monto_empresario_cents)?)
+        .bind(centavos_i32(transferencia)?)
         .bind(centavos_i32(datos.participacion)?)
         .bind(datos.cantidad as i32)
         .fetch_optional(&mut **tx)
@@ -247,9 +276,9 @@ impl Comisiones {
         Comision::desde_fila(&fila).map(Some).map_err(error_db)
     }
 
-    /// RN-06 parcial: compensa una cantidad devuelta de una línea. La
-    /// compensación es acumulativa: varias devoluciones de la misma línea nunca
-    /// superan la cantidad y los montos originalmente acreditados.
+    /// RN-06 parcial: compensa de forma proporcional la comisión, el reparto
+    /// de la empresa y la participación de reventa. Varias devoluciones nunca
+    /// superan las cantidades originalmente acreditadas.
     pub async fn compensar_linea(
         &self,
         tx: &mut Transaction<'_, Postgres>,
@@ -281,11 +310,12 @@ impl Comisiones {
         let cantidad_original = i64::from(fila.try_get::<i32, _>("cantidad").unwrap_or(1).max(1));
         let fila_comision = parsear_uuid(&comision.id)?;
 
-        let previa: (i64, i64, i64, i64) = sqlx::query_as(
+        let previa: (i64, i64, i64, i64, i64) = sqlx::query_as(
             "SELECT COALESCE(SUM(cantidad), 0)::bigint,
                     COALESCE(-SUM(monto_cents), 0)::bigint,
                     COALESCE(-SUM(monto_empresario_cents), 0)::bigint,
-                    COALESCE(-SUM(monto_comision_cents), 0)::bigint
+                    COALESCE(-SUM(monto_comision_cents), 0)::bigint,
+                    COALESCE(-SUM(monto_participacion_empresa_cents), 0)::bigint
                FROM commissions.compensaciones_devoluciones
               WHERE comision_id = $1",
         )
@@ -306,14 +336,24 @@ impl Comisiones {
         ) - previa.2;
         let delta_comision =
             proporcional(comision.comision_cents, nueva, cantidad_original) - previa.3;
-        if delta_vendedor <= 0 && delta_empresario <= 0 && delta_comision <= 0 {
+        let delta_participacion = proporcional(
+            comision.participacion_empresa_cents,
+            nueva,
+            cantidad_original,
+        ) - previa.4;
+        if delta_vendedor <= 0
+            && delta_empresario <= 0
+            && delta_comision <= 0
+            && delta_participacion <= 0
+        {
             return Ok(());
         }
         sqlx::query(
             "INSERT INTO commissions.compensaciones_devoluciones
                 (id, comision_id, order_id, vendedor_id, empresa_id, negocio_id, monto_cents,
-                 monto_empresario_cents, monto_comision_cents, cantidad, motivo, creado_en)
-             VALUES (gen_random_uuid(), $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW())",
+                 monto_empresario_cents, monto_comision_cents, monto_participacion_empresa_cents,
+                 cantidad, motivo, creado_en)
+             VALUES (gen_random_uuid(), $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NOW())",
         )
         .bind(fila_comision)
         .bind(order_uuid)
@@ -335,6 +375,7 @@ impl Comisiones {
         .bind(centavos_i32(-delta_vendedor)?)
         .bind(centavos_i32(-delta_empresario)?)
         .bind(centavos_i32(-delta_comision)?)
+        .bind(centavos_i32(-delta_participacion)?)
         .bind((nueva - previa.0) as i32)
         .bind(motivo)
         .execute(&mut **tx)
@@ -468,7 +509,7 @@ impl ComisionesPort for Comisiones {
         self.listar(
             "SELECT id, order_id, linea_clave, empresa_id, negocio_id, tienda_id, vendedor_id, venta_cents,
                     comision_cents, monto_vendedor_cents, monto_empresario_cents,
-                    participacion_porcentaje, estado, creado_en
+                    participacion_empresa_cents, participacion_porcentaje, estado, creado_en
              FROM commissions.comisiones WHERE vendedor_id = $1
              ORDER BY creado_en DESC LIMIT 200",
             vendedor_id,
@@ -480,7 +521,7 @@ impl ComisionesPort for Comisiones {
         self.listar(
             "SELECT id, order_id, linea_clave, empresa_id, negocio_id, tienda_id, vendedor_id, venta_cents,
                     comision_cents, monto_vendedor_cents, monto_empresario_cents,
-                    participacion_porcentaje, estado, creado_en
+                    participacion_empresa_cents, participacion_porcentaje, estado, creado_en
              FROM commissions.comisiones WHERE order_id = $1",
             order_id,
         )

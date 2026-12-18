@@ -138,7 +138,8 @@ impl Reportes {
                     COUNT(DISTINCT c.order_id)::bigint AS ordenes,
                     COALESCE(SUM(c.venta_cents), 0)::bigint AS ventas_cents,
                     COALESCE(SUM(c.comision_cents), 0)::bigint AS comisiones_cents,
-                    COALESCE(SUM(c.monto_empresario_cents), 0)::bigint AS empresario_cents
+                    COALESCE(SUM(COALESCE(c.monto_empresario_cents, 0)
+                                  + c.participacion_empresa_cents), 0)::bigint AS empresario_cents
                FROM commissions.comisiones c
                LEFT JOIN identity.negocios n ON n.id = c.negocio_id
               WHERE c.empresa_id = $1::uuid
