@@ -1,13 +1,12 @@
 //! Dinero en centavos con la misma semántica que `@core/shared/money.ts`.
 //!
 //! Los montos nunca se manipulan en punto flotante salvo el redondeo explícito
-//! de una tasa o un margen, idéntico a `Math.round` de JavaScript.
+//! de una tasa o del porcentaje mínimo de reventa, con redondeo comercial y `Math.round` de JavaScript.
 
 use crate::errors::ApiError;
 
 pub const MAX_SAFE_CENTS: i64 = 9_007_199_254_740_991;
-pub const MARGEN_MINIMO: i64 = 0;
-pub const MARGEN_MAXIMO: i64 = 90;
+pub const PORCENTAJE_PRECIO_MINIMO_REVENTA: i64 = 15;
 
 pub fn validar_centavos(centavos: i64) -> Result<i64, ApiError> {
     if !(0..=MAX_SAFE_CENTS).contains(&centavos) {
@@ -69,15 +68,58 @@ fn es_monto_valido(texto: &str) -> bool {
     }
 }
 
-/// RN-01: precio final = base + base × margen / 100, redondeando como JS.
-pub fn aplicar_margen(centavos: i64, margen: i64) -> Result<i64, ApiError> {
-    if !(MARGEN_MINIMO..=MARGEN_MAXIMO).contains(&margen) {
+pub fn precio_minimo_reventa(precio_base_cents: i64) -> Result<i64, ApiError> {
+    let base = validar_centavos(precio_base_cents)?;
+    let minimo = (i128::from(base) * i128::from(100 + PORCENTAJE_PRECIO_MINIMO_REVENTA) + 50) / 100;
+    let minimo = i64::try_from(minimo).map_err(|_| {
+        ApiError::dominio(
+            "MONTO_INVALIDO",
+            "El precio mínimo excede el límite permitido.",
+        )
+    })?;
+    validar_centavos(minimo)
+}
+
+pub fn validar_precio_reventa(
+    precio_base_cents: i64,
+    precio_venta_cents: i64,
+) -> Result<i64, ApiError> {
+    let minimo = precio_minimo_reventa(precio_base_cents)?;
+    let venta = validar_centavos(precio_venta_cents)?;
+    if venta < minimo {
         return Err(ApiError::dominio(
-            "MARGEN_INVALIDO",
-            "El margen debe estar entre 0 y 90 % (RN-01).",
+            "PRECIO_REVENTA_INFERIOR_AL_MINIMO",
+            format!("El precio de reventa debe ser al menos {}.", string(minimo)),
         ));
     }
-    validar_centavos(centavos + ((centavos as f64 * margen as f64) / 100.0).round() as i64)
+    Ok(venta)
+}
+
+pub const PARTICIPACION_EMPRESA_BPS: i64 = 700;
+
+/// Participación fija del principal sobre el margen de reventa neto de
+/// descuentos y cupones, sin incluir impuestos.
+pub fn participacion_empresa(margen_reventa_cents: i64) -> Result<i64, ApiError> {
+    let margen = validar_centavos(margen_reventa_cents)?;
+    let participacion =
+        (i128::from(margen) * i128::from(PARTICIPACION_EMPRESA_BPS) + 5_000) / 10_000;
+    i64::try_from(participacion).map_err(|_| {
+        ApiError::dominio(
+            "MONTO_INVALIDO",
+            "La participación de reventa excede el límite permitido.",
+        )
+    })
+}
+
+/// Calcula la participación sobre el margen neto ya descontado de promociones
+/// y cupones. El precio recibido no incluye impuestos.
+pub fn participacion_empresa_sobre_venta_neta(
+    venta_neta_cents: i64,
+    costo_base_cents: i64,
+) -> Result<i64, ApiError> {
+    let venta = validar_centavos(venta_neta_cents)?;
+    let costo = validar_centavos(costo_base_cents)?;
+    participacion_empresa(venta.saturating_sub(costo).max(0))
 }
 
 pub fn multiplicar(centavos: i64, cantidad: i64) -> i64 {
@@ -124,18 +166,46 @@ mod tests {
     }
 
     #[test]
-    fn debe_aplicar_el_margen_como_javascript() {
-        assert_eq!(aplicar_margen(10_000, 15).expect("margen"), 11_500);
-        assert_eq!(aplicar_margen(3, 50).expect("margen"), 5);
-        assert_eq!(aplicar_margen(1, 50).expect("margen"), 2);
-        assert_eq!(aplicar_margen(10_000, 0).expect("margen"), 10_000);
+
+    fn debe_calcular_el_precio_minimo_de_reventa_con_redondeo_de_centavos() {
+        assert_eq!(precio_minimo_reventa(10_000).expect("mínimo"), 11_500);
+        assert_eq!(precio_minimo_reventa(1).expect("mínimo"), 1);
+        assert_eq!(precio_minimo_reventa(5).expect("mínimo"), 6);
+        assert_eq!(
+            validar_precio_reventa(10_000, 11_500).expect("piso"),
+            11_500
+        );
+        assert_eq!(
+            validar_precio_reventa(10_000, 11_499)
+                .expect_err("bajo el mínimo")
+                .codigo,
+            "PRECIO_REVENTA_INFERIOR_AL_MINIMO"
+        );
+        assert_eq!(participacion_empresa(10_000).expect("7 %"), 700);
+        assert_eq!(participacion_empresa(7).expect("redondeo"), 0);
+        assert_eq!(participacion_empresa(8).expect("redondeo"), 1);
+        // 12_500 menos una promoción de 1_000 y cupón de 700;
+        // los impuestos no forman parte del monto neto enviado.
+        assert_eq!(
+            participacion_empresa_sobre_venta_neta(10_800, 10_000).expect("descuentos"),
+            56
+        );
+        assert_eq!(
+            participacion_empresa_sobre_venta_neta(9_000, 10_000).expect("sin margen"),
+            0
+        );
     }
 
-    #[test]
-    fn debe_rechazar_un_margen_fuera_de_rango() {
+    fn debe_rechazar_montos_negativos_y_fuera_del_límite() {
         assert_eq!(
-            aplicar_margen(100, 91).expect_err("margen").codigo,
-            "MARGEN_INVALIDO"
+            precio_minimo_reventa(-1).expect_err("negativo").codigo,
+            "MONTO_INVALIDO"
+        );
+        assert_eq!(
+            precio_minimo_reventa(MAX_SAFE_CENTS)
+                .expect_err("supera el safe max")
+                .codigo,
+            "MONTO_INVALIDO"
         );
     }
 
