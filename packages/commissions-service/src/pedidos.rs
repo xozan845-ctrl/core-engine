@@ -151,6 +151,7 @@ impl PedidosConsumer {
                 .precio_unitario_cents
                 .checked_mul(item.cantidad)
                 .and_then(|bruto| bruto.checked_sub(item.descuento_cents))
+                .and_then(|neto| neto.checked_sub(item.descuento_cupon_cents))
                 .ok_or_else(|| ApiError::interno_mensaje("La línea desborda el monto."))?
                 .max(0);
             let Some(empresa_id) = item.empresa_id.clone() else {
@@ -159,7 +160,7 @@ impl PedidosConsumer {
                     item.oferta_id
                 )));
             };
-            if !item.comision || item.vendedor_id.is_none() {
+            if item.vendedor_id.is_none() {
                 self.outbox
                     .insertar_en_transaccion(
                         &mut tx,
@@ -171,6 +172,8 @@ impl PedidosConsumer {
                             "negocio_id": item.negocio_id,
                             "base_cents": venta_cents,
                             "impuesto_cents": item.impuesto_cents,
+                            "descuento_cupon_cents": item.descuento_cupon_cents,
+                            "participacion_empresa_cents": item.participacion_empresa_cents,
                             "cantidad": item.cantidad,
                         }),
                     )
@@ -190,7 +193,7 @@ impl PedidosConsumer {
             };
             let comision = self
                 .comisiones
-                .acreditar_linea(
+                .acreditar_linea_con_participacion(
                     &mut tx,
                     &DatosLinea {
                         order_id: order_id.clone(),
@@ -203,6 +206,8 @@ impl PedidosConsumer {
                         participacion,
                         cantidad: item.cantidad,
                     },
+                    item.participacion_empresa_cents,
+                    item.comision,
                 )
                 .await?;
             let Some(comision) = comision else {
@@ -217,6 +222,7 @@ impl PedidosConsumer {
                 "monto_cents": comision.comision_cents,
                 "monto_vendedor_cents": comision.monto_vendedor_cents,
                 "monto_empresario_cents": comision.monto_empresario_cents.unwrap_or(0),
+                "participacion_empresa_cents": comision.participacion_empresa_cents,
                 "vendedor_id": vendedor_id,
                 "empresa_id": empresa_id,
                 "negocio_id": comision.negocio_id,

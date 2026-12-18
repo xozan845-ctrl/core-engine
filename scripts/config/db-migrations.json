@@ -163,6 +163,7 @@
   "99z_retail_packs.sql": "f9c137460d6c13201fbee9aa69963daa9d23bf35ebbbe5a6a1fa2f5b098a3cca",
   "99z_retail_packs_legacy.sql": "265a141494f2c223ae9da7c0f56a1c177b099e5284a454232f49841b8b0e1ca5",
   "99z_retail_packs_servicios.sql": "b70cb808223dfd3d79ce8deb6338caa84b024e78967eca0c7172a6a1c57b7406",
+  "99z_reventa_participacion.sql": "6ca978b71876fefe313bae733bc7acc3e24c0cef473892fd07d7767df5a6b462",
   "99z_rls_tenant.sql": "05c29a68848afce3c6250b88d13c5acbb02fc74184a9d1052a157e4caeef1272",
   "99z_scheduling_outbox_rls.sql": "b7e3cbf4962cff7243affda7011a88880ce7d5b6ebd33b99f4f5edd493847f38",
   "99z_ventas_linea_rma.sql": "73d188483ef77744bcbe0fadd26b812ec967138ab20a08c0f6bf396793b8de8e",
