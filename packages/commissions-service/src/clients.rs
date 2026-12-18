@@ -5,6 +5,7 @@ use serde::Deserialize;
 use std::time::Duration;
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+
 pub struct ItemOrden {
     pub oferta_id: String,
     pub vendedor_id: Option<String>,
@@ -18,6 +19,12 @@ pub struct ItemOrden {
     pub cantidad: i64,
     #[serde(default)]
     pub descuento_cents: i64,
+    #[serde(default)]
+    pub descuento_cupon_cents: i64,
+    #[serde(default)]
+    pub participacion_empresa_bps: i64,
+    #[serde(default)]
+    pub participacion_empresa_cents: i64,
     #[serde(default)]
     pub impuesto_cents: i64,
     #[serde(default)]

@@ -238,24 +238,23 @@ async fn debe_actualizar_fondo_personalizacion_y_contenido() {
 }
 
 #[tokio::test]
-async fn debe_publicar_oferta_cambiar_margen_y_sincronizar_stock() {
+async fn debe_publicar_oferta_cambiar_precio_y_sincronizar_stock() {
     let (_guard, db, tiendas, ofertas) = preparar().await;
     let tienda = crear_tienda(&tiendas, "Mi Tienda", Some("mi-tienda")).await;
     let tienda_id = tienda["id"].as_str().expect("id");
 
     let oferta = ofertas
-        .publicar_item(USUARIO, tienda_id, ITEM, 20, "nio")
+        .publicar_item(USUARIO, tienda_id, ITEM, Some("1200.00"), "nio")
         .await
         .expect("oferta");
     assert_eq!(oferta["precio_base"], "1000.00");
     assert_eq!(oferta["precio_venta"], "1200.00");
-    assert_eq!(oferta["margen"], 20);
     assert_eq!(oferta["stock"], 5);
     assert_eq!(oferta["moneda"], "NIO");
     assert_eq!(oferta["atributos"]["talla"], "M");
 
     let duplicada = ofertas
-        .publicar_item(USUARIO, tienda_id, ITEM, 10, "NIO")
+        .publicar_item(USUARIO, tienda_id, ITEM, Some("1150.00"), "NIO")
         .await
         .expect_err("duplicada");
     assert_eq!(duplicada.status, axum::http::StatusCode::CONFLICT);
@@ -273,8 +272,14 @@ async fn debe_publicar_oferta_cambiar_margen_y_sincronizar_stock() {
         .expect("sin oferta")
         .is_none());
 
+    let error = ofertas
+        .cambiar_precio(oferta_id, USUARIO, "1149.99")
+        .await
+        .expect_err("no permitir precio bajo el mínimo");
+    assert_eq!(error.codigo, "PRECIO_REVENTA_INFERIOR_AL_MINIMO");
+
     let actualizada = ofertas
-        .cambiar_margen(oferta_id, USUARIO, 30)
+        .cambiar_precio(oferta_id, USUARIO, "1300.00")
         .await
         .expect("margen");
     assert_eq!(actualizada["precio_venta"], "1300.00");
@@ -346,12 +351,18 @@ async fn debe_gestionar_ofertas_del_empresario_propietario_de_la_tienda() {
     let tienda_id = tienda["id"].as_str().expect("id");
 
     let oferta = ofertas
-        .publicar_item(USUARIO, tienda_id, ITEM, 20, "NIO")
+        .publicar_item(USUARIO, tienda_id, ITEM, Some("1200.00"), "NIO")
         .await
         .expect("oferta");
     let oferta_id = oferta["id"].as_str().expect("oferta id");
+    let error = ofertas
+        .cambiar_precio(oferta_id, USUARIO, "1149.99")
+        .await
+        .expect_err("no permitir precio bajo el mínimo");
+    assert_eq!(error.codigo, "PRECIO_REVENTA_INFERIOR_AL_MINIMO");
+
     let actualizada = ofertas
-        .cambiar_margen(oferta_id, USUARIO, 30)
+        .cambiar_precio(oferta_id, USUARIO, "1300.00")
         .await
         .expect("margen propietario");
     assert_eq!(actualizada["precio_venta"], "1300.00");
@@ -385,9 +396,9 @@ async fn debe_asegurar_oferta_empresa_sin_publicacion_previa() {
         .asegurar_oferta_empresa(EMPRESA, ITEM)
         .await
         .expect("oferta");
-    assert_eq!(oferta["margen"], 0);
+    assert!(oferta.get("margen").is_none());
     assert_eq!(oferta["precio_base"], "1000.00");
-    assert_eq!(oferta["precio_venta"], "1000.00");
+    assert_eq!(oferta["precio_venta"], "1150.00");
     assert_eq!(oferta["moneda"], "NIO");
 
     let existente = ofertas
@@ -402,7 +413,13 @@ async fn debe_consumir_stock_updated_una_sola_vez() {
     let (_guard, db, tiendas, ofertas) = preparar().await;
     let tienda = crear_tienda(&tiendas, "Mi Tienda", Some("mi-tienda")).await;
     let oferta = ofertas
-        .publicar_item(USUARIO, tienda["id"].as_str().expect("id"), ITEM, 20, "NIO")
+        .publicar_item(
+            USUARIO,
+            tienda["id"].as_str().expect("id"),
+            ITEM,
+            Some("1200.00"),
+            "NIO",
+        )
         .await
         .expect("oferta");
     let oferta_id = oferta["id"].as_str().expect("oferta id");
