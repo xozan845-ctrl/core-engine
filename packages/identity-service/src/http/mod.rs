@@ -246,6 +246,10 @@ pub fn build_router(state: AppState) -> Router {
             "/internal/plataforma/tiendas/limite",
             post(internal::limite_tiendas),
         )
+        .route(
+            "/internal/plataforma/almacenes/limite",
+            post(internal::limite_almacenes),
+        )
         .route("/internal/negocios/addons", post(internal::addon_negocio))
         .route(
             "/internal/extensiones/valores",

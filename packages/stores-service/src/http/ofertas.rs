@@ -24,7 +24,6 @@ fn ok(valor: Value) -> Result<Response, ApiError> {
     Ok(Json(valor).into_response())
 }
 
-/// `POST /api/v2/vendedores/productos`.
 pub async fn publicar(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -63,10 +62,7 @@ pub async fn publicar(
             &usuario.user_id,
         ));
     };
-    let margen = cuerpo
-        .get("margen")
-        .and_then(Value::as_i64)
-        .unwrap_or_default();
+    let precio_venta = cuerpo.get("precio_venta").and_then(Value::as_str);
     let moneda = cuerpo
         .get("moneda")
         .and_then(Value::as_str)
@@ -80,15 +76,15 @@ pub async fn publicar(
                 .get("item_id")
                 .and_then(Value::as_str)
                 .unwrap_or_default(),
-            margen,
+            precio_venta,
             moneda,
         )
         .await?;
     Ok((StatusCode::CREATED, Json(oferta)).into_response())
 }
 
-/// `PATCH /api/v2/vendedores/productos/:id`.
-pub async fn cambiar_margen(
+/// PATCH /api/v2/vendedores/productos/:id.
+pub async fn cambiar_precio(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<String>,
@@ -102,15 +98,15 @@ pub async fn cambiar_margen(
         &[CAPACIDAD_CATALOGO_ITEMS],
     )
     .await?;
-    validar(validacion::CAMBIAR_MARGEN, &cuerpo)?;
+    validar(validacion::CAMBIAR_PRECIO, &cuerpo)?;
     ok(state
         .ofertas()?
-        .cambiar_margen(
+        .cambiar_precio(
             &id,
             &usuario.user_id,
             cuerpo
-                .get("margen")
-                .and_then(Value::as_i64)
+                .get("precio_venta")
+                .and_then(Value::as_str)
                 .unwrap_or_default(),
         )
         .await?)

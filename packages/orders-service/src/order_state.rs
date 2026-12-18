@@ -23,25 +23,32 @@ pub const TIPOS_ORDEN: [&str; 4] = ["compra", "reserva", "cotizacion", "orden_se
 pub const FULFILLMENTS: [&str; 5] = ["delivery", "pickup", "onsite", "digital", "none"];
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+
 pub struct ItemOrden {
     pub oferta_id: String,
     pub sku: String,
     pub producto_nombre: String,
     pub cantidad: i64,
     pub precio_unitario_cents: i64,
+    /// Precio base del principal, solo disponible durante el checkout.
+    #[serde(default, skip_serializing)]
+    pub precio_base_unitario_cents: i64,
     #[serde(default)]
     pub descuento_cents: i64,
+    /// Porción del cupón asignada a esta línea, excluida de impuestos y margen.
+    #[serde(default)]
+    pub descuento_cupon_cents: i64,
     /// Impuesto de la línea en centavos (snapshot al crear la orden).
     #[serde(default)]
     pub impuesto_cents: i64,
     /// Tasa aplicada en puntos base: 1500 = 15 %.
     #[serde(default)]
     pub tasa_impuesto_bps: i64,
-    /// Código de tasa de la región (`GENERAL`, `EXENTA`, …).
+    /// Código de tasa de la región (GENERAL, EXENTA, …).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub impuesto_codigo: Option<String>,
     /// Total final de la línea, con descuento de cupón e IVA según la
-    /// configuración fiscal. `0` en órdenes antiguas.
+    /// configuración fiscal. 0 en órdenes antiguas.
     #[serde(default)]
     pub total_linea_cents: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -52,6 +59,12 @@ pub struct ItemOrden {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub negocio_id: Option<String>,
     pub participacion_porcentaje: Option<i64>,
+    /// Tasa de participación del principal sobre el margen neto, en puntos base.
+    #[serde(default)]
+    pub participacion_empresa_bps: i64,
+    /// Monto de la participación del principal, después de descuentos y antes de impuestos.
+    #[serde(default)]
+    pub participacion_empresa_cents: i64,
     #[serde(default = "comision_por_defecto")]
     pub comision: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]

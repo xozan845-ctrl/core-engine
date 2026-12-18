@@ -34,12 +34,14 @@ pub struct EstadoCuenta {
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+
 pub struct VentaEmpresa {
     pub order_id: String,
     pub negocio_id: Option<String>,
     pub venta: String,
     pub comision: String,
     pub monto_empresario: String,
+    pub participacion_empresa: String,
     pub estado: String,
     pub fecha: String,
 }
@@ -135,6 +137,7 @@ fn venta_empresa(comision: &Comision) -> VentaEmpresa {
         venta: money::string(comision.venta_cents),
         comision: money::string(comision.comision_cents),
         monto_empresario: money::string(comision.monto_empresario_cents.unwrap_or(0)),
+        participacion_empresa: money::string(comision.participacion_empresa_cents),
         estado: comision.estado.clone(),
         fecha: comision.creado_en.clone(),
     }
@@ -185,7 +188,7 @@ impl VentasPort for Ventas {
         let comisiones = sqlx::query(
             "SELECT id, order_id, linea_clave, empresa_id, negocio_id, tienda_id, vendedor_id, venta_cents,
                     comision_cents, monto_vendedor_cents, monto_empresario_cents,
-                    participacion_porcentaje, estado, creado_en
+                    participacion_empresa_cents, participacion_porcentaje, estado, creado_en
              FROM commissions.comisiones WHERE empresa_id = $1
                AND ($2::uuid IS NULL OR negocio_id = $2::uuid)
              ORDER BY creado_en DESC LIMIT 200",
@@ -231,7 +234,12 @@ impl VentasPort for Ventas {
         let pendientes = comisiones
             .iter()
             .filter(|comision| comision.estado == "acreditada")
-            .map(|comision| comision.monto_empresario_cents.unwrap_or(0))
+            .map(|comision| {
+                comision
+                    .monto_empresario_cents
+                    .unwrap_or(0)
+                    .saturating_add(comision.participacion_empresa_cents)
+            })
             .sum::<i64>();
         Ok(EstadoCuentaEmpresa {
             empresa_id: empresa_id.to_string(),
@@ -284,6 +292,7 @@ mod tests {
             comision_cents: comision,
             monto_vendedor_cents: vendedor,
             monto_empresario_cents: Some(empresario),
+            participacion_empresa_cents: 1_234,
             participacion_porcentaje: Some(60),
             estado: estado.into(),
             creado_en: "2026-09-10T00:00:00.000Z".into(),
@@ -308,11 +317,13 @@ mod tests {
 
     #[test]
     fn debe_formatear_la_venta_de_la_empresa() {
-        let venta = venta_empresa(&comision("liquidada", 50_000, 6_000, 0, 5_400));
-        assert_eq!(venta.venta, "500.00");
-        assert_eq!(venta.comision, "60.00");
-        assert_eq!(venta.monto_empresario, "54.00");
+        let venta = venta_empresa(&comision("liquidada", 12_500, 1_500, 6_600, 4_400));
+        assert_eq!(venta.venta, "125.00");
+        assert_eq!(venta.comision, "15.00");
+        assert_eq!(venta.monto_empresario, "44.00");
+        assert_eq!(venta.participacion_empresa, "12.34");
         assert_eq!(venta.estado, "liquidada");
+        assert_eq!(venta.negocio_id.as_deref(), Some("n-1"));
     }
 
     #[test]

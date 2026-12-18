@@ -21,6 +21,7 @@ pub struct SuscripcionesPlataforma {
     empresas_gratis: i64,
     negocios_gratis: i64,
     tiendas_gratis: i64,
+    almacenes_gratis: i64,
 }
 
 impl SuscripcionesPlataforma {
@@ -30,6 +31,7 @@ impl SuscripcionesPlataforma {
         empresas_gratis: i64,
         negocios_gratis: i64,
         tiendas_gratis: i64,
+        almacenes_gratis: i64,
     ) -> Self {
         Self {
             db,
@@ -37,6 +39,7 @@ impl SuscripcionesPlataforma {
             empresas_gratis: empresas_gratis.max(0),
             negocios_gratis: negocios_gratis.max(0),
             tiendas_gratis: tiendas_gratis.max(0),
+            almacenes_gratis: almacenes_gratis.max(0),
         }
     }
 
@@ -352,6 +355,28 @@ impl SuscripcionesPlataforma {
             format!(
                 "Para operar más de {} tiendas en la capa gratuita se requiere la suscripción mensual de la plataforma.",
                 self.tiendas_gratis
+            ),
+            &plan,
+        ))
+    }
+
+    /// Exige plan activo cuando la empresa supera el cupo gratuito de almacenes.
+    pub async fn exigir_almacen_extra(
+        &self,
+        empresa_id: &str,
+        cantidad_actual: i64,
+    ) -> Result<(), ApiError> {
+        if cantidad_actual < self.almacenes_gratis {
+            return Ok(());
+        }
+        if self.activa_para_empresa(empresa_id).await? {
+            return Ok(());
+        }
+        let plan = self.plan().await?;
+        Err(error_expansion(
+            format!(
+                "Para operar más de {} almacenes en la capa gratuita se requiere la suscripción mensual de la plataforma.",
+                self.almacenes_gratis
             ),
             &plan,
         ))
