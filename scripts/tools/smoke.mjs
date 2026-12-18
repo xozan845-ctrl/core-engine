@@ -757,11 +757,11 @@ async function main() {
     async () => {
       const r = await api('GET', '/api/v2/vendedores/me/ventas', null, tokenVendedor);
       const data = r.json?.data ?? r.json;
-      return data?.comisiones_pendientes === '2024.00' ? data : null;
+      return data?.comisiones_pendientes === '2003.00' ? data : null;
     },
-    'neto pendiente 2x1150 - 12% = 2024.00',
+    'neto pendiente 2x1150 - 12% - 7% del margen = 2003.00',
   );
-  ok('comisión pendiente de 2024.00');
+  ok('neto pendiente de 2003.00');
 
   paso('Corte de liquidación quincenal (RN-07, días 1 y 15)');
   const corte = await api('POST', '/api/v2/admin/liquidaciones/corte', null, tokenAdmin);
