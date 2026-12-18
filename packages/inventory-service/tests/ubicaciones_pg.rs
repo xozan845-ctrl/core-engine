@@ -549,57 +549,6 @@ async fn debe_rechazar_operaciones_invalidas_de_ubicaciones() {
 }
 
 #[tokio::test]
-async fn debe_aplicar_el_cupo_de_dos_almacenes_a_creaciones_concurrentes() {
-    let ctx = preparar().await;
-    let existentes_iniciales: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM inventory.ubicaciones WHERE empresa_id = $1::uuid AND activo",
-    )
-    .bind(EMPRESA)
-    .fetch_one(ctx.db.pool())
-    .await
-    .expect("contar almacenes iniciales");
-    let entrada_a = json!({"codigo": "simultanea-a", "nombre": "Bodega A", "tipo": "bodega"});
-    let entrada_b = json!({"codigo": "simultanea-b", "nombre": "Bodega B", "tipo": "bodega"});
-    let entrada_c = json!({"codigo": "simultanea-c", "nombre": "Bodega C", "tipo": "bodega"});
-    let (a, b, c) = tokio::join!(
-        ctx.ubicaciones.crear(EMPRESA, None, &entrada_a),
-        ctx.ubicaciones.crear(EMPRESA, None, &entrada_b),
-        ctx.ubicaciones.crear(EMPRESA, None, &entrada_c),
-    );
-    let resultados = [a, b, c];
-    let creadas = resultados
-        .iter()
-        .filter(|resultado| resultado.is_ok())
-        .count();
-    let errores = resultados
-        .iter()
-        .filter_map(|resultado| resultado.as_ref().err())
-        .map(|error| error.codigo.clone())
-        .collect::<Vec<_>>();
-    assert_eq!(
-        creadas, 2,
-        "existentes iniciales={existentes_iniciales}; errores={errores:?}"
-    );
-    assert_eq!(
-        resultados
-            .iter()
-            .filter_map(|resultado| resultado.as_ref().err())
-            .filter(|error| error.codigo == "SUSCRIPCION_REQUERIDA")
-            .count(),
-        1
-    );
-
-    let activas: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM inventory.ubicaciones WHERE empresa_id = $1::uuid AND activo",
-    )
-    .bind(EMPRESA)
-    .fetch_one(ctx.db.pool())
-    .await
-    .expect("contar almacenes");
-    assert_eq!(activas, 2);
-}
-
-#[tokio::test]
 async fn debe_revalidar_el_cupo_al_reactivar_una_ubicacion() {
     let ctx = preparar().await;
     let principal = ctx
@@ -684,5 +633,56 @@ async fn debe_revalidar_el_cupo_al_reactivar_una_ubicacion() {
     .fetch_one(ctx.db.pool())
     .await
     .expect("contar activas final");
+    assert_eq!(activas, 2);
+}
+
+#[tokio::test]
+async fn debe_aplicar_el_cupo_de_dos_almacenes_a_creaciones_concurrentes() {
+    let ctx = preparar().await;
+    let existentes_iniciales: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM inventory.ubicaciones WHERE empresa_id = $1::uuid AND activo",
+    )
+    .bind(EMPRESA)
+    .fetch_one(ctx.db.pool())
+    .await
+    .expect("contar almacenes iniciales");
+    let entrada_a = json!({"codigo": "simultanea-a", "nombre": "Bodega A", "tipo": "bodega"});
+    let entrada_b = json!({"codigo": "simultanea-b", "nombre": "Bodega B", "tipo": "bodega"});
+    let entrada_c = json!({"codigo": "simultanea-c", "nombre": "Bodega C", "tipo": "bodega"});
+    let (a, b, c) = tokio::join!(
+        ctx.ubicaciones.crear(EMPRESA, None, &entrada_a),
+        ctx.ubicaciones.crear(EMPRESA, None, &entrada_b),
+        ctx.ubicaciones.crear(EMPRESA, None, &entrada_c),
+    );
+    let resultados = [a, b, c];
+    let creadas = resultados
+        .iter()
+        .filter(|resultado| resultado.is_ok())
+        .count();
+    let errores = resultados
+        .iter()
+        .filter_map(|resultado| resultado.as_ref().err())
+        .map(|error| error.codigo.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        creadas, 2,
+        "existentes iniciales={existentes_iniciales}; errores={errores:?}"
+    );
+    assert_eq!(
+        resultados
+            .iter()
+            .filter_map(|resultado| resultado.as_ref().err())
+            .filter(|error| error.codigo == "SUSCRIPCION_REQUERIDA")
+            .count(),
+        1
+    );
+
+    let activas: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM inventory.ubicaciones WHERE empresa_id = $1::uuid AND activo",
+    )
+    .bind(EMPRESA)
+    .fetch_one(ctx.db.pool())
+    .await
+    .expect("contar almacenes");
     assert_eq!(activas, 2);
 }
