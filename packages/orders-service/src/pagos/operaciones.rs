@@ -5,7 +5,61 @@ use serde_json::json;
 
 impl Pagos {
     pub async fn confirmar(&self, pago_id: &str, actor_id: &str) -> Result<Pago, ApiError> {
+        let mut tx = self
+            .db
+            .transaccion_servicio()
+            .await
+            .map_err(crate::event_store::error_db)?;
+        let pendiente_stock: Option<(String, String)> = sqlx::query_as(
+            "SELECT p.order_id::text, v.estado
+               FROM orders.pagos p
+               JOIN orders.orden_vista v ON v.id = p.order_id
+              WHERE p.id = $1::uuid",
+        )
+        .bind(pago_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(crate::event_store::error_db)?;
+        tx.commit().await.map_err(crate::event_store::error_db)?;
+        if let Some((order_id, estado)) = pendiente_stock {
+            if estado == "creada" {
+                self.exigir_reserva_stock(&order_id).await?;
+            }
+        }
         self.procesar(pago_id, "confirmado", "", actor_id).await
+    }
+
+    pub async fn reserva_stock_confirmada(&self, order_id: &str) -> Result<bool, ApiError> {
+        let order_uuid = crate::event_store::parsear_uuid(order_id)?;
+        let mut tx = self
+            .db
+            .transaccion_servicio()
+            .await
+            .map_err(crate::event_store::error_db)?;
+        let existe: bool = sqlx::query_scalar(
+            "SELECT EXISTS (
+               SELECT 1 FROM orders.reservas_stock WHERE order_id = $1::uuid
+             )",
+        )
+        .bind(order_uuid)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(crate::event_store::error_db)?;
+        tx.commit().await.map_err(crate::event_store::error_db)?;
+        Ok(existe)
+    }
+
+    /// La confirmación de pago no puede adelantar una orden cuya reserva de
+    /// stock sigue pendiente; si falta, inventory la cancelará en `stock.fallido`.
+    pub async fn exigir_reserva_stock(&self, order_id: &str) -> Result<(), ApiError> {
+        if self.reserva_stock_confirmada(order_id).await? {
+            return Ok(());
+        }
+        Err(ApiError::nueva(
+            "STOCK_NO_RESERVADO",
+            "La orden aun no tiene la reserva de stock confirmada.",
+            axum::http::StatusCode::CONFLICT,
+        ))
     }
 
     pub async fn rechazar(

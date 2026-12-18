@@ -518,6 +518,10 @@ async fn provisionar(url: &str) {
           tipo text NOT NULL,
           procesado_en timestamptz NOT NULL DEFAULT NOW()
         );
+        CREATE TABLE orders.reservas_stock (
+          order_id uuid PRIMARY KEY,
+          reservado_en timestamptz NOT NULL DEFAULT NOW()
+        );
         CREATE TABLE orders.entregas_digitales (
           id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
           empresa_id uuid NOT NULL,
@@ -1584,6 +1588,16 @@ async fn debe_conciliar_un_pago_de_tilopay_aprobado() {
         .expect("orden");
     assert_eq!(orden.estado, "creada");
     assert!(orden.pago_url.is_some());
+    // Simula `stock.reservado` de inventory antes de la confirmación de la
+    // pasarela (la orden sigue `creada` hasta que el pago se aprueba).
+    sqlx::query(
+        "INSERT INTO orders.reservas_stock (order_id)
+         VALUES ($1::uuid) ON CONFLICT (order_id) DO NOTHING",
+    )
+    .bind(Uuid::parse_str(&orden.id).expect("uuid"))
+    .execute(db.pool())
+    .await
+    .expect("marcador reserva stock");
 
     let pagos_conciliacion = Arc::new(Pagos::con_proveedor(Arc::clone(&db), proveedor));
     let conciliacion = ConciliacionPagos::nueva(
@@ -1827,6 +1841,144 @@ async fn debe_dejar_pendiente_el_pago_manual_hasta_confirmacion() {
         .expect("vista")
         .expect("existe");
     assert_eq!(vista.estado, "creada");
+    let reservas: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*)::bigint FROM orders.reservas_stock WHERE order_id = $1::uuid",
+    )
+    .bind(Uuid::parse_str(&orden.id).expect("uuid"))
+    .fetch_one(db.pool())
+    .await
+    .expect("reserva");
+    assert_eq!(reservas, 1);
+}
+
+#[tokio::test]
+async fn no_debe_confirmar_pago_sin_reserva_de_stock() {
+    use orders_service::pagos_flujo::FlujoPagos;
+
+    let _guard = DB_LOCK.lock().await;
+    let Some(db) = con_bd().await else { return };
+    let (checkout, _, _) = infra(Arc::clone(&db), 10);
+    let orden = checkout
+        .ejecutar(&compra_con_metodo(1, "efectivo"), COMPRADOR)
+        .await
+        .expect("orden");
+    let pagos = Arc::new(Pagos::nueva(Arc::clone(&db)));
+    let pago_id: Uuid = sqlx::query_scalar("SELECT id FROM orders.pagos WHERE order_id = $1::uuid")
+        .bind(Uuid::parse_str(&orden.id).expect("uuid"))
+        .fetch_one(db.pool())
+        .await
+        .expect("pago id");
+    let pago = pagos
+        .obtener(&pago_id.to_string())
+        .await
+        .expect("obtener pago")
+        .expect("pago");
+    let flujo = FlujoPagos::nuevo(Arc::clone(&checkout));
+
+    let error = pagos
+        .confirmar(&pago_id.to_string(), COMPRADOR)
+        .await
+        .expect_err("confirmar pago sin stock");
+    assert_eq!(error.codigo, "STOCK_NO_RESERVADO");
+    assert_eq!(error.status, axum::http::StatusCode::CONFLICT);
+    let estado_pago: String =
+        sqlx::query_scalar("SELECT estado FROM orders.pagos WHERE id = $1::uuid")
+            .bind(pago_id)
+            .fetch_one(db.pool())
+            .await
+            .expect("estado pago");
+    assert_eq!(estado_pago, "pendiente");
+    let error_flujo = flujo
+        .confirmar(&pago, COMPRADOR)
+        .await
+        .expect_err("avanzar orden sin stock");
+    assert_eq!(error_flujo.codigo, "STOCK_NO_RESERVADO");
+    let vista = OrderViewRepository
+        .encontrar(&db, &orden.id)
+        .await
+        .expect("vista")
+        .expect("existe");
+    assert_eq!(vista.estado, "creada");
+
+    let consumer = PedidosConsumer::nuevo(Arc::clone(&db), Arc::clone(&checkout));
+    consumer
+        .manejar(json!({
+            "event_id": Uuid::new_v4().to_string(),
+            "tipo": STOCK_RESERVADO,
+            "data": {"order_id": orden.id}
+        }))
+        .await
+        .expect("stock reservado");
+    pagos
+        .confirmar(&pago_id.to_string(), COMPRADOR)
+        .await
+        .expect("confirmar pago con reserva");
+    flujo
+        .confirmar(&pago, COMPRADOR)
+        .await
+        .expect("avanzar orden con reserva");
+    let vista = OrderViewRepository
+        .encontrar(&db, &orden.id)
+        .await
+        .expect("vista")
+        .expect("existe");
+    assert_eq!(vista.estado, "pagada");
+}
+
+#[tokio::test]
+async fn debe_resolver_concurrencia_entre_confirmacion_y_reserva_de_stock() {
+    use orders_service::pagos_flujo::FlujoPagos;
+
+    let _guard = DB_LOCK.lock().await;
+    let Some(db) = con_bd().await else { return };
+    let (checkout, _, _) = infra(Arc::clone(&db), 10);
+    let orden = checkout
+        .ejecutar(&compra_con_metodo(1, "efectivo"), COMPRADOR)
+        .await
+        .expect("orden");
+    let pagos = Arc::new(Pagos::nueva(Arc::clone(&db)));
+    let pago_id: Uuid = sqlx::query_scalar("SELECT id FROM orders.pagos WHERE order_id = $1::uuid")
+        .bind(Uuid::parse_str(&orden.id).expect("uuid"))
+        .fetch_one(db.pool())
+        .await
+        .expect("pago id");
+    let pago = pagos
+        .obtener(&pago_id.to_string())
+        .await
+        .expect("obtener pago")
+        .expect("pago");
+    let consumer = PedidosConsumer::nuevo(Arc::clone(&db), Arc::clone(&checkout));
+    let flujo = FlujoPagos::nuevo(Arc::clone(&checkout));
+    let evento = json!({
+        "event_id": Uuid::new_v4().to_string(),
+        "tipo": STOCK_RESERVADO,
+        "data": {"order_id": orden.id}
+    });
+
+    let (consumo, confirmacion) =
+        tokio::join!(consumer.manejar(evento), flujo.confirmar(&pago, COMPRADOR),);
+    consumo.expect("consumidor de stock");
+    if let Err(error) = confirmacion {
+        assert_eq!(error.codigo, "STOCK_NO_RESERVADO");
+        flujo
+            .confirmar(&pago, COMPRADOR)
+            .await
+            .expect("reintento de confirmacion tras reserva");
+    }
+    let vista = OrderViewRepository
+        .encontrar(&db, &orden.id)
+        .await
+        .expect("vista")
+        .expect("existe");
+    assert_eq!(vista.estado, "pagada");
+    let reservas: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*)::bigint FROM orders.reservas_stock WHERE order_id = $1::uuid",
+    )
+    .bind(Uuid::parse_str(&orden.id).expect("uuid"))
+    .fetch_one(db.pool())
+    .await
+    .expect("reserva");
+    assert_eq!(reservas, 1);
 }
 
 #[tokio::test]
@@ -2708,7 +2860,7 @@ async fn debe_aplicar_idempotencia_a_la_confirmacion_de_pago() {
     let _guard = DB_LOCK.lock().await;
     let Some(db) = con_bd().await else { return };
     let router = router_completo(Arc::clone(&db), 10).await;
-    let (order_id, pago_id) = crear_orden_manual(router.clone()).await;
+    let (order_id, pago_id) = crear_orden_manual(router.clone(), &db).await;
 
     let peticion = || {
         let mut request = Request::post(format!("/api/v2/admin/pagos/{pago_id}/confirmar"))
@@ -3005,7 +3157,7 @@ async fn debe_gestionar_metodos_de_pago() {
     assert_eq!(actualizado["data"]["activo"], false);
 }
 
-async fn crear_orden_manual(router: axum::Router) -> (String, String) {
+async fn crear_orden_manual_sin_reserva(router: axum::Router) -> (String, String) {
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
     use tower::ServiceExt;
@@ -3042,6 +3194,21 @@ async fn crear_orden_manual(router: axum::Router) -> (String, String) {
         .as_str()
         .expect("pago id")
         .to_string();
+    (order_id, pago_id)
+}
+
+async fn crear_orden_manual(router: axum::Router, db: &Db) -> (String, String) {
+    let (order_id, pago_id) = crear_orden_manual_sin_reserva(router).await;
+    // Simula `stock.reservado` de inventory: la reserva quedó confirmada y la
+    // orden sigue `creada` hasta que se confirme el pago manual.
+    sqlx::query(
+        "INSERT INTO orders.reservas_stock (order_id)
+         VALUES ($1::uuid) ON CONFLICT (order_id) DO NOTHING",
+    )
+    .bind(Uuid::parse_str(&order_id).expect("uuid"))
+    .execute(db.pool())
+    .await
+    .expect("marcador reserva stock");
     (order_id, pago_id)
 }
 
@@ -3181,7 +3348,7 @@ async fn debe_confirmar_y_rechazar_pagos_manuales() {
     let Some(db) = con_bd().await else { return };
     let router = router_completo(Arc::clone(&db), 10).await;
 
-    let (order_id, pago_id) = crear_orden_manual(router.clone()).await;
+    let (order_id, pago_id) = crear_orden_manual(router.clone(), &db).await;
     let mut request = Request::post(format!("/api/v2/admin/pagos/{pago_id}/confirmar"));
     for (clave, valor) in headers_admin() {
         request = request.header(clave, valor);
@@ -3207,7 +3374,7 @@ async fn debe_confirmar_y_rechazar_pagos_manuales() {
     let orden = json_de(response).await;
     assert_eq!(orden["data"]["estado"], "pagada");
 
-    let (order_id, pago_id) = crear_orden_manual(router.clone()).await;
+    let (order_id, pago_id) = crear_orden_manual(router.clone(), &db).await;
     let mut request = Request::post(format!("/api/v2/admin/pagos/{pago_id}/rechazar"))
         .header("content-type", "application/json");
     for (clave, valor) in headers_admin() {
@@ -3305,7 +3472,7 @@ async fn debe_reembolsar_conciliar_y_contracargar_por_http() {
     let pago = json_de(response).await;
     assert!(pago["data"]["conciliado_en"].is_string());
 
-    let (_, pago_contracargo) = crear_orden_manual(router.clone()).await;
+    let (_, pago_contracargo) = crear_orden_manual(router.clone(), &db).await;
     let mut request = Request::post(format!(
         "/api/v2/admin/pagos/{pago_contracargo}/contracargo"
     ))
@@ -3346,7 +3513,7 @@ async fn debe_procesar_un_webhook_de_pago_con_firma_hmac() {
     let _guard = DB_LOCK.lock().await;
     let Some(db) = con_bd().await else { return };
     let router = router_completo(Arc::clone(&db), 10).await;
-    let (order_id, pago_id) = crear_orden_manual(router.clone()).await;
+    let (order_id, pago_id) = crear_orden_manual(router.clone(), &db).await;
     let timestamp = chrono::Utc::now().timestamp().to_string();
     let cuerpo = format!(r#"{{"pago_id":"{pago_id}","estado":"confirmado"}}"#);
 
@@ -3385,6 +3552,71 @@ async fn debe_procesar_un_webhook_de_pago_con_firma_hmac() {
         .expect("response");
     let orden = json_de(response).await;
     assert_eq!(orden["data"]["estado"], "pagada");
+}
+
+#[tokio::test]
+async fn debe_rechazar_confirmacion_manual_sin_reserva_de_stock_por_http() {
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+    let _guard = DB_LOCK.lock().await;
+    let Some(db) = con_bd().await else { return };
+    let router = router_completo(Arc::clone(&db), 10).await;
+
+    let (order_id, pago_id) = crear_orden_manual_sin_reserva(router.clone()).await;
+    let mut request = Request::post(format!("/api/v2/admin/pagos/{pago_id}/confirmar"));
+    for (clave, valor) in headers_admin() {
+        request = request.header(clave, valor);
+    }
+    let response = router
+        .clone()
+        .oneshot(request.body(Body::empty()).expect("request"))
+        .await
+        .expect("response");
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let error = json_de(response).await;
+    assert_eq!(error["codigo"], "STOCK_NO_RESERVADO");
+
+    let estado: (String, String) = sqlx::query_as(
+        "SELECT v.estado, p.estado
+           FROM orders.orden_vista v
+           JOIN orders.pagos p ON p.order_id = v.id
+          WHERE v.id = $1::uuid",
+    )
+    .bind(Uuid::parse_str(&order_id).expect("uuid"))
+    .fetch_one(db.pool())
+    .await
+    .expect("estado orden y pago");
+    assert_eq!(estado, ("creada".to_string(), "pendiente".to_string()));
+
+    sqlx::query(
+        "INSERT INTO orders.reservas_stock (order_id)
+         VALUES ($1::uuid) ON CONFLICT (order_id) DO NOTHING",
+    )
+    .bind(Uuid::parse_str(&order_id).expect("uuid"))
+    .execute(db.pool())
+    .await
+    .expect("marcador reserva");
+
+    let mut request = Request::post(format!("/api/v2/admin/pagos/{pago_id}/confirmar"));
+    for (clave, valor) in headers_admin() {
+        request = request.header(clave, valor);
+    }
+    let response = router
+        .clone()
+        .oneshot(request.body(Body::empty()).expect("request"))
+        .await
+        .expect("response");
+    assert_eq!(response.status(), StatusCode::OK);
+    let pago = json_de(response).await;
+    assert_eq!(pago["data"]["estado"], "confirmado");
+    let estado: String =
+        sqlx::query_scalar("SELECT estado FROM orders.orden_vista WHERE id = $1::uuid")
+            .bind(Uuid::parse_str(&order_id).expect("uuid"))
+            .fetch_one(db.pool())
+            .await
+            .expect("estado orden");
+    assert_eq!(estado, "pagada");
 }
 
 #[tokio::test]
