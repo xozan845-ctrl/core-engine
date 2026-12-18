@@ -558,9 +558,9 @@ async fn debe_aplicar_el_cupo_de_dos_almacenes_a_creaciones_concurrentes() {
     .fetch_one(ctx.db.pool())
     .await
     .expect("contar almacenes iniciales");
-    let entrada_a = json!({"codigo": "simultanea-a", "nombre": "A", "tipo": "bodega"});
-    let entrada_b = json!({"codigo": "simultanea-b", "nombre": "B", "tipo": "bodega"});
-    let entrada_c = json!({"codigo": "simultanea-c", "nombre": "C", "tipo": "bodega"});
+    let entrada_a = json!({"codigo": "simultanea-a", "nombre": "Bodega A", "tipo": "bodega"});
+    let entrada_b = json!({"codigo": "simultanea-b", "nombre": "Bodega B", "tipo": "bodega"});
+    let entrada_c = json!({"codigo": "simultanea-c", "nombre": "Bodega C", "tipo": "bodega"});
     let (a, b, c) = tokio::join!(
         ctx.ubicaciones.crear(EMPRESA, None, &entrada_a),
         ctx.ubicaciones.crear(EMPRESA, None, &entrada_b),
