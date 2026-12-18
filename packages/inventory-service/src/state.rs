@@ -47,7 +47,13 @@ impl AppState {
         outbox: Option<Arc<Outbox>>,
     ) -> Self {
         let inventario = Arc::new(Inventario::nueva(Arc::clone(&db), outbox.clone()));
-        let ubicaciones = Arc::new(Ubicaciones::nueva(Arc::clone(&db), outbox.clone()));
+        let ubicaciones = Arc::new(
+            Ubicaciones::nueva(Arc::clone(&db), outbox.clone()).con_identity(
+                config.identity_service_url.clone(),
+                config.internal_api_key.clone(),
+                config.internal_request_timeout_ms,
+            ),
+        );
         let movimientos = Arc::new(Movimientos::nueva(Arc::clone(&db), outbox));
         Self {
             config: Arc::new(config),

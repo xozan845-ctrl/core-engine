@@ -42,6 +42,9 @@ Este archivo registra decisiones técnicas deliberadas que se apartan del texto 
 - **Contexto**: `Money.aplicarMargen` aceptaba 100 % en `shared/src/money.ts:58`, pero RN-01 y `MARGEN_MAXIMO = 90` en `constants.ts` exigen 90 %.
 - **Acción**: Cambiado el límite a 90 y mensaje de error acorde. Test unitario actualizado.
 - **Impacto**: Ninguno en producción (los servicios validaban contra `MARGEN_MAXIMO`); el helper compartido ahora es consistente.
+- **Nota (ADR-0058)**: el límite de margen se conserva para la compatibilidad
+  histórica; las ofertas nuevas usan precio de reventa explícito y un mínimo
+  del 115 % del precio base.
 
 ---
 
@@ -1310,7 +1313,7 @@ Este archivo registra decisiones técnicas deliberadas que se apartan del texto 
 
 | Ítem del documento          | Estado  | Nota |
 |----------------------------|---------|------|
-| RN-01 (margen 0-90)        | ✅      | helper y servicios alineados |
+| RN-01 (margen 0-90)        | ✅      | compatibilidad histórica; ofertas nuevas: ADR-0058 |
 | RN-02 (oferta agotada)     | ✅      | consumidor `stock.updated` vivo |
 | RN-03 (descuento atómico)  | ✅      | transacción catalog + evento |
 | RN-04 (comisión 12 %)      | ✅      | `Money.comision(0.12)` |

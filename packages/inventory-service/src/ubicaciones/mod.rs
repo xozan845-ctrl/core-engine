@@ -8,6 +8,8 @@
 use crate::db::{fila_a_json, interno, Db};
 use crate::errors::ApiError;
 use crate::outbox::Outbox;
+
+mod limite_almacenes;
 use serde_json::{json, Map, Value};
 use sqlx::Row;
 use std::sync::Arc;
@@ -23,6 +25,10 @@ const COLUMNAS: &str =
 pub struct Ubicaciones {
     db: Arc<Db>,
     outbox: Option<Arc<Outbox>>,
+    identity_url: Option<String>,
+    internal_api_key: Option<String>,
+    identity_timeout_ms: u64,
+    http: reqwest::Client,
 }
 
 struct ItemVerificado {
@@ -35,7 +41,26 @@ struct ItemVerificado {
 
 impl Ubicaciones {
     pub fn nueva(db: Arc<Db>, outbox: Option<Arc<Outbox>>) -> Self {
-        Self { db, outbox }
+        Self {
+            db,
+            outbox,
+            identity_url: None,
+            internal_api_key: None,
+            identity_timeout_ms: 3_000,
+            http: reqwest::Client::new(),
+        }
+    }
+
+    pub fn con_identity(
+        mut self,
+        url: String,
+        internal_api_key: Option<String>,
+        timeout_ms: u64,
+    ) -> Self {
+        self.identity_url = Some(url.trim_end_matches('/').to_string());
+        self.internal_api_key = internal_api_key;
+        self.identity_timeout_ms = timeout_ms.max(1);
+        self
     }
 
     pub async fn listar(
@@ -76,16 +101,36 @@ impl Ubicaciones {
         let solicitada = input.get("predeterminada").and_then(Value::as_bool) == Some(true);
 
         let mut tx = self.db.transaccion().await.map_err(interno)?;
-        // La primera ubicación de la empresa es la predeterminada: el trigger
-        // de stock inicial necesita una para sembrar los items nuevos.
-        let existentes: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM inventory.ubicaciones WHERE empresa_id = $1::uuid",
+        let clave_bloqueo = format!("almacenes:{empresa_id}");
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(clave_bloqueo)
+            .execute(&mut *tx)
+            .await
+            .map_err(error_ubicacion)?;
+
+        let existentes_empresa: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM inventory.ubicaciones
+              WHERE empresa_id = $1::uuid AND activo",
         )
         .bind(empresa_id)
         .fetch_one(&mut *tx)
         .await
         .map_err(error_ubicacion)?;
-        let predeterminada = solicitada || existentes == 0;
+        self.exigir_cupo_almacenes(empresa_id, existentes_empresa)
+            .await?;
+
+        let existentes_negocio: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM inventory.ubicaciones
+              WHERE empresa_id = $1::uuid
+                AND negocio_id IS NOT DISTINCT FROM $2::uuid
+                AND activo",
+        )
+        .bind(empresa_id)
+        .bind(negocio_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(error_ubicacion)?;
+        let predeterminada = solicitada || existentes_negocio == 0;
         if predeterminada {
             sqlx::query(
                 "UPDATE inventory.ubicaciones SET predeterminada = false, actualizado_en = NOW()

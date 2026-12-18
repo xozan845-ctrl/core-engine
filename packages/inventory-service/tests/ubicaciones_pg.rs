@@ -37,8 +37,6 @@ async fn preparar() -> Contexto {
 #[tokio::test]
 async fn debe_absorber_stock_en_la_primera_ubicacion_y_transferir() {
     let ctx = preparar().await;
-    crear_item(&ctx.db, ITEM, "SKU-UBI", 10, 1000).await;
-
     let central = ctx
         .ubicaciones
         .crear(
@@ -49,19 +47,6 @@ async fn debe_absorber_stock_en_la_primera_ubicacion_y_transferir() {
         .await
         .expect("central");
     let central_id = central["id"].as_str().expect("id").to_string();
-
-    let detalle = ctx
-        .ubicaciones
-        .stock_por_item(EMPRESA, ITEM)
-        .await
-        .expect("stock item");
-    assert_eq!(detalle["stock_total"], 10);
-    assert_eq!(detalle["total_ubicaciones"], 10);
-    assert_eq!(detalle["ubicaciones"][0]["stock"], 10);
-    let principal_id = detalle["ubicaciones"][0]["ubicacion_id"]
-        .as_str()
-        .expect("principal")
-        .to_string();
 
     let sucursal = ctx
         .ubicaciones
@@ -74,19 +59,20 @@ async fn debe_absorber_stock_en_la_primera_ubicacion_y_transferir() {
         .expect("sucursal");
     let sucursal_id = sucursal["id"].as_str().expect("id").to_string();
 
-    ctx.ubicaciones
-        .transferir(
-            EMPRESA,
-            None,
-            &json!({
-                "item_id": ITEM,
-                "origen_id": principal_id,
-                "destino_id": central_id,
-                "cantidad": 10
-            }),
-        )
+    crear_item(&ctx.db, ITEM, "SKU-UBI", 10, 1000).await;
+
+    let detalle = ctx
+        .ubicaciones
+        .stock_por_item(EMPRESA, ITEM)
         .await
-        .expect("traslado inicial");
+        .expect("stock item");
+    assert_eq!(detalle["stock_total"], 10);
+    assert_eq!(detalle["total_ubicaciones"], 10);
+    assert_eq!(detalle["ubicaciones"][0]["stock"], 10);
+    assert_eq!(
+        detalle["ubicaciones"][0]["ubicacion_id"].as_str(),
+        Some(central_id.as_str())
+    );
 
     let traslado = ctx
         .ubicaciones
@@ -125,7 +111,6 @@ async fn debe_absorber_stock_en_la_primera_ubicacion_y_transferir() {
 #[tokio::test]
 async fn debe_rechazar_un_traslado_sin_stock_suficiente() {
     let ctx = preparar().await;
-    crear_item(&ctx.db, ITEM, "SKU-UBI-2", 2, 1000).await;
     let a = ctx
         .ubicaciones
         .crear(
@@ -144,6 +129,7 @@ async fn debe_rechazar_un_traslado_sin_stock_suficiente() {
         )
         .await
         .expect("b");
+    crear_item(&ctx.db, ITEM, "SKU-UBI-2", 2, 1000).await;
     let error = ctx
         .ubicaciones
         .transferir(
@@ -560,4 +546,42 @@ async fn debe_rechazar_operaciones_invalidas_de_ubicaciones() {
         .await
         .expect_err("sin inventario");
     assert_eq!(error.codigo, "INVENTARIO_NO_APLICA");
+}
+
+#[tokio::test]
+async fn debe_aplicar_el_cupo_de_dos_almacenes_a_creaciones_concurrentes() {
+    let ctx = preparar().await;
+    let entrada_a = json!({"codigo": "simultanea-a", "nombre": "A", "tipo": "bodega"});
+    let entrada_b = json!({"codigo": "simultanea-b", "nombre": "B", "tipo": "bodega"});
+    let entrada_c = json!({"codigo": "simultanea-c", "nombre": "C", "tipo": "bodega"});
+    let (a, b, c) = tokio::join!(
+        ctx.ubicaciones.crear(EMPRESA, None, &entrada_a),
+        ctx.ubicaciones.crear(EMPRESA, None, &entrada_b),
+        ctx.ubicaciones.crear(EMPRESA, None, &entrada_c),
+    );
+    let resultados = [a, b, c];
+    assert_eq!(
+        resultados
+            .iter()
+            .filter(|resultado| resultado.is_ok())
+            .count(),
+        2
+    );
+    assert_eq!(
+        resultados
+            .iter()
+            .filter_map(|resultado| resultado.as_ref().err())
+            .filter(|error| error.codigo == "SUSCRIPCION_REQUERIDA")
+            .count(),
+        1
+    );
+
+    let activas: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM inventory.ubicaciones WHERE empresa_id = $1::uuid AND activo",
+    )
+    .bind(EMPRESA)
+    .fetch_one(ctx.db.pool())
+    .await
+    .expect("contar almacenes");
+    assert_eq!(activas, 2);
 }
