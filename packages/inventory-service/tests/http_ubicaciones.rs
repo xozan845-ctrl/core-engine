@@ -15,14 +15,31 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use tower::ServiceExt;
 
+async fn identity_service_mock() -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("identity listener");
+    let address = listener.local_addr().expect("identity address");
+    let app = axum::Router::new().route(
+        "/internal/plataforma/almacenes/limite",
+        axum::routing::post(|| async { StatusCode::NO_CONTENT }),
+    );
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.expect("identity mock");
+    });
+    format!("http://{address}")
+}
+
 async fn estado() -> (DbLock, AppState, Arc<Db>) {
     let url = url().expect("TEST_DATABASE_URL");
     let guard = provisionar(&url).await;
     let db = db().await;
+    let identity_service_url = identity_service_mock().await;
     let config = Config::from_pairs([
         ("SERVICIO", "inventory-service"),
         ("DATABASE_URL", url.as_str()),
         ("INTERNAL_API_KEY", "secreta"),
+        ("IDENTITY_SERVICE_URL", identity_service_url.as_str()),
     ])
     .expect("config");
     let metrics = Arc::new(Metrics::nueva("inventory-service"));
