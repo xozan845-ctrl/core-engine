@@ -1,6 +1,6 @@
 //! Ofertas: relación vendedor-item con precio final (Tabla 11).
 //!
-//! RN-01: precio venta = base × (1 + margen); RN-02: no se publica con stock
+//! RN-01: precio de reventa >= base × 1.15; RN-02: no se publica con stock
 //! menor a 1. El catálogo maestro se consulta a `item-service` (REST).
 
 use crate::clients::Catalogo;
@@ -14,13 +14,12 @@ use uuid::Uuid;
 pub mod publico;
 pub use publico::{a_oferta_publica, OfertaPublica};
 
-pub const MARGEN_MINIMO: i64 = 0;
-pub const MARGEN_MAXIMO: i64 = 90;
+pub const PORCENTAJE_PRECIO_MINIMO_REVENTA: i64 = 15;
 const URL_IMAGEN_PUBLICA: &str = "/api/v2/storage/public/objetos";
 
 const COLUMNAS_OFERTA: &str = "o.id, o.tienda_id, t.vendedor_id, t.empresa_id, t.negocio_id,
   t.participacion_porcentaje, o.item_type, o.item_id, o.sku,
-  o.producto_nombre, o.atributos, o.imagen_objeto_id, o.margen,
+  o.producto_nombre, o.atributos, o.imagen_objeto_id,
   o.precio_base_cents, o.precio_venta_cents, o.stock, o.estado, o.moneda,
   o.creado_en";
 
@@ -84,17 +83,31 @@ impl Money {
         Self::desde_centavos(enteros.saturating_mul(100).saturating_add(decimales))
     }
 
-    /// RN-01: precio final = base × (1 + margen).
-    pub fn aplicar_margen(&self, margen: i64) -> Result<Self, ApiError> {
-        if !(MARGEN_MINIMO..=MARGEN_MAXIMO).contains(&margen) {
+    pub fn precio_minimo_reventa(&self) -> Result<Self, ApiError> {
+        let centavos =
+            (i128::from(self.centavos) * i128::from(100 + PORCENTAJE_PRECIO_MINIMO_REVENTA) + 50)
+                / 100;
+        let centavos = i64::try_from(centavos).map_err(|_| {
+            ApiError::dominio(
+                "MONTO_INVALIDO",
+                "El precio mínimo excede el límite permitido.",
+            )
+        })?;
+        Self::desde_centavos(centavos)
+    }
+
+    pub fn validar_precio_reventa(&self, precio: Self) -> Result<Self, ApiError> {
+        let minimo = self.precio_minimo_reventa()?;
+        if precio.centavos < minimo.centavos {
             return Err(ApiError::dominio(
-                "MARGEN_INVALIDO",
-                "El margen debe estar entre 0 y 90 % (RN-01).",
+                "PRECIO_REVENTA_INFERIOR_AL_MINIMO",
+                format!(
+                    "El precio de reventa no puede ser menor a {}.",
+                    minimo.string()
+                ),
             ));
         }
-        let centavos =
-            (self.centavos as f64 + (self.centavos as f64 * margen as f64) / 100.0).round() as i64;
-        Self::desde_centavos(centavos)
+        Ok(precio)
     }
 
     /// Serialización "1150.00".
@@ -219,7 +232,6 @@ pub fn serializar(fila: &Value) -> Result<Value, ApiError> {
             .map(|id| Value::String(format!("{URL_IMAGEN_PUBLICA}/{id}")))
             .unwrap_or(Value::Null),
     );
-    objeto.insert("margen".into(), Value::from(entero(fila, "margen")));
     objeto.insert(
         "precio_base".into(),
         Value::String(Money::desde_centavos(entero(fila, "precio_base_cents"))?.string()),
@@ -405,13 +417,12 @@ impl Ofertas {
             .collect()
     }
 
-    /// Publica cualquier item del catálogo unificado.
     pub async fn publicar_item(
         &self,
         vendedor_id: &str,
         tienda_id: &str,
         item_id: &str,
-        margen: i64,
+        precio_venta_valor: Option<&str>,
         moneda_valor: &str,
     ) -> Result<Value, ApiError> {
         let moneda = moneda_valor.trim().to_uppercase();
@@ -421,14 +432,7 @@ impl Ofertas {
                 "La moneda debe ser un codigo ISO de 3 letras.",
             ));
         }
-        if !(MARGEN_MINIMO..=MARGEN_MAXIMO).contains(&margen) {
-            return Err(ApiError::dominio(
-                "MARGEN_INVALIDO",
-                format!(
-                    "El margen debe estar entre {MARGEN_MINIMO} y {MARGEN_MAXIMO} por ciento (RN-01)."
-                ),
-            ));
-        }
+        let precio_venta = precio_venta_valor.map(Money::parsear).transpose()?;
         let mut tx = self.db.transaccion().await.map_err(crate::db::interno)?;
         let tienda = sqlx::query(
             "SELECT id, empresa_id FROM stores.tiendas
@@ -455,7 +459,7 @@ impl Ofertas {
             &tienda_id.to_string(),
             &empresa_id.to_string(),
             item_id,
-            margen,
+            precio_venta,
             &moneda,
         )
         .await
@@ -463,10 +467,9 @@ impl Ofertas {
 
     /// Garantiza una oferta activa de la empresa para un item del catálogo.
     ///
-    /// La venta directa de empresa (`POST /orders/empresa`) opera sobre
-    /// ofertas. Los items creados después del onboarding no tienen oferta; se
-    /// publica en la primera tienda de la empresa con margen 0 para que la
-    /// venta y el storefront compartan el mismo precio base.
+    /// La venta directa de empresa opera sobre ofertas. Los items creados después
+    /// del onboarding no tienen oferta; se publica en la primera tienda al precio
+    /// mínimo de reventa.
     pub async fn asegurar_oferta_empresa(
         &self,
         empresa_id: &str,
@@ -500,7 +503,7 @@ impl Ofertas {
             &tienda_id.to_string(),
             &empresa_tienda.to_string(),
             item_id,
-            0,
+            None,
             "NIO",
         )
         .await
@@ -511,7 +514,7 @@ impl Ofertas {
         tienda_id: &str,
         empresa_id: &str,
         item_id: &str,
-        margen: i64,
+        precio_venta_solicitado: Option<Money>,
         moneda: &str,
     ) -> Result<Value, ApiError> {
         let Some(item) = self.catalogo.item(item_id).await else {
@@ -534,6 +537,11 @@ impl Ofertas {
             ));
         }
 
+        let precio_base = Money::parsear(&item.precio)?;
+        let precio_venta = match precio_venta_solicitado {
+            Some(precio) => precio_base.validar_precio_reventa(precio)?,
+            None => precio_base.precio_minimo_reventa()?,
+        };
         let mut tx = self.db.transaccion().await.map_err(crate::db::interno)?;
         let existente = sqlx::query(
             "SELECT id FROM stores.ofertas WHERE tienda_id = $1::uuid AND item_type = $2 AND item_id = $3::uuid",
@@ -551,8 +559,6 @@ impl Ofertas {
             ));
         }
 
-        let precio_base = Money::parsear(&item.precio)?;
-        let precio_venta = precio_base.aplicar_margen(margen)?;
         let id = Uuid::new_v4();
         let atributos = if item.atributos.is_null() {
             json!({})
@@ -562,9 +568,9 @@ impl Ofertas {
         let fila = sqlx::query(
             "INSERT INTO stores.ofertas
                (id, tienda_id, item_type, item_id, sku,
-                producto_nombre, atributos, imagen_objeto_id, margen, precio_base_cents,
+                producto_nombre, atributos, imagen_objeto_id, precio_base_cents,
                 precio_venta_cents, stock, estado, moneda)
-             VALUES ($1, $2::uuid, $3, $4::uuid, $5, $6, $7::jsonb, NULL, $8::int, $9::int, $10::int, $11::int, 'activa', $12)
+             VALUES ($1, $2::uuid, $3, $4::uuid, $5, $6, $7::jsonb, NULL, $8::int, $9::int, $10::int, 'activa', $11)
              RETURNING id",
         )
         .bind(id)
@@ -574,7 +580,6 @@ impl Ofertas {
         .bind(&item.codigo)
         .bind(&item.nombre)
         .bind(atributos.to_string())
-        .bind(margen)
         .bind(precio_base.centavos)
         .bind(precio_venta.centavos)
         .bind(if item.track_inventory {
@@ -610,19 +615,14 @@ impl Ofertas {
             .ok_or_else(|| ApiError::dominio("OFERTA_FALLIDA", "No se pudo leer la oferta creada."))
     }
 
-    /// Cambio de margen del vendedor: afecta solo a compras nuevas.
-    pub async fn cambiar_margen(
+    /// Cambio del precio de reventa; afecta solo a compras nuevas.
+    pub async fn cambiar_precio(
         &self,
         oferta_id: &str,
         vendedor_id: &str,
-        margen: i64,
+        precio_venta_valor: &str,
     ) -> Result<Value, ApiError> {
-        if !(MARGEN_MINIMO..=MARGEN_MAXIMO).contains(&margen) {
-            return Err(ApiError::dominio(
-                "MARGEN_INVALIDO",
-                format!("El margen debe estar entre {MARGEN_MINIMO} y {MARGEN_MAXIMO} % (RN-01)."),
-            ));
-        }
+        let precio_solicitado = Money::parsear(precio_venta_valor)?;
         let mut tx = self.db.transaccion().await.map_err(crate::db::interno)?;
         let fila = sqlx::query(
             "SELECT o.*, t.vendedor_id FROM stores.ofertas o
@@ -644,13 +644,12 @@ impl Ofertas {
         };
         let oferta = fila_a_json(&fila).map_err(crate::db::interno)?;
         let base = Money::desde_centavos(entero(&oferta, "precio_base_cents"))?;
-        let nuevo = base.aplicar_margen(margen)?;
+        let nuevo = base.validar_precio_reventa(precio_solicitado)?;
         let actualizado = sqlx::query(
-            "UPDATE stores.ofertas SET margen = $2::int, precio_venta_cents = $3::int WHERE id = $1::uuid
+            "UPDATE stores.ofertas SET precio_venta_cents = $2::int WHERE id = $1::uuid
              RETURNING id",
         )
         .bind(oferta_id)
-        .bind(margen)
         .bind(nuevo.centavos)
         .fetch_optional(&mut *tx)
         .await
@@ -673,7 +672,6 @@ impl Ofertas {
 
         let mut actualizada = oferta;
         if let Some(objeto) = actualizada.as_object_mut() {
-            objeto.insert("margen".into(), Value::from(margen));
             objeto.insert("precio_venta_cents".into(), Value::from(nuevo.centavos));
         }
         serializar(&actualizada)
@@ -748,30 +746,48 @@ mod tests {
     }
 
     #[test]
-    fn debe_aplicar_el_margen_con_redondeo_como_javascript() {
+
+    fn debe_aplicar_el_precio_minimo_y_validar_el_piso_del_quince_por_ciento() {
         let base = Money::desde_centavos(115_000).expect("base");
-        assert_eq!(base.aplicar_margen(15).expect("margen").centavos, 132_250);
-        assert_eq!(base.aplicar_margen(0).expect("margen").centavos, 115_000);
-        assert_eq!(base.aplicar_margen(90).expect("margen").centavos, 218_500);
         assert_eq!(
-            base.aplicar_margen(91).expect_err("margen").codigo,
-            "MARGEN_INVALIDO"
+            base.precio_minimo_reventa().expect("minimo").centavos,
+            132_250
         );
         assert_eq!(
             Money::desde_centavos(1)
                 .expect("uno")
-                .aplicar_margen(15)
-                .expect("margen")
+                .precio_minimo_reventa()
+                .expect("minimo")
                 .centavos,
             1
         );
         assert_eq!(
-            Money::desde_centavos(3)
-                .expect("tres")
-                .aplicar_margen(50)
-                .expect("margen")
+            Money::desde_centavos(5)
+                .expect("cinco")
+                .precio_minimo_reventa()
+                .expect("minimo")
                 .centavos,
-            5
+            6
+        );
+
+        let base = Money::desde_centavos(100_000).expect("base");
+        assert_eq!(
+            base.validar_precio_reventa(Money::desde_centavos(115_000).expect("precio"))
+                .expect("piso")
+                .centavos,
+            115_000
+        );
+        assert_eq!(
+            base.validar_precio_reventa(Money::desde_centavos(120_000).expect("precio"))
+                .expect("precio mayor")
+                .centavos,
+            120_000
+        );
+        assert_eq!(
+            base.validar_precio_reventa(Money::desde_centavos(114_999).expect("precio"))
+                .expect_err("bajo el piso")
+                .codigo,
+            "PRECIO_REVENTA_INFERIOR_AL_MINIMO"
         );
     }
 
@@ -828,7 +844,6 @@ mod tests {
             "producto_nombre": "Cafe",
             "atributos": {"tamano": "1kg"},
             "imagen_objeto_id": null,
-            "margen": 15,
             "precio_base_cents": 115000,
             "precio_venta_cents": 132250,
             "stock": 5,
@@ -845,6 +860,7 @@ mod tests {
         let publica = a_oferta_publica(&oferta);
         let claves = serde_json::to_value(publica).expect("publica");
         assert!(claves.get("margen").is_none());
+        assert!(oferta.get("margen").is_none());
         assert!(claves.get("empresa_id").is_none());
         assert_eq!(claves["precio_venta"], "1322.50");
     }
@@ -859,7 +875,6 @@ mod tests {
             "item_id": "i-1",
             "sku": "SKU-1",
             "producto_nombre": "Cafe",
-            "margen": 15,
             "precio_base_cents": 100,
             "precio_venta_cents": 115,
             "stock": 1,

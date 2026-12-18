@@ -79,7 +79,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v2/vendedores/productos", post(ofertas::publicar))
         .route(
             "/api/v2/vendedores/productos/{id}",
-            patch(ofertas::cambiar_margen),
+            patch(ofertas::cambiar_precio),
         )
         .route("/api/v2/vendedores/me/ofertas", get(ofertas::mis_ofertas))
         // superficie interna

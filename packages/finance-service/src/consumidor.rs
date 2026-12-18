@@ -181,6 +181,12 @@ impl Consumidor {
             .get("monto_empresario_cents")
             .and_then(Value::as_i64)
             .unwrap_or(0);
+        let participacion_empresa = datos
+            .get("participacion_empresa_cents")
+            .and_then(Value::as_i64)
+            .unwrap_or(0)
+            .max(0);
+        let empresario_total = monto_empresario.saturating_add(participacion_empresa);
         let vendedor_id = datos
             .get("vendedor_id")
             .and_then(Value::as_str)
@@ -191,7 +197,7 @@ impl Consumidor {
             .get("linea_clave")
             .and_then(Value::as_str)
             .unwrap_or(order_id);
-        let venta = monto + monto_vendedor + monto_empresario;
+        let venta = monto + monto_vendedor + empresario_total;
         let base_cents = datos
             .get("base_cents")
             .and_then(Value::as_i64)
@@ -239,6 +245,15 @@ impl Consumidor {
                 orden: None,
             });
         }
+        if participacion_empresa > 0 {
+            detalles.push(DetalleAsiento {
+                cuenta_codigo: "2.1.6".to_string(),
+                debe_cents: 0,
+                haber_cents: participacion_empresa,
+                concepto: Some("Participacion empresarial (margen de reventa)".to_string()),
+                orden: None,
+            });
+        }
         let mut tx = self.db.transaccion().await.map_err(|e| e.to_string())?;
         let nueva = if let Some(empresa_id) = empresa_id {
             sqlx::query_scalar::<_, i32>(
@@ -257,7 +272,7 @@ impl Consumidor {
             .bind(impuesto_cents as i32)
             .bind(monto as i32)
             .bind(monto_vendedor as i32)
-            .bind(monto_empresario as i32)
+            .bind(empresario_total as i32)
             .bind(cantidad as i32)
             .fetch_optional(&mut *tx)
             .await

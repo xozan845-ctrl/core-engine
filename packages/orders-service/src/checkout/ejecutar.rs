@@ -138,13 +138,14 @@ impl Checkout {
                 };
                 url_digital.insert(oferta.id.clone(), url);
             }
+            let precio_base_unitario = money::parsear(&oferta.precio_base)?;
             let mut precio_unitario = money::parsear(&oferta.precio_venta)?;
             if let Some(resuelto) = precios.get(&oferta.id) {
                 if resuelto.origen != "base" {
-                    precio_unitario =
-                        money::aplicar_margen(resuelto.precio_unitario_cents, oferta.margen)?;
+                    precio_unitario = money::validar_centavos(resuelto.precio_unitario_cents)?;
                 }
             }
+            precio_unitario = money::validar_precio_reventa(precio_base_unitario, precio_unitario)?;
             let bruto = money::multiplicar(precio_unitario, linea.cantidad);
             let promocion = precios
                 .get(&oferta.id)
@@ -169,7 +170,9 @@ impl Checkout {
                 producto_nombre: oferta.producto_nombre.clone(),
                 cantidad: linea.cantidad,
                 precio_unitario_cents: precio_unitario,
+                precio_base_unitario_cents: precio_base_unitario,
                 descuento_cents: descuento,
+                descuento_cupon_cents: 0,
                 impuesto_cents: 0,
                 tasa_impuesto_bps: 0,
                 impuesto_codigo,
@@ -180,6 +183,8 @@ impl Checkout {
                 empresa_id: oferta.empresa_id.clone(),
                 negocio_id: oferta.negocio_id.clone(),
                 participacion_porcentaje: oferta.participacion_porcentaje,
+                participacion_empresa_bps: 0,
+                participacion_empresa_cents: 0,
                 comision: true,
                 ubicacion_id: linea.ubicacion_id.clone(),
                 item_type: oferta.item_type.clone(),

@@ -59,6 +59,9 @@ fn item(empresa: Uuid, tienda: Uuid, vendedor: Uuid, oferta: Uuid) -> ItemOrden 
         precio_unitario_cents: 115_000,
         cantidad: 1,
         descuento_cents: 0,
+        descuento_cupon_cents: 0,
+        participacion_empresa_bps: 0,
+        participacion_empresa_cents: 0,
         impuesto_cents: 0,
         total_linea_cents: 0,
     }
@@ -248,17 +251,17 @@ async fn debe_consolidar_el_corte_quincenal_por_vendedor_y_empresa() {
     let fecha = format!("{anio:04}-{mes:02}-10");
     let inicio = format!("{anio:04}-{mes:02}-01");
     let fin = format!("{anio:04}-{mes:02}-15");
-    for (vendedor, empresa, venta, comision, mv, me) in [
-        (v1, e1, 10_000_i32, 1_200_i32, 5_280_i32, 3_520_i32),
-        (v1, e1, 5_000, 600, 2_640, 1_760),
-        (v2, e2, 20_000, 2_400, 10_560, 7_040),
+    for (vendedor, empresa, venta, comision, mv, me, participacion_empresa) in [
+        (v1, e1, 10_000_i32, 1_200_i32, 5_280_i32, 3_520_i32, 300_i32),
+        (v1, e1, 5_000, 600, 2_640, 1_760, 200),
+        (v2, e2, 20_000, 2_400, 10_560, 7_040, 400),
     ] {
         sqlx::query(
             "INSERT INTO commissions.comisiones
                 (id, order_id, linea_clave, empresa_id, tienda_id, vendedor_id, venta_cents,
                  comision_cents, monto_vendedor_cents, monto_empresario_cents,
-                 participacion_porcentaje, estado, creado_en)
-             VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, 60, 'acreditada', $10::date)",
+                 participacion_empresa_cents, participacion_porcentaje, estado, creado_en)
+             VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 60, 'acreditada', $11::date)",
         )
         .bind(Uuid::new_v4())
         .bind(format!("of-{}", Uuid::new_v4()))
@@ -269,6 +272,7 @@ async fn debe_consolidar_el_corte_quincenal_por_vendedor_y_empresa() {
         .bind(comision)
         .bind(mv)
         .bind(me)
+        .bind(participacion_empresa)
         .bind(&fecha)
         .execute(&pool)
         .await
@@ -277,8 +281,8 @@ async fn debe_consolidar_el_corte_quincenal_por_vendedor_y_empresa() {
     sqlx::query(
         "INSERT INTO commissions.compensaciones_devoluciones
             (id, comision_id, order_id, vendedor_id, empresa_id, monto_cents,
-             monto_empresario_cents, motivo, creado_en)
-         VALUES (gen_random_uuid(), NULL, $1, $2, $3, -100, -20, 'devolucion', $4::date)",
+             monto_empresario_cents, monto_participacion_empresa_cents, motivo, creado_en)
+         VALUES (gen_random_uuid(), NULL, $1, $2, $3, -100, -20, -25, 'devolucion', $4::date)",
     )
     .bind(Uuid::new_v4())
     .bind(v1)
@@ -320,7 +324,10 @@ async fn debe_consolidar_el_corte_quincenal_por_vendedor_y_empresa() {
     .fetch_all(&pool)
     .await
     .expect("liquidaciones empresa");
-    assert_eq!(empresas, vec![(1_760 + 3_520 - 20,), (7_040,)]);
+    assert_eq!(
+        empresas,
+        vec![(1_760 + 3_520 + 200 + 300 - 20 - 25,), (7_040 + 400,)]
+    );
 
     let pagada = liquidaciones
         .marcar_pagada(&filas[0].id)
@@ -563,6 +570,7 @@ async fn debe_reportar_ventas_y_comisiones_por_negocio() {
 }
 
 #[tokio::test]
+
 async fn debe_compensar_una_devolucion_parcial_proporcional() {
     let Some((db, pool)) = preparar().await else {
         eprintln!("TEST_DATABASE_URL no definida: se omite la integracion");
@@ -583,19 +591,22 @@ async fn debe_compensar_una_devolucion_parcial_proporcional() {
     };
     let mut tx = db.transaccion().await.expect("tx");
     let comision = comisiones
-        .acreditar_linea(&mut tx, &datos)
+        .acreditar_linea_con_participacion(&mut tx, &datos, 1_200, false)
         .await
-        .expect("acreditar")
+        .expect("acreditar sin comisión de plataforma")
         .expect("comision");
+    assert_eq!(comision.comision_cents, 0);
+    assert_eq!(comision.participacion_empresa_cents, 1_200);
     comisiones
         .compensar_linea(&mut tx, &order_id, "of-rma", 2, "devolucion parcial")
         .await
         .expect("compensar");
     tx.commit().await.expect("commit");
 
-    let fila: (i64, i64) = sqlx::query_as(
+    let fila: (i64, i64, i64) = sqlx::query_as(
         "SELECT COALESCE(SUM(monto_cents), 0)::bigint,
-                COALESCE(SUM(monto_empresario_cents), 0)::bigint
+                COALESCE(SUM(monto_empresario_cents), 0)::bigint,
+                COALESCE(SUM(monto_participacion_empresa_cents), 0)::bigint
            FROM commissions.compensaciones_devoluciones WHERE order_id = $1::uuid",
     )
     .bind(Uuid::parse_str(&order_id).expect("uuid"))
@@ -604,6 +615,7 @@ async fn debe_compensar_una_devolucion_parcial_proporcional() {
     .expect("compensacion");
     assert_eq!(fila.0, -(comision.monto_vendedor_cents / 2));
     assert_eq!(fila.1, -(comision.monto_empresario_cents.unwrap_or(0) / 2));
+    assert_eq!(fila.2, -(comision.participacion_empresa_cents / 2));
 
     let estado: String =
         sqlx::query_scalar("SELECT estado FROM commissions.comisiones WHERE order_id = $1::uuid")

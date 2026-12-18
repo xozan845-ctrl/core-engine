@@ -609,7 +609,7 @@ async function main() {
   }
 
   // ── 6. Comisiones (TC-08, RN-04) ──────────────────────────────────────
-  paso('TC-08: comisión 12 % acreditada (C$ 1 150,00 → C$ 138,00)');
+  paso('TC-08: comisión 12 % acreditada y participación empresarial separada');
   const estadoCuenta = await esperar(
     async () => {
       const r = await api('GET', '/api/v2/vendedores/me/ventas', null, tokenVendedor);
@@ -619,10 +619,27 @@ async function main() {
     'comisión acreditada',
   );
   const comision = estadoCuenta.ventas[0];
-  if (comision.comision === '138.00' && comision.monto_vendedor === '1012.00') {
+  if (comision.comision === '138.00' && comision.monto_vendedor === '1001.50') {
     ok(`comision=${comision.comision} liquida=${comision.monto_vendedor}`);
   } else {
     fail(`comision=${comision.comision} liquida=${comision.monto_vendedor}`);
+  }
+
+  paso('Participación empresarial: 7 % del margen neto, fuera de la comisión');
+  const cuentaEmpresa = await esperar(
+    async () => {
+      const r = await api('GET', '/api/v2/empresarios/me/ventas', null, tokenEmpresario);
+      const data = r.json?.data ?? r.json;
+      return data?.ventas?.find((venta) => venta.order_id === orderId) ?? null;
+    },
+    'participación empresarial acreditada',
+  );
+  if (cuentaEmpresa.participacion_empresa === '10.50' && cuentaEmpresa.monto_empresario === '0.00') {
+    ok(`participacion=${cuentaEmpresa.participacion_empresa} · comision=${comision.comision}`);
+  } else {
+    fail(
+      `participacion=${cuentaEmpresa.participacion_empresa} empresario=${cuentaEmpresa.monto_empresario}`,
+    );
   }
 
   // ── 6b. Asientos contables de la saga (finance) ───────────────────────
@@ -740,11 +757,11 @@ async function main() {
     async () => {
       const r = await api('GET', '/api/v2/vendedores/me/ventas', null, tokenVendedor);
       const data = r.json?.data ?? r.json;
-      return data?.comisiones_pendientes === '2024.00' ? data : null;
+      return data?.comisiones_pendientes === '2003.00' ? data : null;
     },
-    'neto pendiente 2x1150 - 12% = 2024.00',
+    'neto pendiente 2x1150 - 12% - 7% del margen = 2003.00',
   );
-  ok('comisión pendiente de 2024.00');
+  ok('neto pendiente de 2003.00');
 
   paso('Corte de liquidación quincenal (RN-07, días 1 y 15)');
   const corte = await api('POST', '/api/v2/admin/liquidaciones/corte', null, tokenAdmin);

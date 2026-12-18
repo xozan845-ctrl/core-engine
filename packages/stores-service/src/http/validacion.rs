@@ -242,17 +242,17 @@ pub const PUBLICAR_ITEM: &[ReglaCampo] = &[
     campo("item_type", false, &[Regla::En(TIPOS_ITEM)]),
     campo("item_id", true, &[Regla::Texto]),
     campo(
-        "margen",
-        true,
-        &[Regla::Entero, Regla::Min(0.0), Regla::Max(90.0)],
+        "precio_venta",
+        false,
+        &[Regla::Texto, Regla::Longitud(1, 32)],
     ),
     campo("moneda", false, &[Regla::Coincide("moneda_iso")]),
 ];
 
-pub const CAMBIAR_MARGEN: &[ReglaCampo] = &[campo(
-    "margen",
+pub const CAMBIAR_PRECIO: &[ReglaCampo] = &[campo(
+    "precio_venta",
     true,
-    &[Regla::Entero, Regla::Min(0.0), Regla::Max(90.0)],
+    &[Regla::Texto, Regla::Longitud(1, 32)],
 )];
 
 pub const ASIGNAR_VENDEDOR: &[ReglaCampo] = &[
@@ -327,18 +327,20 @@ mod tests {
     }
 
     #[test]
-    fn debe_validar_moneda_iso_y_margen() {
+
+    fn debe_validar_moneda_iso_y_precio_de_reventa() {
         assert!(validar(
             PUBLICAR_ITEM,
-            &json!({"item_id": "i-1", "margen": 15, "moneda": "NIO"})
+            &json!({"item_id": "i-1", "precio_venta": "1150.00", "moneda": "NIO"})
         )
         .is_ok());
         assert!(validar(
             PUBLICAR_ITEM,
-            &json!({"item_id": "i-1", "margen": 91, "moneda": "N"})
+            &json!({"item_id": "i-1", "precio_venta": 1150, "moneda": "NIO"})
         )
         .is_err());
-        assert!(validar(PUBLICAR_ITEM, &json!({"item_id": "i-1"})).is_err());
+        assert!(validar(PUBLICAR_ITEM, &json!({"item_id": "i-1", "moneda": "N"})).is_err());
+        assert!(validar(PUBLICAR_ITEM, &json!({"item_id": "i-1"})).is_ok());
     }
 
     #[test]

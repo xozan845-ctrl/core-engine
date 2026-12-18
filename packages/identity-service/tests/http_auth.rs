@@ -148,6 +148,7 @@ async fn preparar() -> Option<Contexto> {
         1,
         1,
         5,
+        2,
     ));
     let negocios = Arc::new(Negocios::nuevo(Arc::clone(&db), Arc::clone(&suscripciones)));
     let onboarding = Arc::new(Onboarding::nuevo(Arc::clone(&db)));
@@ -5700,7 +5701,7 @@ async fn debe_cobrar_el_plan_para_operar_mas_de_un_negocio() {
 }
 
 #[tokio::test]
-async fn debe_exigir_plan_para_mas_de_cinco_tiendas() {
+async fn debe_exigir_plan_para_exceder_limites_de_tiendas_y_almacenes() {
     let Some(ctx) = preparar().await else {
         return;
     };
@@ -5796,8 +5797,45 @@ async fn debe_exigir_plan_para_mas_de_cinco_tiendas() {
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert_eq!(error["codigo"], "ACCESO_DENEGADO");
 
+    let (status, permitido) = enviar(
+        &ctx.app,
+        "POST",
+        "/internal/plataforma/almacenes/limite",
+        json!({ "empresa_id": empresa, "cantidad_actual": 1 }),
+        &interno,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(permitido["permitido"], true);
+
+    let (status, error) = enviar(
+        &ctx.app,
+        "POST",
+        "/internal/plataforma/almacenes/limite",
+        json!({ "empresa_id": empresa, "cantidad_actual": 2 }),
+        &interno,
+    )
+    .await;
+    assert_eq!(status, StatusCode::PAYMENT_REQUIRED);
+    assert_eq!(error["codigo"], "SUSCRIPCION_REQUERIDA");
+    assert!(error["mensaje"]
+        .as_str()
+        .expect("mensaje")
+        .contains("2 almacenes"));
+
     let actor = autorizacion(&empresario.id, "empresario");
     activar_suscripcion_plataforma(&ctx.app, &actor, &empresa).await;
+    let (status, permitido) = enviar(
+        &ctx.app,
+        "POST",
+        "/internal/plataforma/almacenes/limite",
+        json!({ "empresa_id": empresa, "cantidad_actual": 25 }),
+        &interno,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(permitido["permitido"], true);
+
     let (status, permitido) = enviar(
         &ctx.app,
         "POST",
@@ -5823,6 +5861,17 @@ async fn debe_exigir_plan_para_mas_de_cinco_tiendas() {
         "POST",
         "/internal/plataforma/tiendas/limite",
         json!({ "empresa_id": empresa, "cantidad_actual": 5 }),
+        &interno,
+    )
+    .await;
+    assert_eq!(status, StatusCode::PAYMENT_REQUIRED);
+    assert_eq!(error["codigo"], "SUSCRIPCION_REQUERIDA");
+
+    let (status, error) = enviar(
+        &ctx.app,
+        "POST",
+        "/internal/plataforma/almacenes/limite",
+        json!({ "empresa_id": empresa, "cantidad_actual": 2 }),
         &interno,
     )
     .await;
