@@ -155,6 +155,7 @@
   "99z_dispersion_diaria.sql": "570f8945197b9e5db8646740a3ce9f641638fc768dcf3811535b1379535f20dd",
   "99z_metodos_pago_pos.sql": "da95d88b24122e8c8d267593d2518e9aefb76f27b8e35f85c23c195d9af5de69",
   "99z_negocio_addons.sql": "81905051777ac77850c38085c8b16f9992b7b12b61d0fc96b02b93a7b3ac1c2d",
+  "99z_orders_reserva_stock.sql": "9df07a22984f40485896b3c82af05705c91dda1d668fbf028c7cc0311aeecf95",
   "99z_orders_venta_metadata.sql": "8b6a7f72d30782ea0ce459ec5ba9e75c731092b7578f7e56f6ebfaef9d9edd71",
   "99z_pagos_liquidacion.sql": "ae712bd5902a25c47701df0b5e6243d6bbc741f9bd1c8faadfccbe5aad0d34da",
   "99z_pasarelas.sql": "06c3e5545b40691e45a5f6858e527fed4a56be76e1c8e73631333e453c5f3248",
@@ -174,5 +175,6 @@
   "20261127_05_rls_ofertas_historico_precios.sql": "f14e7f776d20d50ed4df9c6f7caf2b8c27411e22f95d14b3989a9bd84853b9a2",
   "20261212_01_rls_negocio_addons.sql": "88b7fffb4bfc61f299b2d538b9ebf99643391bf760d7b1ce172aaf91e9a7a118",
   "20261216_01_rls_ofertas_empresario.sql": "dc7dc3a87e4b8acaf3369d5de4e9cb36660dbee824d77b5d82e321f723743418",
-  "20261216_02_clientes_partes.sql": "50f9c0b3aac269a07eb5d39f7cfa6603eb4d07aa5700ccc44b5d777a4849ef48"
+  "20261216_02_clientes_partes.sql": "50f9c0b3aac269a07eb5d39f7cfa6603eb4d07aa5700ccc44b5d777a4849ef48",
+  "20261218_01_rls_orders_reservas_stock.sql": "547ddd2cf75ab8a5c2a8fb40891a2cf3d57c9ab82e71e29711074d16e06a0ee1"
 }
