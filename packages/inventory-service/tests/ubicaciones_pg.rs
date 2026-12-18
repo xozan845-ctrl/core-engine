@@ -550,6 +550,94 @@ async fn debe_rechazar_operaciones_invalidas_de_ubicaciones() {
 }
 
 #[tokio::test]
+async fn debe_revalidar_el_cupo_al_reactivar_una_ubicacion() {
+    let ctx = preparar().await;
+    let principal = ctx
+        .ubicaciones
+        .crear(
+            EMPRESA,
+            None,
+            &json!({"codigo": "principal-cupo", "nombre": "Principal", "tipo": "bodega"}),
+        )
+        .await
+        .expect("principal");
+    assert_eq!(principal["activo"], true);
+    let bod02 = ctx
+        .ubicaciones
+        .crear(
+            EMPRESA,
+            None,
+            &json!({"codigo": "bod-02", "nombre": "Bodega 02", "tipo": "bodega"}),
+        )
+        .await
+        .expect("bodega 02");
+    let bod02_id = bod02["id"].as_str().expect("id").to_string();
+
+    let desactivada = ctx
+        .ubicaciones
+        .actualizar(EMPRESA, None, &bod02_id, &json!({"activo": false}))
+        .await
+        .expect("desactivar bodega 02");
+    assert_eq!(desactivada["activo"], false);
+
+    // Con bodega 02 inactiva queda un cupo libre: se permite una tercera.
+    let bod03 = ctx
+        .ubicaciones
+        .crear(
+            EMPRESA,
+            None,
+            &json!({"codigo": "bod-03", "nombre": "Bodega 03", "tipo": "bodega"}),
+        )
+        .await
+        .expect("bodega 03");
+    let bod03_id = bod03["id"].as_str().expect("id").to_string();
+
+    // Reactivar bodega 02 superaría el cupo gratuito de 2 almacenes activos.
+    let error = ctx
+        .ubicaciones
+        .actualizar(EMPRESA, None, &bod02_id, &json!({"activo": true}))
+        .await
+        .expect_err("reactivación fuera de cupo");
+    assert_eq!(error.codigo, "SUSCRIPCION_REQUERIDA");
+
+    let activas: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM inventory.ubicaciones WHERE empresa_id = $1::uuid AND activo",
+    )
+    .bind(EMPRESA)
+    .fetch_one(ctx.db.pool())
+    .await
+    .expect("contar activas tras rechazo");
+    assert_eq!(activas, 2);
+    let sigue_inactiva: bool =
+        sqlx::query_scalar("SELECT NOT activo FROM inventory.ubicaciones WHERE id = $1::uuid")
+            .bind(&bod02_id)
+            .fetch_one(ctx.db.pool())
+            .await
+            .expect("estado bodega 02");
+    assert!(sigue_inactiva);
+
+    // Si se libera cupo, la reactivación vuelve a permitirse.
+    ctx.ubicaciones
+        .actualizar(EMPRESA, None, &bod03_id, &json!({"activo": false}))
+        .await
+        .expect("desactivar bodega 03");
+    let reactivada = ctx
+        .ubicaciones
+        .actualizar(EMPRESA, None, &bod02_id, &json!({"activo": true}))
+        .await
+        .expect("reactivar con cupo libre");
+    assert_eq!(reactivada["activo"], true);
+    let activas: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM inventory.ubicaciones WHERE empresa_id = $1::uuid AND activo",
+    )
+    .bind(EMPRESA)
+    .fetch_one(ctx.db.pool())
+    .await
+    .expect("contar activas final");
+    assert_eq!(activas, 2);
+}
+
+#[tokio::test]
 async fn debe_aplicar_el_cupo_de_dos_almacenes_a_creaciones_concurrentes() {
     let ctx = preparar().await;
     let existentes_iniciales: i64 = sqlx::query_scalar(
