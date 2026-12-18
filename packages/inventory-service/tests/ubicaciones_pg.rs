@@ -3,6 +3,7 @@
 mod common;
 
 use common::*;
+use inventory_service::logs::{ejecutar_con_contexto, ContextoCorrelacion};
 use inventory_service::movimientos::Movimientos;
 use inventory_service::outbox::Outbox;
 use inventory_service::ubicaciones::Ubicaciones;
@@ -597,4 +598,121 @@ async fn debe_aplicar_el_cupo_de_dos_almacenes_a_creaciones_concurrentes() {
     .await
     .expect("contar almacenes");
     assert_eq!(activas, 2);
+}
+
+fn url_con_rol(url: &str, rol: &str, clave: &str) -> String {
+    let (esquema, resto) = url.split_once("://").expect("url postgres");
+    let (_, host_y_db) = resto.split_once('@').expect("credenciales en url");
+    format!("{esquema}://{rol}:{clave}@{host_y_db}")
+}
+
+async fn preparar_rls_de_outbox(admin: &Db) {
+    sqlx::raw_sql(
+        r#"
+        CREATE SCHEMA IF NOT EXISTS auth;
+        CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb
+          LANGUAGE sql STABLE
+          AS $fn$ SELECT COALESCE(NULLIF(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $fn$;
+        CREATE OR REPLACE FUNCTION auth.rol() RETURNS text
+          LANGUAGE sql STABLE
+          AS $fn$ SELECT COALESCE(auth.jwt() ->> 'rol', 'anon') $fn$;
+        DO $$
+        BEGIN
+          IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'inventory_rls_app') THEN
+            CREATE ROLE inventory_rls_app LOGIN PASSWORD 'rls_only_pw' NOSUPERUSER NOBYPASSRLS;
+          END IF;
+          IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+            CREATE ROLE authenticated NOLOGIN;
+          END IF;
+        END $$;
+        GRANT authenticated TO inventory_rls_app;
+        GRANT USAGE ON SCHEMA auth, item, inventory TO inventory_rls_app;
+        GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA item, inventory
+          TO inventory_rls_app;
+        GRANT USAGE ON SCHEMA auth TO authenticated;
+        ALTER TABLE inventory.outbox ENABLE ROW LEVEL SECURITY;
+        DROP POLICY IF EXISTS outbox_test_service ON inventory.outbox;
+        CREATE POLICY outbox_test_service ON inventory.outbox
+          FOR ALL TO authenticated
+          USING (auth.rol() IN ('super_admin', 'admin'))
+          WITH CHECK (auth.rol() IN ('super_admin', 'admin'));
+        "#,
+    )
+    .execute(admin.pool())
+    .await
+    .expect("rls outbox");
+}
+
+#[tokio::test]
+async fn debe_fijar_stock_con_contexto_empresario_bajo_rls_de_outbox() {
+    let url = url().expect("TEST_DATABASE_URL");
+    let _guard = provisionar(&url).await;
+    let admin = db().await;
+    preparar_rls_de_outbox(&admin).await;
+    let app = Arc::new(
+        Db::conectar(&url_con_rol(&url, "inventory_rls_app", "rls_only_pw"))
+            .await
+            .expect("db rls"),
+    );
+    let outbox = Arc::new(Outbox::nueva("inventory.outbox"));
+    let ubicaciones = Arc::new(Ubicaciones::nueva(
+        Arc::clone(&app),
+        Some(Arc::clone(&outbox)),
+    ));
+    crear_item(&app, ITEM, "SKU-RLS-OUTBOX", 0, 1000).await;
+    let ubicacion_id: String = sqlx::query_scalar(
+        "SELECT id::text FROM inventory.ubicaciones
+          WHERE empresa_id = $1::uuid AND activo ORDER BY predeterminada DESC LIMIT 1",
+    )
+    .bind(EMPRESA)
+    .fetch_one(app.pool())
+    .await
+    .expect("ubicacion");
+
+    let contexto = ContextoCorrelacion {
+        request_id: "req-rls-outbox".to_string(),
+        servicio: "inventory-service".to_string(),
+        usuario_id: Some("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa".to_string()),
+        rol: Some("empresario".to_string()),
+        tenant_id: Some(EMPRESA.to_string()),
+        negocio_id: None,
+    };
+    let fijado = ejecutar_con_contexto(
+        contexto.clone(),
+        ubicaciones.fijar_stock(EMPRESA, &ubicacion_id, ITEM, &json!(7)),
+    )
+    .await
+    .expect("fijar stock bajo rls");
+    assert_eq!(fijado["stock"], 7);
+    let eventos: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*)::bigint FROM inventory.outbox
+          WHERE tipo = 'stock.updated'
+            AND payload->'data'->'items'->0->>'sku' = 'SKU-RLS-OUTBOX'",
+    )
+    .fetch_one(app.pool())
+    .await
+    .expect("eventos");
+    assert_eq!(eventos, 1);
+
+    // El helper de outbox sólo eleva claims durante el INSERT y restaura los
+    // del usuario para el resto de la transacción.
+    let claims_tras_insert = ejecutar_con_contexto(contexto, async {
+        let mut tx = app.transaccion().await.expect("tx");
+        outbox
+            .insertar_en_transaccion(&mut tx, "prueba", json!({}))
+            .await
+            .expect("outbox insert");
+        let claims: String =
+            sqlx::query_scalar("SELECT current_setting('request.jwt.claims', true)")
+                .fetch_one(&mut *tx)
+                .await
+                .expect("claims");
+        tx.commit().await.expect("commit");
+        claims
+    })
+    .await;
+    assert!(
+        claims_tras_insert.contains("\"rol\":\"empresario\""),
+        "claims restaurados: {claims_tras_insert}"
+    );
 }

@@ -28,6 +28,10 @@ pub struct Db {
     pool: PgPool,
 }
 
+/// Claims de servicio para jobs, consumidores y escrituras de infraestructura
+/// (outbox) que exigen rol administrativo bajo RLS (ADR-0054).
+pub const CLAIMS_SERVICIO: &str = r#"{"rol":"super_admin"}"#;
+
 impl Db {
     pub async fn conectar(url: &str) -> Result<Self, sqlx::Error> {
         let pool = PgPoolOptions::new()
@@ -37,7 +41,7 @@ impl Db {
             .after_connect(|conn, _| {
                 Box::pin(async move {
                     sqlx::query("SELECT set_config('request.jwt.claims', $1, false)")
-                        .bind(serde_json::json!({ "rol": "super_admin" }).to_string())
+                        .bind(CLAIMS_SERVICIO)
                         .execute(conn)
                         .await?;
                     Ok::<(), sqlx::Error>(())
@@ -56,7 +60,7 @@ impl Db {
     ) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
         sqlx::query("SELECT set_config('request.jwt.claims', $1, true)")
-            .bind(serde_json::json!({ "rol": "super_admin" }).to_string())
+            .bind(CLAIMS_SERVICIO)
             .execute(&mut *tx)
             .await?;
         Ok(tx)
