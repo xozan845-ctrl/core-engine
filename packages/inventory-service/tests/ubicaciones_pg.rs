@@ -551,6 +551,13 @@ async fn debe_rechazar_operaciones_invalidas_de_ubicaciones() {
 #[tokio::test]
 async fn debe_aplicar_el_cupo_de_dos_almacenes_a_creaciones_concurrentes() {
     let ctx = preparar().await;
+    let existentes_iniciales: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM inventory.ubicaciones WHERE empresa_id = $1::uuid AND activo",
+    )
+    .bind(EMPRESA)
+    .fetch_one(ctx.db.pool())
+    .await
+    .expect("contar almacenes iniciales");
     let entrada_a = json!({"codigo": "simultanea-a", "nombre": "A", "tipo": "bodega"});
     let entrada_b = json!({"codigo": "simultanea-b", "nombre": "B", "tipo": "bodega"});
     let entrada_c = json!({"codigo": "simultanea-c", "nombre": "C", "tipo": "bodega"});
@@ -560,12 +567,18 @@ async fn debe_aplicar_el_cupo_de_dos_almacenes_a_creaciones_concurrentes() {
         ctx.ubicaciones.crear(EMPRESA, None, &entrada_c),
     );
     let resultados = [a, b, c];
+    let creadas = resultados
+        .iter()
+        .filter(|resultado| resultado.is_ok())
+        .count();
+    let errores = resultados
+        .iter()
+        .filter_map(|resultado| resultado.as_ref().err())
+        .map(|error| error.codigo.clone())
+        .collect::<Vec<_>>();
     assert_eq!(
-        resultados
-            .iter()
-            .filter(|resultado| resultado.is_ok())
-            .count(),
-        2
+        creadas, 2,
+        "existentes iniciales={existentes_iniciales}; errores={errores:?}"
     );
     assert_eq!(
         resultados
