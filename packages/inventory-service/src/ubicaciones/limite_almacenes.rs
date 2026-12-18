@@ -1,9 +1,77 @@
-use super::Ubicaciones;
+use super::{error_ubicacion, Ubicaciones};
+use crate::db::interno;
 use crate::errors::ApiError;
 use serde_json::{json, Value};
+use sqlx::{Postgres, Row, Transaction};
 use std::time::Duration;
 
 impl Ubicaciones {
+    /// Valida el cambio de `activo` dentro de la transacción de actualización:
+    /// revalida cupo al reactivar (bajo el mismo lock que `crear`) y exige
+    /// stock cero al desactivar.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn validar_cambio_activo(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        empresa_id: &str,
+        ubicacion_id: &str,
+        actual_activo: bool,
+        nuevo_activo: bool,
+    ) -> Result<(), ApiError> {
+        // Sin revalidar cupo, desactivar → crear otra → reactivar permitía
+        // superar el límite de almacenes de la capa gratuita.
+        if nuevo_activo && !actual_activo {
+            let clave_bloqueo = format!("almacenes:{empresa_id}");
+            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+                .bind(clave_bloqueo)
+                .execute(&mut **tx)
+                .await
+                .map_err(error_ubicacion)?;
+            let activo_en_bd: bool = sqlx::query_scalar(
+                "SELECT activo FROM inventory.ubicaciones
+                  WHERE id = $1::uuid AND empresa_id = $2::uuid
+                  FOR UPDATE",
+            )
+            .bind(ubicacion_id)
+            .bind(empresa_id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(error_ubicacion)?
+            .ok_or_else(|| ApiError::no_encontrado("Ubicacion", ubicacion_id))?;
+            if !activo_en_bd {
+                let existentes_empresa: i64 = sqlx::query_scalar(
+                    "SELECT COUNT(*) FROM inventory.ubicaciones
+                      WHERE empresa_id = $1::uuid AND activo",
+                )
+                .bind(empresa_id)
+                .fetch_one(&mut **tx)
+                .await
+                .map_err(error_ubicacion)?;
+                self.exigir_cupo_almacenes(empresa_id, existentes_empresa)
+                    .await?;
+            }
+        }
+        if !nuevo_activo && actual_activo {
+            let ocupada: i32 = sqlx::query(
+                "SELECT COALESCE(SUM(stock), 0)::int AS total
+                   FROM inventory.item_stock_ubicacion
+                  WHERE empresa_id = $1::uuid AND ubicacion_id = $2::uuid AND stock > 0",
+            )
+            .bind(empresa_id)
+            .bind(ubicacion_id)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(interno)?
+            .get("total");
+            if ocupada > 0 {
+                return Err(ApiError::conflicto(
+                    "No se puede desactivar una ubicacion con stock.",
+                ));
+            }
+        }
+        Ok(())
+    }
+
     pub(super) async fn exigir_cupo_almacenes(
         &self,
         empresa_id: &str,
