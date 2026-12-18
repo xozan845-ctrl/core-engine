@@ -228,7 +228,6 @@ impl PedidosConsumer {
                 "negocio_id": comision.negocio_id,
                 "tienda_id": tienda_id,
                 "participacion_porcentaje": participacion,
-                "participacion_empresa_cents": item.participacion_empresa_cents,
             });
             self.outbox
                 .insertar_en_transaccion(&mut tx, COMISION_ACREDITADA, payload)

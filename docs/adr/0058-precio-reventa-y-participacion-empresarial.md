@@ -19,10 +19,11 @@ necesitan un límite de almacenes, conservando el límite existente de tiendas.
 2. Se acepta el precio de venta explícito, no un porcentaje de margen. Las
    ofertas históricas conservan sus precios y márgenes; el cambio de esquema es
    forward-only y no reescribe las migraciones anteriores.
-3. La participación del empresario es el 7 % del importe de producto después
-   de descuentos y cupones, antes de impuestos. Se registra en centavos y por
-   separado de la comisión. Las liquidaciones y los reembolsos conservan ese
-   componente por separado y de forma proporcional.
+3. La participación empresarial es el 7 % del margen de reventa después de
+   descuentos y cupones, antes de impuestos. El margen es el importe neto del
+   producto menos su costo base, limitado a cero. Se registra en centavos, por
+   separado de la comisión; liquidaciones y reembolsos conservan ese componente
+   separadamente y de forma proporcional.
 4. El plan gratuito permite hasta dos almacenes por empresa. El límite vigente
    de cinco tiendas no cambia; la validación del cupo de almacenes se consulta
    a `identity-service` mediante una ruta interna protegida.
