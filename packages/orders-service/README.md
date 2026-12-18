@@ -129,6 +129,7 @@ Replay (POST /internal/orders/:id/reproyectar)
 | `orders.mesas`, `comandas` | Salón |
 | `orders.fidelizacion_programas/tarjetas/movimientos/recompensas/canjes` | Fidelización |
 | `orders.eventos_procesados` | Idempotencia de la saga |
+| `orders.reservas_stock` | Confirmación local de `stock.reservado` por orden (impide confirmar pagos antes de la reserva) |
 
 ---
 
@@ -191,7 +192,10 @@ Validaciones en orden:
 8. Todo se persiste en una transacción: evento + outbox + proyección.
 
 La orden nace `creada`; inventory consume `order.created` y responde
-`stock.reservado` (→ `pagada`) o `stock.fallido` (→ `cancelada`).
+`stock.reservado` (→ `pagada`, o deja `creada` en métodos manuales registrando
+`orders.reservas_stock`) o `stock.fallido` (→ `cancelada`). La confirmación de
+pago exige esa reserva confirmada antes de avanzar una orden `creada` a
+`pagada` (`STOCK_NO_RESERVADO`, 409).
 
 ### Idempotencia HTTP (ADR-0033)
 

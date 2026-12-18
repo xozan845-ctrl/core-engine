@@ -33,6 +33,12 @@ impl FlujoPagos {
             .await?
             .ok_or_else(|| ApiError::no_encontrado("Orden", &pago.order_id))?;
         match vista.estado.as_str() {
+            "creada" => {
+                self.checkout
+                    .pagos
+                    .exigir_reserva_stock(&pago.order_id)
+                    .await?;
+            }
             "pagada" => return Ok(()),
             "cancelada" | "devuelta" | "rechazada" => {
                 self.checkout
