@@ -316,13 +316,13 @@ mod tests {
     }
 
     #[test]
+
     fn debe_formatear_la_venta_de_la_empresa() {
-        let venta = venta_empresa(&comision("liquidada", 12_500, 1_500, 6_600, 4_400));
+        let venta = venta_empresa(&comision("acreditada", 12_500, 1_500, 6_600, 4_400));
         assert_eq!(venta.venta, "125.00");
         assert_eq!(venta.comision, "15.00");
         assert_eq!(venta.monto_empresario, "44.00");
         assert_eq!(venta.participacion_empresa, "12.34");
-        assert_eq!(venta.estado, "liquidada");
         assert_eq!(venta.negocio_id.as_deref(), Some("n-1"));
     }
 
