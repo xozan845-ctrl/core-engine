@@ -1,23 +1,24 @@
 # Core Engine
 
-**Core Engine es una fábrica de negocios multi-vertical**: una plataforma de
-microservicios en **Rust** sobre **PostgreSQL/Supabase** que permite operar
-negocios de rubros distintos sobre el mismo backend, sin crear un servicio por
-rubro y sin desplegar código para arrancar un negocio nuevo.
+**Core Engine es una plataforma para las verticales `retail` y `flota`**: una
+plataforma de microservicios en **Rust** sobre **PostgreSQL/Supabase** que
+permite operar negocios de comercio y logística sobre el mismo backend, sin
+crear un servicio por rubro y sin desplegar código para arrancar un negocio
+nuevo.
 
 La idea central es simple: **el rubro no es código, es configuración**. Una
-empresa nueva elige una **vertical** (retail, farmacia, belleza, dental, flota,
-taller, restaurante…), adopta un **pack versionado** y activa un conjunto de
+empresa nueva elige una de las **verticales soportadas** (`retail` o `flota`,
+ADR-0059), adopta un **pack versionado** y activa un conjunto de
 **capacidades**. El backend enciende solo las funciones que el pack declara y el
 frontend compone la experiencia a partir del **manifiesto de features** de la
 empresa.
 
 ## La idea en una frase
 
-> Un mismo núcleo de servicios (identidad, catálogo, pedidos, agenda, logística,
-> pagos, finanzas, comisiones, analítica) se recombina por configuración para
-> operar una tienda, una distribuidora, una farmacia, un salón de belleza, una
-> clínica, una flota o un restaurante, sin bifurcar el código.
+> Un mismo núcleo de servicios (identidad, catálogo, pedidos, logística, pagos,
+> finanzas, comisiones, analítica) se recombina por configuración para operar
+> una tienda, una distribuidora, un restaurante (pack de `retail`), una flota o
+> un negocio de última milla, sin bifurcar el código.
 
 ## El problema que resuelve
 
@@ -36,14 +37,16 @@ capacidades + configuración.
 
 ## Cómo lo resuelve
 
-- **Vertical**: el modelo de operación inicial del negocio (retail, farmacia,
-  belleza, dental, flota, o una vertical creada por un admin).
+- **Vertical**: el modelo de operación inicial del negocio. La allowlist
+  soportada es `retail` y `flota` (ADR-0059); no existe alta dinámica de
+  verticales por API.
 - **Pack versionado**: un preset de capacidades y configuración para esa
-  vertical (`pack_retail`, `pack_farmacia`, …).
+  vertical (`pack_retail_ecommerce`, `pack_retail_restaurante`, `pack_flota`;
+  `pack_retail` v1 queda histórico).
 - **Capacidad**: la autoridad real de negocio (`catalogo_items`,
-  `agenda_recursos`, `pagos`, `fidelizacion`, …). Cada servicio valida sus
-  capacidades antes de operar; una capacidad inactiva devuelve
-  `CAPACIDAD_NO_ACTIVA`.
+  `inventario_stock`, `inventario_lotes`, `pagos`, `fidelizacion`, …). Cada
+  servicio valida sus capacidades antes de operar; una capacidad inactiva
+  devuelve `CAPACIDAD_NO_ACTIVA`.
 - **Manifiesto**: `GET /api/v2/empresas/:id/features` devuelve qué puede hacer
   la empresa. El frontend muestra solo lo activo, sin hardcodear el rubro.
 - **Configuración por empresa**: atributos JSON Schema, listas de precio,
@@ -53,18 +56,18 @@ capacidades + configuración.
 
 | Principio | Consecuencia |
 |---|---|
-| Multi-vertical por capacidades | No hay `farmacia-service` ni `dental-service`; hay servicios transversales y gating |
+| Verticales soportadas por allowlist | Solo `retail` y `flota` (ADR-0059); no hay servicio por vertical y el rubro se resuelve por capacidades |
 | Contratos primero | OpenAPI versionado por servicio; envelope `{data, meta}`; errores estructurados |
 | Tenancy fuerte | RLS por empresa, roles y permisos; un tenant no ve datos de otro |
 | Event-driven donde aporta | Outbox + RabbitMQ + DLQ; CQRS/Event Sourcing solo en `orders` |
 | Migraciones aditivas | Nada se rompe al activar una capacidad o promover un pack |
-| Configuración explícita | Una capacidad nueva se implementa una vez y luego se selecciona por pack/vertical/add-on |
+| Configuración explícita | Una capacidad nueva se implementa una vez y luego se selecciona por pack/vertical/add-on; una vertical nueva exige ADR y allowlist explícita |
 | Fallar cerrado | Sin secreto, sin capacidad o sin tasa publicada, la operación se rechaza |
 
 ## Qué es y qué no es
 
-- **Es** una plataforma para operar negocios reales de comercio, servicios y
-  logística con un backend común.
+- **Es** una plataforma para operar negocios reales de comercio (`retail`) y
+  logística (`flota`) con un backend común.
 - **No** es un ERP universal, un motor de workflow genérico ni un framework de
   bajo código.
 - **No** crea un microservicio por rubro: los rubros se componen.
@@ -74,8 +77,8 @@ capacidades + configuración.
 
 ## Para quién
 
-- Equipos que quieren lanzar **varios negocios o verticales** sin multiplicar
-  el backend.
+- Equipos que quieren lanzar **varios negocios retail o de flota** sin
+  multiplicar el backend.
 - Empresas que necesitan **multi-tenant**, roles, RLS y auditoría desde el día
   uno.
 - Productos que crecerán por **capacidades** (pagos, fidelización, agenda,
@@ -83,65 +86,65 @@ capacidades + configuración.
 
 La decisión que rige la arquitectura es
 [**ADR-0001 · Plataforma multi-vertical por capacidades**](docs/adr/0001-plataforma-multi-vertical.md)
-(ADR-44 en el histórico de `docs/decisiones.md`). El documento
-**Core Engine_Informe.docx v1.6** acota el dominio comercial original; el modelo
-por capacidades lo generaliza a retail, farmacia, belleza, dental, flota,
-talleres y verticales que se definan por configuración.
+(ADR-44 en el histórico de `docs/decisiones.md`). Su alcance activo queda
+acotado por
+[**ADR-0059 · Solo verticales retail y flota**](docs/adr/0059-alcance-verticales-retail-flota.md):
+solo `retail` y `flota` están soportadas y no existe alta dinámica de
+verticales.
 
 Requiere **Node >= 20 (uso v24)**, **Rust estable** y **Docker con Compose v2**.
 Todas las rutas públicas van por el gateway (`http://localhost:8080/api/v2/...`).
 Los montos se manejan como **enteros en centavos** (control OWASP A02): el JSON
 entrega strings con dos decimales (`"1150.00"`).
 
-## Modelo multi-vertical (ADR-0001)
+## Modelo de verticales soportadas (ADR-0059)
 
 ```text
 vertical ─────────▶ pack (versionado) ─────────▶ capacidades ─────▶ empresa (tenant)
-retail              pack_retail v1                catalogo_items      TechFix
-farmacia            pack_farmacia v1              inventario_lotes    ...
-belleza             pack_belleza v1               agenda_recursos
-dental              pack_dental v1                logistica_rutas
-flota               pack_flota v1                 cotizaciones
-tecnologia_         pack_tecnologia_              facturacion
-reparacion *        reparacion v1                 liquidaciones
+retail              pack_retail_ecommerce v1       catalogo_items      Tienda / Distribuidora
+                    pack_retail_restaurante v1     inventario_stock
+                    pack_retail v1 (histórico)     inventario_lotes*
+flota               pack_flota v1                  logistica_rutas     Flota / última milla
+                                                   operacion_campo
                                 │
                                 └──▶ región tributaria (NI, …)  ← misma empresa,
                                      elige moneda, IVA y documento fiscal
 ```
 
-\* La vertical de tecnología y reparación es un **blueprint de configuración**,
-no código nuevo: [`docs/blueprints/tecnologia-reparacion.md`](docs/blueprints/tecnologia-reparacion.md)
-compone las piezas existentes (ítems, inventario, agenda, cotizaciones,
-logística, crédito y registros).
+\* `inventario_lotes` queda como add-on opcional de `retail`, inactivo por
+defecto (ADR-0059 D3). `historia_clinica`, `recetas` y `agenda_recursos` están
+retiradas del catálogo activo; los datos históricos se conservan.
 
 ### Cómo se crea un negocio (sin desplegar código)
 
-1. El usuario elige una **vertical** (`retail`, `farmacia`, `belleza`, `dental`,
-   `flota`, o una creada por un admin).
-2. Elige un **pack** de esa vertical (`pack_retail`, `pack_farmacia`, …).
+1. El usuario elige una **vertical soportada**: `retail` o `flota`. Cualquier
+   otra vertical se rechaza con `VERTICAL_NO_SOPORTADA` (400).
+2. Elige un **pack** de esa vertical (`pack_retail_ecommerce`,
+   `pack_retail_restaurante` o `pack_flota`; `pack_retail` es histórico).
 3. Elige la **región tributaria** que el pack admite (`NI` en el piloto). El
    pack trae **capacidades activas**; el usuario puede sumar **add-ons**
-   permitidos por la vertical.
+   permitidos por la vertical (por ejemplo `inventario_lotes` en `retail`).
 4. Se crea la empresa con `POST /api/v2/empresas` indicando `vertical_id`,
    `pack_codigo`, `region_tributaria` y, opcionalmente, `capacidades_extra`.
 5. `GET /api/v2/empresas/:id/features` devuelve el **manifiesto**; el frontend
    muestra solo los módulos activos y compone la fiscalidad con la región
    (`region_tributaria` + features `fiscal.*`).
-6. Un admin puede crear **verticales, modelos y packs** por API
-   (`/api/v2/packs/...`) usando capacidades existentes.
+6. Un admin puede crear **modelos y packs** por API para `retail`/`flota`
+   (`/api/v2/packs`); `POST /api/v2/packs/verticales` está retirado. Una
+   vertical nueva exige ADR + cambio explícito de allowlist.
 
 ```bash
-# 1) consultar verticales, packs y regiones tributarias disponibles
+# 1) consultar verticales soportadas, packs y regiones tributarias disponibles
 curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/v2/packs/verticales
 curl -H "Authorization: Bearer $TOKEN" "http://localhost:8080/api/v2/packs?vertical_id=retail"
 curl -H "Authorization: Bearer $TOKEN" \
-  "http://localhost:8080/api/v2/regiones-tributarias?pack_codigo=pack_retail&pack_version=1"
+  "http://localhost:8080/api/v2/regiones-tributarias?pack_codigo=pack_retail_ecommerce&pack_version=1"
 
 # 2) crear la empresa con el pack, la región y un add-on (ej. fidelización)
 curl -X POST http://localhost:8080/api/v2/empresas \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"nombre":"TechFix","slug":"techfix","vertical_id":"retail",
-       "pack_codigo":"pack_retail","pack_version":1,"region_tributaria":"NI",
+       "pack_codigo":"pack_retail_ecommerce","pack_version":1,"region_tributaria":"NI",
        "capacidades_extra":["fidelizacion"]}'
 
 # 3) verificar el manifiesto efectivo
@@ -181,7 +184,7 @@ electrónico. No se toca el dominio. Ver
 
 | Nivel | ¿Requiere código? | Ejemplos |
 |---|---|---|
-| **Configuración pura** | No | Nuevo pack/vertical con capacidades existentes, atributos JSON Schema, listas de precio, extensiones, contratos, suscripciones, mesas |
+| **Configuración pura** | No | Nuevo pack en `retail`/`flota` con capacidades existentes, atributos JSON Schema, listas de precio, extensiones, contratos, suscripciones, mesas |
 | **Capacidad nueva en un servicio existente** | Sí, una vez | Fidelización dentro de `orders`/`finance` |
 | **Servicio nuevo** | Sí + infraestructura | `loyalty-service` como bounded context propio |
 
@@ -195,7 +198,7 @@ vuelve seleccionable por configuración, igual que pagos, agenda o fulfillments.
 
 | Necesidad | Cómo se resuelve |
 |---|---|
-| Un nuevo rubro que usa catálogo, stock, agenda o rutas | Vertical + pack con capacidades existentes (sin código) |
+| Un nuevo segmento retail o de flota que usa catálogo, stock o rutas | Pack dentro de `retail`/`flota` con capacidades existentes (sin código) |
 | Campos extra por empresa (ficha técnica, expediente, etc.) | Extensiones versionadas + JSON Schema (sin código) |
 | Precios por segmento, escalas, tarifas, promociones | Configuración de catálogo/pricing (sin código) |
 | Reglas de operación (tipos de ítem, fulfillment, estados) | Registros configurables ya implementados (sin código) |
@@ -205,30 +208,26 @@ vuelve seleccionable por configuración, igual que pagos, agenda o fulfillments.
 
 ### Ejemplos de rubros
 
-| Rubro | Vertical / modelo | Capacidades principales |
+| Segmento | Vertical / pack | Capacidades principales |
 |---|---|---|
-| Tienda, minimarket, ferretería, librería | `retail` / comercio | catálogo, stock, código de barras, delivery/pickup, facturación |
-| Distribuidora / mayorista | `retail` / comercio | + listas de precio, escalas, ubicaciones, proveedores |
-| Farmacia / botica | `farmacia` / comercio trazable | + lotes, vencimiento, FEFO |
-| Salón, spa, barbería | `belleza` / servicios agendados | agenda, recursos, citas, facturación |
-| Clínica / consultorio | `dental` / servicios agendados | agenda, historia clínica, recetas, registros |
-| Flota / última milla | `flota` / logística | rutas, vehículos, field, cotizaciones, fulfillments |
-| Restaurante / bar | `mixto` | mesas, comandas, catálogo, delivery/pickup |
-| Taller / mantenimiento | `mixto` | agenda, servicios, repuestos, contratos |
-| Alquiler de equipos | `mixto` | ítem alquiler, contratos/depósito, agenda |
-| Membresías / cursos / digital | `mixto` | suscripciones, entrega digital, contratos |
-| Venta a crédito | cualquiera | `ventas_credito` + finance |
+| Tienda, minimarket, ferretería, librería | `retail` / `pack_retail_ecommerce` | catálogo, stock, código de barras, delivery/pickup, entrega digital, facturación |
+| Distribuidora / mayorista | `retail` / `pack_retail_ecommerce` | + listas de precio, escalas, ubicaciones, proveedores |
+| Restaurante / bar / café | `retail` / `pack_retail_restaurante` | mesas, comandas, catálogo, delivery/pickup, facturación |
+| Flota / última milla | `flota` / `pack_flota` | rutas, vehículos, operación de campo, cotizaciones, fulfillments |
+| Trazabilidad por lotes | `retail` + add-on | `inventario_lotes` (lotes, vencimiento, FEFO) |
+| Venta a crédito | `retail` / `flota` | `ventas_credito` + finance |
 | Fidelización | add-on | `fidelizacion` (tarjetas, puntos, recompensas, canjes) |
 
-### Verticales sembradas
+### Verticales soportadas
 
 | Vertical | Modelo de operación |
 |---|---|
 | `retail` | Venta de productos con inventario y canales de entrega |
-| `farmacia` | Venta de productos con lotes, vencimiento y trazabilidad |
-| `belleza` | Venta de servicios con agenda y recursos reservables |
-| `dental` | Servicios agendados; capacidades clínicas en fase posterior |
 | `flota` | Vehículos, rutas y servicios cotizables |
+
+La migración de alcance (ADR-0059) deja `farmacia`, `belleza` y `dental`
+inactivas en el catálogo; `GET /api/v2/packs/verticales` devuelve solo `retail`
+y `flota` activas.
 
 ### Capacidades
 
@@ -236,9 +235,8 @@ vuelve seleccionable por configuración, igual que pagos, agenda o fulfillments.
 |---|---|---|
 | `catalogo_items` | item | Productos, servicios y alquileres |
 | `inventario_stock` | inventory | Stock, mínimos/máximos y movimientos |
-| `inventario_lotes` | inventory | Lotes, vencimiento y consumo FEFO |
+| `inventario_lotes` | inventory | Add-on opcional de `retail`: lotes, vencimiento y consumo FEFO |
 | `codigo_barras` | item | Etiquetas y escaneo en mostrador |
-| `agenda_recursos` | scheduling | Recursos, disponibilidad, citas y bloqueos |
 | `fulfillment_delivery` | logistics | Entrega con flota de plataforma |
 | `fulfillment_pickup` | logistics | Retiro en tienda |
 | `fulfillment_onsite` | logistics | Servicio a domicilio |
@@ -248,9 +246,7 @@ vuelve seleccionable por configuración, igual que pagos, agenda o fulfillments.
 | `liquidaciones` | commissions | Comisiones y liquidaciones |
 | `operacion_campo` | field | Personal, visitas, tracking e incidencias |
 | `inteligencia_mercado` | intelligence | Demanda, tendencias, forecast y score |
-| `historia_clinica` | clinical | Registros clínicos por parte, validados por JSON Schema |
-| `recetas` | clinical | Recetas por parte, validadas por JSON Schema |
-| `registros` | records | Expedientes, mantenimiento y registros genéricos |
+| `registros` | records | Notas, inspecciones, expedientes y registros genéricos |
 | `fulfillment_digital` | orders | Entrega digital con accesos, descargas y expiración |
 | `contratos` | orders | Contratos con depósito, garantía y retención |
 | `suscripciones` | orders | Compras recurrentes semanales/mensuales/anuales |
@@ -360,25 +356,20 @@ curl -X POST http://localhost:8080/api/v2/fidelizacion/canjes \
 ### Alta de un tenant nuevo
 
 ```bash
-# 1) (Opcional) registrar una vertical y su pack versionado
-curl -X POST http://localhost:8080/api/v2/packs/verticales \
-  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"codigo":"tecnologia_reparacion","nombre":"Tecnología y reparación","modelo_operacion":"mixto"}'
-
-# 2) consultar verticales, packs y regiones disponibles
+# 1) consultar verticales soportadas, packs y regiones disponibles
 curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/v2/packs/verticales
-curl -H "Authorization: Bearer $TOKEN" "http://localhost:8080/api/v2/packs?vertical_id=tecnologia_reparacion"
+curl -H "Authorization: Bearer $TOKEN" "http://localhost:8080/api/v2/packs?vertical_id=retail"
 curl -H "Authorization: Bearer $TOKEN" \
-  "http://localhost:8080/api/v2/regiones-tributarias?pack_codigo=pack_tecnologia_reparacion&pack_version=1"
+  "http://localhost:8080/api/v2/regiones-tributarias?pack_codigo=pack_retail_ecommerce&pack_version=1"
 
-# 3) crear la empresa eligiendo vertical + pack + región tributaria
+# 2) crear la empresa eligiendo vertical soportada + pack + región tributaria
 curl -X POST http://localhost:8080/api/v2/empresas \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"nombre":"TechFix","slug":"techfix","vertical_id":"tecnologia_reparacion",
-       "pack_codigo":"pack_tecnologia_reparacion","pack_version":1,
+  -d '{"nombre":"TechFix","slug":"techfix","vertical_id":"retail",
+       "pack_codigo":"pack_retail_ecommerce","pack_version":1,
        "region_tributaria":"NI"}'
 
-# 4) verificar capacidades y región efectivas del tenant
+# 3) verificar capacidades y región efectivas del tenant
 curl -H "Authorization: Bearer $TOKEN" \
   http://localhost:8080/api/v2/empresas/<empresaId>/capacidades
 curl -H "Authorization: Bearer $TOKEN" \
@@ -389,7 +380,7 @@ Alternativa de una sola llamada para el frontend (idempotente y con token
 fresco): `POST /api/v2/onboarding` con `Idempotency-Key`; ver
 [`packages/identity-service/README.md`](packages/identity-service/README.md#onboarding-idempotente).
 
-Migración de tenants existentes, pilotos y rollback:
+Migración de tenants existentes, remediación y rollback:
 [`docs/runbook-multi-vertical.md`](docs/runbook-multi-vertical.md).
 
 Backup, restore y recuperación:
@@ -422,7 +413,7 @@ Los bounded contexts se organizan **por capacidad de negocio**, no por rubro:
 `item`, `stores`, `orders`, `scheduling`, `logistics`, `finance`,
 `commissions` y `field` habilitan las capacidades del pack; `storage`,
 `notifications` y `intelligence` son transversales. No existen
-`dentista-service`, `farmacia-service` ni `pulperia-service` (ADR-0001).
+un servicio por vertical: el alcance activo es `retail` y `flota` (ADR-0001, ADR-0059).
 
 **Punto de entrada unico:** solo el servicio `gateway` publica un puerto de aplicación al host
 (`8080:8080`); los **quince microservicios** escuchan en `3001`–`3016` **solo dentro de la red interna
@@ -483,7 +474,7 @@ npm run rules:check               # verificación de reglas del repositorio
 cp .env.example .env              # variables de DESARROLLO (producción: .env.production.example)
 docker compose -f docker-compose.dev.yml up -d --build   # app: Postgres + RabbitMQ + MinIO + Mailpit + gateway y 15 servicios (8080 host + datos/broker 5432/5672/15672 + minio 9000/9001 + mailpit 1025/8025)
 npm run demo                      # ejercicio end-to-end (TC-01..TC-08, RN-01..RN-08)
-npm run demo:verticals            # E2E de los pilotos belleza y flota contra el gateway real
+npm run demo:verticals            # E2E de retail y flota contra el gateway real
 
 # Dashboards (opcional): añade Prometheus + Grafana + exporters al stack de desarrollo
 docker compose -f docker-compose.dev.yml -f docker-compose.observability.yml up -d --build
@@ -579,7 +570,7 @@ Toda ruta pública empieza por `/api/v2/` y toda ruta interna por `/internal/`
 |---|---|
 | auth | `/auth/{registro,login,refresh,logout,me,token}` |
 | tenancy | `/empresas/**` (alta con `vertical_id` + `pack_codigo`, perfil, slug, roles, puestos, personal, partes, registros, extensiones y capacidades) |
-| packs | `/packs`, `/packs/verticales`, `/packs/modelos-operacion`, `/packs/{codigo}/{version}` |
+| packs | `/packs` (GET/POST), `GET /packs/verticales` (solo retail/flota), `/packs/modelos-operacion`, `/packs/{codigo}/{version}` |
 | catálogo | `/catalog/items/**` (productos, servicios, alquileres, variantes, imágenes, componentes, series), `/catalog/combos`, `/catalog/importar`, `/catalog/escanear` |
 | precios | `/catalog/listas-precio/**`, `/catalog/items/{id}/{precio,escalas,tarifas,cotizacion}`, `/catalog/promociones` |
 | inventario | `/admin/inventario/**`, `/admin/ubicaciones/**`, `/catalog/inventario/movimientos` |
@@ -665,19 +656,19 @@ con `${RABBITMQ_PASSWORD:?...}`), no solo `POSTGRES_PASSWORD`.
 `sandbox` de reglas (Tabla 5) y casos de aceptacion cubiertos: TC-01 alta de producto,
 TC-02 oferta con margen, TC-03 checkout con descuento de stock, TC-04 stock insuficiente (409),
 TC-07 seguridad del gateway (401/403), TC-08 comision 12 % y liquidacion al vendedor,
-RN-05/RN-06/RN-07/RN-08, partida doble y regimen fiscal NIC. La matriz
-multi-vertical añade `vertical-matrix`, `capability-enforcement`,
-`vertical-operations`, `pack-lifecycle`, `vertical-rls`, `capability-routes`,
-`vertical-pilots`, `field-rls` y `lot-fefo`.
+RN-05/RN-06/RN-07/RN-08, partida doble y regimen fiscal NIC. Las suites de
+integracion API+BD incluyen `00-inventory-stock`, `00-item-items`, `field-rls`,
+`orders-types`, `scheduling`, `vertical-packs` y `vertical-scope`; el alcance
+soportado se valida con `multi-vertical:check`.
 
 ```bash
 npm run test:engine     # unitarias del motor de reglas
 npm run test:smoke      # unitarias de los scripts de smoke
 npm run test:integration   # API+BD sobre PostgreSQL efímero (TEST_DATABASE_URL)
-npm run multi-vertical:check   # tenants sin pack, packs inactivos y migraciones pendientes
+npm run multi-vertical:check   # alcance retail/flota, packs, tenants y regiones
 cargo test --manifest-path packages/orders-service/Cargo.toml   # unitarias del crate
 npm run demo            # flujo real sobre el stack levantado
-npm run demo:verticals  # pilotos belleza y flota
+npm run demo:verticals  # E2E de retail y flota
 ```
 
 La cobertura Rust se mide con `cargo llvm-cov` y ratchet por servicio en CI
