@@ -17,7 +17,6 @@ impl Checkout {
         }
         let tipo_orden = self.tipos.validar_tipo(&comando.tipo_orden).await?;
         let es_cotizacion = tipo_orden == "cotizacion";
-        let es_reserva = tipo_orden == "reserva";
         let metodo_pago = comando
             .metodo_pago
             .as_deref()
@@ -36,12 +35,6 @@ impl Checkout {
                     format!("El metodo de pago \"{metodo_pago}\" no existe o esta inactivo."),
                 )
             })?;
-        if es_reserva && comando.cliente_parte_id.is_none() {
-            return Err(ApiError::dominio(
-                "PARTE_REQUERIDA",
-                "Una reserva requiere cliente_parte_id.",
-            ));
-        }
         if metodo_pago == "credito" && comando.cliente_parte_id.is_none() {
             return Err(ApiError::dominio(
                 "CREDITO_REQUIERE_PARTE",
@@ -130,12 +123,8 @@ impl Checkout {
                 }
             }
             moneda_orden = Some(moneda_oferta);
-            let fulfillment = validar_fulfillment(
-                linea.fulfillment.as_deref(),
-                &tipo_orden,
-                &oferta.item_type,
-                &fulfillments_permitidos,
-            )?;
+            let fulfillment =
+                validar_fulfillment(linea.fulfillment.as_deref(), &fulfillments_permitidos)?;
             if fulfillment == "digital" {
                 let url = url_entrega_digital(oferta.atributos.as_ref());
                 let Some(url) = url else {
@@ -158,11 +147,7 @@ impl Checkout {
             let promocion = precios
                 .get(&oferta.id)
                 .and_then(|resuelto| resuelto.promocion.as_ref());
-            let descuento = if tipo_orden == "reserva" {
-                0
-            } else {
-                descuento_de_promocion(promocion, precio_unitario, linea.cantidad)?
-            };
+            let descuento = descuento_de_promocion(promocion, precio_unitario, linea.cantidad)?;
             total += bruto.saturating_sub(descuento);
             let impuesto_codigo = linea.impuesto_codigo.clone().or_else(|| {
                 oferta
@@ -222,75 +207,13 @@ impl Checkout {
                 .unwrap_or(true);
         }
 
-        if es_reserva {
-            total = 0;
-            for (indice, item) in items.iter_mut().enumerate() {
-                let linea = &agrupados[indice];
-                let config = linea
-                    .fulfillment_config
-                    .as_ref()
-                    .and_then(Value::as_object)
-                    .cloned()
-                    .unwrap_or_default();
-                let recurso_id = texto_config(&config, "recurso_id");
-                let inicia_en = texto_config(&config, "inicia_en");
-                let termina_en = texto_config(&config, "termina_en");
-                let (Some(recurso_id), Some(inicia_en), Some(termina_en)) =
-                    (recurso_id, inicia_en, termina_en)
-                else {
-                    return Err(ApiError::dominio(
-                        "RESERVA_CONFIGURACION_REQUERIDA",
-                        "Una reserva requiere recurso_id, inicia_en y termina_en.",
-                    ));
-                };
-                if item.cantidad != 1 {
-                    return Err(ApiError::dominio(
-                        "RESERVA_CANTIDAD_INVALIDA",
-                        "Una reserva admite cantidad 1.",
-                    ));
-                }
-                let desde = inicia_en.get(0..10).unwrap_or("");
-                let hasta = termina_en.get(0..10).unwrap_or("");
-                if !es_fecha(desde) || !es_fecha(hasta) {
-                    return Err(ApiError::dominio(
-                        "RESERVA_FECHAS_INVALIDAS",
-                        "Usa fechas ISO con hora en la reserva.",
-                    ));
-                }
-                let cotizacion = self
-                    .clientes
-                    .cotizacion(&item.empresa_id, &item.item_id, desde, hasta)
-                    .await
-                    .ok_or_else(|| ApiError::servicio_no_disponible("pricing-service"))?;
-                let disponible = self
-                    .clientes
-                    .disponibilidad(&item.empresa_id, &recurso_id, &inicia_en, &termina_en)
-                    .await;
-                match disponible {
-                    Some(false) => {
-                        return Err(ApiError::conflicto(
-                            "El recurso no esta disponible en ese rango.",
-                        )
-                        .con_detalles(json!({ "recurso_id": recurso_id }))
-                        .con_codigo("RESERVA_NO_DISPONIBLE"));
-                    }
-                    None => return Err(ApiError::servicio_no_disponible("scheduling-service")),
-                    Some(true) => {}
-                }
-                item.precio_unitario_cents = cotizacion.total_cents;
-                item.descuento_cents = 0;
-                item.promocion_id = None;
-                total += money::multiplicar(cotizacion.total_cents, item.cantidad);
-            }
-        }
-
         if !es_cotizacion {
             self.verificar_stock(&items).await?;
         }
 
         if let Some(porcentaje) = comando.descuento_porcentaje {
             let pct = porcentaje.clamp(0, 100);
-            if pct > 0 && !es_reserva {
+            if pct > 0 {
                 let mut descuento_total = 0i64;
                 for item in &mut items {
                     let bruto = money::multiplicar(item.precio_unitario_cents, item.cantidad);

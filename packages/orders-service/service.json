@@ -45,7 +45,6 @@
         "inventory-service",
         "item-service",
         "pricing-service",
-        "scheduling-service",
         "stores-service"
       ]
     },

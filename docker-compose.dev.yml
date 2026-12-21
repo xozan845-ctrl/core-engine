@@ -1,7 +1,7 @@
 # Core Engine · DESARROLLO (construye las imágenes en local)
 # Entorno completo y autocontenido: Postgres + RabbitMQ + MinIO + gateway + los
-# 15 microservicios (incluye `scheduling-service`, `commissions-service`, `analytics-service` y
-# `market-intelligence-service`; solo `commissions-service` queda fuera de producción).
+# 14 microservicios (incluye `commissions-service`, `analytics-service` y
+# `market-intelligence-service`; todos se despliegan en dev, stage y producción).
 # Publica al host los puertos de datos y
 # broker SOLO para desarrollo (conectar un cliente de BD o abrir la UI de
 # RabbitMQ en localhost).
@@ -267,17 +267,6 @@ services:
       SERVICIO: orders-service
       PORT: 3004
       OUTBOX_TABLA: orders.outbox
-
-  scheduling-service:
-    <<: *servicio-base
-    # ADR-0004: el servicio es Rust y tiene su propio Dockerfile multi-stage.
-    build:
-      context: .
-      dockerfile: packages/scheduling-service/Dockerfile
-    environment:
-      SERVICIO: scheduling-service
-      PORT: 3011
-      OUTBOX_TABLA: scheduling.outbox
 
   logistics-service:
     <<: *servicio-base
