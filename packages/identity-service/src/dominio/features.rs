@@ -38,18 +38,6 @@ pub const FEATURES_POR_CAPACIDAD: &[(&str, &[&str])] = &[
         "codigo_barras",
         &["catalogo.codigo_barras", "catalogo.escanear"],
     ),
-    (
-        "agenda_recursos",
-        &[
-            "agenda.recursos",
-            "agenda.disponibilidad",
-            "agenda.citas",
-            "agenda.bloqueos",
-            "agenda.recordatorios",
-        ],
-    ),
-    ("historia_clinica", &["registros.historia_clinica"]),
-    ("recetas", &["registros.recetas"]),
     ("registros", &["registros.genericos"]),
     ("fulfillment_delivery", &["fulfillment.delivery"]),
     ("fulfillment_pickup", &["fulfillment.pickup"]),
@@ -146,8 +134,11 @@ mod tests {
     #[test]
     fn debe_mapear_las_capacidades_conocidas() {
         assert!(features_de("catalogo_items").contains(&"catalogo.items"));
-        assert!(features_de("agenda_recursos").contains(&"agenda.citas"));
+        assert!(features_de("inventario_lotes").contains(&"inventario.lotes"));
         assert!(features_de("mesas").contains(&"ordenes.comandas"));
+        assert!(features_de("agenda_recursos").is_empty());
+        assert!(features_de("historia_clinica").is_empty());
+        assert!(features_de("recetas").is_empty());
     }
 
     #[test]
