@@ -14,6 +14,7 @@ use crate::dominio::empresas::CrearEmpresa;
 use crate::dominio::onboarding::{Inicio, Job};
 use crate::dominio::slug::{slug_desde_nombre, validar_slug_solicitado};
 use crate::dominio::usuarios::Usuario;
+use crate::dominio::verticales::validar_vertical_soportada;
 use crate::errors::ApiError;
 use crate::state::AppState;
 use axum::extract::{Path, State};
@@ -58,6 +59,8 @@ pub async fn crear(
     let capacidades = capacidades_extra(&empresa_dto)?;
     let nombre = texto(&empresa_dto, "nombre");
     let vertical = texto(&empresa_dto, "vertical_id");
+    // Validar la allowlist antes de crear el job de onboarding o exigir plan.
+    validar_vertical_soportada(&vertical)?;
     let pack = texto(&empresa_dto, "pack_codigo");
     let pack_version = empresa_dto
         .get("pack_version")
