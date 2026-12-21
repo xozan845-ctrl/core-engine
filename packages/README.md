@@ -275,7 +275,6 @@ No se envuelven: `/health`, `/metrics`, `/docs*`, `/internal/**`,
 | `stores` | stores | tiendas, tienda_slugs, ofertas, historico_precios, eventos_procesados |
 | `orders` | orders | eventos (ES), orden_vista, orden_timeline, carritos, pagos, métodos_pago, tipos/estados/transiciones, fulfillments, entregas_digitales, contratos, contrato_eventos, suscripciones, ejecuciones, mesas, comandas, fidelización (5 tablas), eventos_procesados |
 | `logistics` | logistics | envíos, asignaciones_envio, eventos_procesados |
-| `scheduling` | histórico (servicio retirado, ADR-0060) | recursos, disponibilidad, bloqueos, citas, recordatorios, eventos_procesados |
 | `finance` | finance | plan_cuentas, asientos, asiento_detalles, comprobantes, series (empresa/región), jurisdicciones, tasas_impuesto, regímenes, sujetos, declaraciones (tenant/plataforma), proyecciones, métricas, tipos_cambio, crédito_cuentas, workspace_registros |
 | `field` | field | personal, clientes, vehículos, rutas, paradas, pedidos, asistencia, incidencias, tracking, visitas, cumplimiento |
 | `storage` | storage | buckets, objetos |
