@@ -55,7 +55,7 @@ Las integraciones externas viven detrás de una **capa anticorrupción** (ACL):
 
 - **api-gateway**: perímetro; JWT HS256, políticas por ruta/rol, CORS, rate
   limit, proxy streaming, readiness agregada. Único puerto público.
-- **16 servicios Rust**: cada uno con su esquema, su imagen y su manifiesto.
+- **15 servicios Rust**: cada uno con su esquema, su imagen y su manifiesto.
 - **PostgreSQL 16**: un esquema por servicio; RLS para multi-tenancy.
 - **RabbitMQ**: topic `core-engine.events`, colas por consumidor, DLQ y reintentos.
 - **MinIO/S3**: un bucket por tenant; URLs prefirmadas.

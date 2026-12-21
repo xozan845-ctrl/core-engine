@@ -27,7 +27,7 @@ mod prelude {
     pub(crate) use crate::views::{OrderView, OrderViewRepository};
     pub(crate) use chrono::{Duration, Utc};
     pub(crate) use serde::{Deserialize, Serialize};
-    pub(crate) use serde_json::{json, Map, Value};
+    pub(crate) use serde_json::{json, Value};
     pub(crate) use std::collections::{HashMap, HashSet};
     pub(crate) use std::sync::Arc;
     pub(crate) use uuid::Uuid;
@@ -334,19 +334,15 @@ mod tests {
     #[test]
     fn debe_validar_las_reglas_de_fulfillment() {
         assert_eq!(
-            validar_fulfillment(None, "compra", "producto", &permitidos()).expect("none"),
+            validar_fulfillment(None, &permitidos()).expect("none"),
             "none"
         );
         assert_eq!(
-            validar_fulfillment(Some("onsite"), "reserva", "servicio", &permitidos())
-                .expect("onsite"),
+            validar_fulfillment(Some("onsite"), &permitidos()).expect("onsite"),
             "onsite"
         );
-        assert!(
-            validar_fulfillment(Some("delivery"), "reserva", "servicio", &permitidos()).is_err()
-        );
-        assert!(validar_fulfillment(Some("onsite"), "reserva", "producto", &permitidos()).is_err());
-        assert!(validar_fulfillment(Some("otro"), "compra", "producto", &permitidos()).is_err());
+        assert!(validar_fulfillment(Some("delivery"), &permitidos()).is_ok());
+        assert!(validar_fulfillment(Some("otro"), &permitidos()).is_err());
     }
 
     fn item(fulfillment: Option<&str>, ubicacion_id: Option<&str>) -> ItemOrden {

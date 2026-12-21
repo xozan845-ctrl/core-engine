@@ -6506,7 +6506,6 @@
             "type": "string",
             "enum": [
               "compra",
-              "reserva",
               "cotizacion",
               "orden_servicio"
             ],

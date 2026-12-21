@@ -101,9 +101,15 @@ impl TiposOrden {
             .collect()
     }
 
-    /// Normaliza y exige que el tipo exista y esté activo.
+    /// Normaliza y exige que el tipo exista, esté activo y no esté retirado.
     pub async fn validar_tipo(&self, codigo: &str) -> Result<String, ApiError> {
         let codigo = codigo.trim().to_lowercase();
+        if codigo == "reserva" {
+            return Err(ApiError::dominio(
+                "TIPO_ORDEN_INVALIDO",
+                "El tipo de orden no es valido.",
+            ));
+        }
         let tipo = self.obtener(&codigo).await?;
         match tipo {
             Some(tipo) if tipo.activo => Ok(tipo.codigo),
@@ -114,9 +120,17 @@ impl TiposOrden {
         }
     }
 
-    /// Valida una transición contra la matriz configurada.
+    /// Valida una transición contra la matriz configurada. Permite transicionar
+    /// órdenes históricas cuyo tipo quedó inactivo (p. ej. `reserva`, ADR-0060).
     pub async fn validar(&self, tipo: &str, desde: &str, hasta: &str) -> Result<(), ApiError> {
-        let tipo = self.validar_tipo(tipo).await?;
+        let codigo = tipo.trim().to_lowercase();
+        let Some(tipo) = self.obtener(&codigo).await? else {
+            return Err(ApiError::dominio(
+                "TIPO_ORDEN_INVALIDO",
+                "El tipo de orden no es valido.",
+            ));
+        };
+        let tipo = tipo.codigo;
         let mut tx = self
             .db
             .transaccion()
@@ -157,6 +171,7 @@ impl TiposOrden {
         let nombre = validar_nombre(campo(datos, "nombre"))?;
         let config = config_de(datos)?;
         let activo = datos.get("activo").and_then(Value::as_bool).unwrap_or(true);
+        validar_tipo_vigente(&codigo, activo)?;
         let mut tx = self
             .db
             .transaccion()
@@ -186,6 +201,9 @@ impl TiposOrden {
             None => None,
         };
         let activo = datos.get("activo").and_then(Value::as_bool);
+        if let Some(activo) = activo {
+            validar_tipo_vigente(&codigo, activo)?;
+        }
         let config = if datos.get("config").is_some() {
             Some(config_de(datos)?)
         } else {
@@ -333,6 +351,16 @@ fn config_de(datos: &Value) -> Result<Value, ApiError> {
         ])));
     }
     Ok(config)
+}
+
+fn validar_tipo_vigente(codigo: &str, activo: bool) -> Result<(), ApiError> {
+    if codigo == "reserva" && activo {
+        return Err(ApiError::dominio(
+            "TIPO_ORDEN_NO_SOPORTADO",
+            "El tipo de orden \"reserva\" esta retirado (ADR-0060).",
+        ));
+    }
+    Ok(())
 }
 
 fn conflicto_o_interno(error: sqlx::Error) -> ApiError {

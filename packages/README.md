@@ -37,7 +37,6 @@ rubros; no hay un servicio por vertical.
 | [`stores-service`](./stores-service/README.md) | 3003 | `stores` | dev/stage/prod | Tienda del vendedor, storefront, tema, contenido, ofertas y margen |
 | [`orders-service`](./orders-service/README.md) | 3004 | `orders` | dev/stage/prod | CQRS + Event Sourcing, carrito, checkout, pagos, contratos, suscripciones, mesas/comandas, fidelización, entregas digitales |
 | [`logistics-service`](./logistics-service/README.md) | 3005 | `logistics` | dev/stage/prod | Envíos, guías, flotas, asignación híbrida y transiciones logísticas |
-| [`scheduling-service`](./scheduling-service/README.md) | 3011 | `scheduling` | dev/stage/prod | Recursos reservables, disponibilidad, bloqueos, citas y recordatorios |
 | [`finance-service`](./finance-service/README.md) | 3007 | `finance` | dev/stage/prod | Comercio (bancos, créditos, gastos, compras, caja), contabilidad, tributación, facturación, proyecciones y KPIs |
 | [`field-service`](./field-service/README.md) | 3008 | `field` | dev/stage/prod | Operación de campo: personal, clientes, vehículos, rutas, visitas, tracking, incidencias, cumplimiento y sync offline |
 | [`storage-service`](./storage-service/README.md) | 3010 | `storage` | dev/stage/prod | Bucket por tenant, URLs prefirmadas, cuotas, media pública, MinIO/S3 |
@@ -51,7 +50,7 @@ rubros; no hay un servicio por vertical.
 | Tipo | Servicios |
 |---|---|
 | **Siempre desplegados, sin gate de pack** | `identity`, `api-gateway`, `storage`, `notifications`, `analytics`* |
-| **Gateados por capacidad** | `item`, `inventory`, `pricing`, `stores`, `orders`, `logistics`, `scheduling`, `finance`, `field`, `commissions`, `intelligence` |
+| **Gateados por capacidad** | `item`, `inventory`, `pricing`, `stores`, `orders`, `logistics`, `finance`, `field`, `commissions`, `intelligence` |
 
 \* `analytics` valida su propia capacidad `analitica_negocios`, pero esta se
 siembra activa por defecto en verticales, packs y empresas.
@@ -276,7 +275,7 @@ No se envuelven: `/health`, `/metrics`, `/docs*`, `/internal/**`,
 | `stores` | stores | tiendas, tienda_slugs, ofertas, historico_precios, eventos_procesados |
 | `orders` | orders | eventos (ES), orden_vista, orden_timeline, carritos, pagos, métodos_pago, tipos/estados/transiciones, fulfillments, entregas_digitales, contratos, contrato_eventos, suscripciones, ejecuciones, mesas, comandas, fidelización (5 tablas), eventos_procesados |
 | `logistics` | logistics | envíos, asignaciones_envio, eventos_procesados |
-| `scheduling` | scheduling | recursos, disponibilidad, bloqueos, citas, recordatorios, eventos_procesados |
+| `scheduling` | histórico (servicio retirado, ADR-0060) | recursos, disponibilidad, bloqueos, citas, recordatorios, eventos_procesados |
 | `finance` | finance | plan_cuentas, asientos, asiento_detalles, comprobantes, series (empresa/región), jurisdicciones, tasas_impuesto, regímenes, sujetos, declaraciones (tenant/plataforma), proyecciones, métricas, tipos_cambio, crédito_cuentas, workspace_registros |
 | `field` | field | personal, clientes, vehículos, rutas, paradas, pedidos, asistencia, incidencias, tracking, visitas, cumplimiento |
 | `storage` | storage | buckets, objetos |
@@ -314,7 +313,7 @@ toma de `OUTBOX_TABLA`.
 
 | Evento | Publica | Consume |
 |---|---|---|
-| `order.created` | orders | inventory (saga), finance, notifications (sin correo), scheduling (reservas) |
+| `order.created` | orders | inventory (saga), finance, notifications (sin correo) |
 | `stock.reservado` | inventory | orders |
 | `stock.fallido` | inventory | orders, notifications |
 | `stock.reintegrado` | inventory | — |
@@ -328,7 +327,6 @@ toma de `OUTBOX_TABLA`.
 | `declaracion.generada` | finance | — |
 | `asiento.registrado` | finance | — |
 | `comprobante.emitido` | finance | — |
-| `appointment.created` / `appointment.cancelled` / `appointment.reminder.due` | scheduling | — |
 | `venta.geolocalizada` | ingesta externa/manual | intelligence |
 | `storage.objeto.subido` / `storage.objeto.eliminado` | storage | — |
 
@@ -412,7 +410,7 @@ inyectan por `AppState` y `Arc<dyn Trait>`.
 | Ruta | Contenido |
 |---|---|
 | `GET /health` | Liveness con `{servicio, estado/uptime}`. Sin auth. |
-| `GET /ready` | Solo gateway (agrega `/health` de los 11/12 servicios) |
+| `GET /ready` | Solo gateway (agrega `/ready` de los 14 servicios) |
 | `GET /metrics` | Prometheus text exposition |
 | `GET /docs` | Swagger UI |
 | `GET /docs-json` | OpenAPI del servicio (público + interno) |

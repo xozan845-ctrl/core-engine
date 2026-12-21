@@ -298,7 +298,7 @@ fn comando_cotizacion(mut cuerpo: Value) -> Result<ComandoCrear, ApiError> {
 }
 
 /// La venta de vendedor siempre es una compra; el cliente no puede convertirla
-/// en cotización ni en reserva por esta ruta.
+/// en cotización por esta ruta.
 fn comando_venta_vendedor(mut cuerpo: Value) -> Result<ComandoCrear, ApiError> {
     if let Some(objeto) = cuerpo.as_object_mut() {
         objeto.insert("tipo_orden".into(), json!("compra"));
