@@ -220,7 +220,7 @@ Antes de considerar un servicio “en producción”:
 
 | Anti-patrón | Por qué | Alternativa |
 |---|---|---|
-| Servicio por vertical (`farmacia-service`) | Multiplica el código y rompe el modelo por capacidad | Capacidad + pack + configuración (ADR-0001) |
+| Servicio por vertical (`dentista-service`, `farmacia-service`) | Multiplica el código y rompe el modelo por capacidad; además queda fuera del alcance soportado | Capacidad + pack + configuración (ADR-0001, ADR-0059) |
 | `JOIN` entre esquemas de servicios | Acopla despliegues y datos | API interna o proyección por eventos |
 | Llamada HTTP síncrona para cobrar/reservar | Acopla disponibilidad y transacciones | Saga/outbox |
 | Publicar al broker dentro de la transacción sin outbox | Pierde eventos o publica sin commit | Outbox transaccional |

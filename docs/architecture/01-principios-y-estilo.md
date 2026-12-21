@@ -14,9 +14,9 @@ context* de DDD con:
 No es un monolito modular distribuido por capas técnicas. Tampoco es un
 microservicio por entidad ni por pantalla. La unidad de descomposición es la
 **capacidad** (`catalogo_items`, `inventario_stock`, `orders`, `facturacion`,
-`agenda_recursos`, `logistica_rutas`, `operacion_campo`, `analitica_negocios`…),
-y las verticales (retail, farmacia, belleza, flota) se activan por configuración
-(ADR-0001).
+`logistica_rutas`, `operacion_campo`, `analitica_negocios`…), y las verticales
+soportadas (`retail` y `flota`) se activan por configuración con allowlist
+explícita (ADR-0001, ADR-0059).
 
 ### Qué se comparte y qué no
 
