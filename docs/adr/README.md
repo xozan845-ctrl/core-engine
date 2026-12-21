@@ -66,6 +66,7 @@ este índice evita mezclar las decisiones nuevas con las ADR históricas.
 | [0056](./0056-resiliencia-proxy-gateway.md) | Aceptado (implementado) | Circuit breaker por destino, reintento idempotente y timeout por destino en el proxy |
 | [0057](./0057-packs-retail-especializados.md) | Aceptado (fase 1 implementada; rollout pendiente) | Packs especializados de Retail (`pack_retail_ecommerce`, `pack_retail_restaurante`), entitlements de add-ons y contexto de negocio |
 | [0058](./0058-precio-reventa-y-participacion-empresarial.md) | Aceptado | Precio mínimo de reventa, participación empresarial del 7 % y límite de dos almacenes en plan gratuito |
+| [0059](./0059-alcance-verticales-retail-flota.md) | Aceptado | Alcance exclusivo para `retail` y `flota`; retiro de la creación dinámica de verticales y política de datos para verticales retiradas |
 
 ## Convención
 
