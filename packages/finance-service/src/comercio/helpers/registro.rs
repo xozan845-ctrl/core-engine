@@ -25,12 +25,13 @@ pub async fn insertar_en(
     ambito: &Ambito,
 ) -> Result<sqlx::postgres::PgRow, ApiError> {
     sqlx::query(
-        "INSERT INTO finance.workspace_registros (tenant_id, propietario_id, recurso, datos)
-         VALUES ($1::uuid, $2::uuid, $3, $4::jsonb)
+        "INSERT INTO finance.workspace_registros (tenant_id, propietario_id, tienda_id, recurso, datos)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::jsonb)
          RETURNING id, datos, creado_en, actualizado_en",
     )
     .bind(ambito.tenant_id.as_deref())
     .bind(ambito.propietario_id.as_deref())
+    .bind(ambito.tienda_id.as_deref())
     .bind(recurso)
     .bind(sqlx::types::Json(&datos))
     .fetch_optional(&mut **tx)
@@ -59,6 +60,7 @@ pub async fn mover_banco(
              WHERE id = $1 AND recurso = 'bancos-cuentas' AND eliminado_en IS NULL
                AND ($2::uuid IS NULL OR tenant_id = $2::uuid)
                AND ($4::uuid IS NULL OR propietario_id = $4::uuid)
+               AND ($5::uuid IS NULL OR tienda_id = $5::uuid)
                AND (datos->>'balanceCents')::bigint >= $3
              RETURNING id",
         )
@@ -66,6 +68,7 @@ pub async fn mover_banco(
         .bind(ambito.tenant_id.as_deref())
         .bind(abs)
         .bind(ambito.propietario_id.as_deref())
+        .bind(ambito.tienda_id.as_deref())
         .fetch_optional(&mut **tx)
         .await
         .map_err(error_db)?
@@ -78,12 +81,14 @@ pub async fn mover_banco(
              WHERE id = $1 AND recurso = 'bancos-cuentas' AND eliminado_en IS NULL
                AND ($2::uuid IS NULL OR tenant_id = $2::uuid)
                AND ($4::uuid IS NULL OR propietario_id = $4::uuid)
+               AND ($5::uuid IS NULL OR tienda_id = $5::uuid)
              RETURNING id",
         )
         .bind(uuid)
         .bind(ambito.tenant_id.as_deref())
         .bind(abs)
         .bind(ambito.propietario_id.as_deref())
+        .bind(ambito.tienda_id.as_deref())
         .fetch_optional(&mut **tx)
         .await
         .map_err(error_db)?
@@ -95,11 +100,13 @@ pub async fn mover_banco(
         "SELECT 1 FROM finance.workspace_registros
          WHERE id = $1 AND recurso = 'bancos-cuentas' AND eliminado_en IS NULL
            AND ($2::uuid IS NULL OR tenant_id = $2::uuid)
-           AND ($3::uuid IS NULL OR propietario_id = $3::uuid)",
+            AND ($3::uuid IS NULL OR propietario_id = $3::uuid)
+            AND ($4::uuid IS NULL OR tienda_id = $4::uuid)",
     )
     .bind(uuid)
     .bind(ambito.tenant_id.as_deref())
     .bind(ambito.propietario_id.as_deref())
+    .bind(ambito.tienda_id.as_deref())
     .fetch_optional(&mut **tx)
     .await
     .map_err(error_db)?;

@@ -17,6 +17,9 @@ pub struct ContextoCorrelacion {
     pub rol: Option<String>,
     pub tenant_id: Option<String>,
     pub negocio_id: Option<String>,
+    pub rol_empresa_id: Option<String>,
+    pub tienda_id: Option<String>,
+    pub permisos: Vec<String>,
 }
 
 task_local! {

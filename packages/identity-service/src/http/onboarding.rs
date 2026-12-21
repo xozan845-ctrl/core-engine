@@ -386,6 +386,7 @@ fn token_fresco(usuario: &Usuario, config: &Config) -> Result<(String, u64), Api
         participacion_porcentaje: usuario.participacion_porcentaje,
         rol_empresa_id: usuario.rol_empresa_id.clone(),
         negocio_id: usuario.negocio_id.clone(),
+        tienda_id: usuario.tienda_id.clone(),
         permisos: usuario.permisos.clone(),
     };
     let access = crear_access_token(&token, &config.jwt_claves, ttl)?;

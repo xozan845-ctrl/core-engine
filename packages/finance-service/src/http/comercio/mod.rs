@@ -38,6 +38,13 @@ async fn auth(
     contexto(state, headers, &ROLES_COMERCIO, &[], &[]).await
 }
 
+pub(super) async fn auth_clientes(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<crate::auth::UsuarioContexto, ApiError> {
+    contexto(state, headers, &ROLES_COMERCIO, &["ordenes.leer"], &[]).await
+}
+
 fn body<T: serde::de::DeserializeOwned>(cuerpo: Value) -> Result<T, ApiError> {
     serde_json::from_value(cuerpo).map_err(|_| {
         ApiError::validacion(serde_json::json!([

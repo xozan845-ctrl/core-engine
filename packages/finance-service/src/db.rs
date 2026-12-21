@@ -85,6 +85,9 @@ impl Db {
                     "rol": ctx.rol.unwrap_or_else(|| "anon".to_string()),
                     "tenant_id": ctx.tenant_id,
                     "negocio_id": ctx.negocio_id,
+                    "rol_empresa_id": ctx.rol_empresa_id,
+                    "tienda_id": ctx.tienda_id,
+                    "permisos": ctx.permisos,
                 });
                 sqlx::query("SELECT set_config('request.jwt.claims', $1, true)")
                     .bind(claims.to_string())

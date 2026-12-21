@@ -33,6 +33,7 @@ pub struct Comprobante {
     pub empresa_id: Option<String>,
     pub parte_id: Option<String>,
     pub negocio_id: Option<String>,
+    pub tienda_id: Option<String>,
     pub base_gravada_cents: i64,
     pub iva_cents: i64,
     pub exento_cents: i64,
@@ -95,6 +96,8 @@ pub struct OrdenResumen {
     pub empresa_id: Option<String>,
     #[serde(default)]
     pub negocio_id: Option<String>,
+    #[serde(default)]
+    pub tienda_id: Option<String>,
     #[serde(default)]
     pub items: Vec<OrdenItemFiscal>,
     #[serde(default)]
@@ -505,6 +508,7 @@ fn comprobante_de_fila(fila: &sqlx::postgres::PgRow) -> Comprobante {
         orden_id: uuid_texto(fila, "orden_id").ok(),
         empresa_id: uuid_texto(fila, "empresa_id").ok(),
         negocio_id: uuid_texto(fila, "negocio_id").ok(),
+        tienda_id: uuid_texto(fila, "tienda_id").ok(),
         parte_id: uuid_texto(fila, "parte_id").ok(),
         base_gravada_cents: fila.try_get::<i32, _>("base_gravada_cents").unwrap_or(0) as i64,
         iva_cents: fila.try_get::<i32, _>("iva_cents").unwrap_or(0) as i64,
@@ -558,6 +562,7 @@ mod tests {
                 total_cents: 100_000,
                 empresa_id: None,
                 negocio_id: None,
+                tienda_id: None,
                 items: Vec::new(),
                 descuento_cupon_cents: 0,
             })
@@ -597,6 +602,7 @@ mod tests {
             empresa_id: None,
             parte_id: None,
             negocio_id: None,
+            tienda_id: None,
             base_gravada_cents: 100_000,
             iva_cents: 15_000,
             exento_cents: 5_000,

@@ -5,7 +5,6 @@
   "finance.asiento_detalles",
   "finance.asientos",
   "finance.asientos_vista",
-  "finance.comprobantes",
   "finance.eventos_procesados",
   "finance.libro_mayor_mv",
   "finance.metricas_mensuales",

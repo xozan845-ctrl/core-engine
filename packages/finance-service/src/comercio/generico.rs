@@ -15,11 +15,13 @@ impl Comercio {
              WHERE recurso = $1 AND eliminado_en IS NULL
                AND ($2::uuid IS NULL OR tenant_id = $2::uuid)
                AND ($3::uuid IS NULL OR propietario_id = $3::uuid)
+               AND ($4::uuid IS NULL OR tienda_id = $4::uuid)
              ORDER BY creado_en DESC, id",
         )
         .bind(recurso)
         .bind(ambito.tenant_id.as_deref())
         .bind(ambito.propietario_id.as_deref())
+        .bind(ambito.tienda_id.as_deref())
         .fetch_all(self.db.pool())
         .await
         .map_err(error_db)?;
@@ -43,7 +45,10 @@ impl Comercio {
         usuario: &UsuarioContexto,
     ) -> Result<Registro, ApiError> {
         let ambito = Self::ambito(recurso, usuario, None)?;
-        if ambito.tenant_id.is_none() && ambito.propietario_id.is_none() {
+        if ambito.tenant_id.is_none()
+            && ambito.propietario_id.is_none()
+            && ambito.tienda_id.is_none()
+        {
             return Err(ApiError::dominio(
                 "TENANT_REQUERIDO",
                 "El contexto no tiene empresa ni vendedor.",
@@ -69,13 +74,15 @@ impl Comercio {
              WHERE id = $1 AND recurso = $2 AND eliminado_en IS NULL
                AND ($3::uuid IS NULL OR tenant_id = $3::uuid)
                AND ($5::uuid IS NULL OR propietario_id = $5::uuid)
-             RETURNING id, datos, creado_en, actualizado_en",
+               AND ($6::uuid IS NULL OR tienda_id = $6::uuid)
+              RETURNING id, datos, creado_en, actualizado_en",
         )
         .bind(uuid)
         .bind(recurso)
         .bind(ambito.tenant_id.as_deref())
         .bind(sqlx::types::Json(&datos))
         .bind(ambito.propietario_id.as_deref())
+        .bind(ambito.tienda_id.as_deref())
         .fetch_optional(self.db.pool())
         .await
         .map_err(error_db)?;
@@ -97,12 +104,14 @@ impl Comercio {
              WHERE id = $1 AND recurso = $2 AND eliminado_en IS NULL
                AND ($3::uuid IS NULL OR tenant_id = $3::uuid)
                AND ($4::uuid IS NULL OR propietario_id = $4::uuid)
-             RETURNING id",
+               AND ($5::uuid IS NULL OR tienda_id = $5::uuid)
+              RETURNING id",
         )
         .bind(uuid)
         .bind(recurso)
         .bind(ambito.tenant_id.as_deref())
         .bind(ambito.propietario_id.as_deref())
+        .bind(ambito.tienda_id.as_deref())
         .fetch_optional(self.db.pool())
         .await
         .map_err(error_db)?;
@@ -125,12 +134,14 @@ impl Comercio {
              FROM finance.workspace_registros
              WHERE id = $1 AND recurso = $2 AND eliminado_en IS NULL
                AND ($3::uuid IS NULL OR tenant_id = $3::uuid)
-               AND ($4::uuid IS NULL OR propietario_id = $4::uuid)",
+               AND ($4::uuid IS NULL OR propietario_id = $4::uuid)
+               AND ($5::uuid IS NULL OR tienda_id = $5::uuid)",
         )
         .bind(uuid)
         .bind(recurso)
         .bind(ambito.tenant_id.as_deref())
         .bind(ambito.propietario_id.as_deref())
+        .bind(ambito.tienda_id.as_deref())
         .fetch_optional(self.db.pool())
         .await
         .map_err(error_db)?;

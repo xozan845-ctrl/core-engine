@@ -326,6 +326,7 @@ fn a_token(usuario: &Usuario) -> UsuarioToken {
         participacion_porcentaje: usuario.participacion_porcentaje,
         rol_empresa_id: usuario.rol_empresa_id.clone(),
         negocio_id: usuario.negocio_id.clone(),
+        tienda_id: usuario.tienda_id.clone(),
         permisos: usuario.permisos.clone(),
     }
 }
@@ -347,6 +348,7 @@ mod tests {
             participacion_porcentaje: Some(50),
             rol_empresa_id: None,
             negocio_id: Some("n-1".into()),
+            tienda_id: Some("s-1".into()),
             permisos: vec!["ordenes.leer".into()],
             avatar_objeto_id: Some("a-1".into()),
             avatar_url: Some("/a".into()),
@@ -355,6 +357,7 @@ mod tests {
         let token = a_token(&usuario);
         assert_eq!(token.id, "u-1");
         assert_eq!(token.tenant_id.as_deref(), Some("t-1"));
+        assert_eq!(token.tienda_id.as_deref(), Some("s-1"));
         assert_eq!(token.participacion_porcentaje, Some(50));
     }
 }

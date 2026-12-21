@@ -653,6 +653,7 @@ impl Personal {
             participacion_porcentaje: participacion.map(i64::from),
             rol_empresa_id: Some(rol_empresa_id.clone()),
             negocio_id: negocio_id.clone(),
+            tienda_id: tienda_id.clone(),
             permisos,
             avatar_objeto_id: None,
             avatar_url: None,

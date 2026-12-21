@@ -108,7 +108,15 @@ pub async fn comprobantes_listar(
     headers: HeaderMap,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<Vec<Comprobante>>, ApiError> {
-    contexto(&state, &headers, &ROLES_FINANZAS, &[], &[CAP_FACTURACION]).await?;
+    let usuario = contexto(
+        &state,
+        &headers,
+        &ROLES_FINANZAS,
+        &["facturacion.comprobantes.leer"],
+        &[CAP_FACTURACION],
+    )
+    .await?;
+    let (empresa_id, tienda_id) = ambito_comprobantes(&usuario)?;
     let desde = fecha_query(query.get("desde"))?;
     let hasta = fecha_query(query.get("hasta"))?;
     Ok(Json(
@@ -119,6 +127,8 @@ pub async fn comprobantes_listar(
                 hasta,
                 query.get("estado").map(String::as_str),
                 query.get("negocioId").map(String::as_str),
+                empresa_id.as_deref(),
+                tienda_id.as_deref(),
             )
             .await?,
     ))
@@ -156,9 +166,22 @@ pub async fn comprobantes_emitir(
     headers: HeaderMap,
     Cuerpo(cuerpo): Cuerpo,
 ) -> Result<Json<Comprobante>, ApiError> {
-    contexto(&state, &headers, &ROLES_FINANZAS, &[], &[CAP_FACTURACION]).await?;
+    let usuario = contexto(
+        &state,
+        &headers,
+        &ROLES_FINANZAS,
+        &["facturacion.comprobantes.emitir"],
+        &[CAP_FACTURACION],
+    )
+    .await?;
+    let (empresa_id, tienda_id) = ambito_comprobantes(&usuario)?;
     let dto: EmitirComprobante = serde_json::from_value(cuerpo).map_err(validacion_body)?;
-    Ok(Json(state.facturacion.emitir(dto).await?))
+    Ok(Json(
+        state
+            .facturacion
+            .emitir(dto, empresa_id.as_deref(), tienda_id.as_deref())
+            .await?,
+    ))
 }
 
 pub async fn comprobante_anular(
@@ -166,10 +189,11 @@ pub async fn comprobante_anular(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<Json<Comprobante>, ApiError> {
-    contexto(&state, &headers, &ROLES_FINANZAS, &[], &[CAP_FACTURACION]).await?;
+    let usuario = contexto(&state, &headers, &ROLES_FINANZAS, &[], &[CAP_FACTURACION]).await?;
+    let (empresa_id, tienda_id) = ambito_comprobantes(&usuario)?;
     state
         .facturacion
-        .anular(&id)
+        .anular(&id, empresa_id.as_deref(), tienda_id.as_deref())
         .await?
         .map(Json)
         .ok_or_else(|| ApiError::no_encontrado("Comprobante", &id))
@@ -185,13 +209,14 @@ pub async fn comprobante_pdf(
         &state,
         &headers,
         &ROLES_FINANZAS,
-        &[],
+        &["facturacion.comprobantes.leer"],
         &[CAP_FACTURACION, "facturacion_electronica"],
     )
     .await?;
+    let (empresa_scope, tienda_scope) = ambito_comprobantes(&usuario)?;
     let comprobante = state
         .facturacion
-        .obtener(&id)
+        .obtener(&id, empresa_scope.as_deref(), tienda_scope.as_deref())
         .await?
         .ok_or_else(|| ApiError::no_encontrado("Comprobante", &id))?;
     let empresa = comprobante
@@ -200,10 +225,14 @@ pub async fn comprobante_pdf(
         .ok_or_else(|| ApiError::dominio("EMPRESA_REQUERIDA", "Comprobante sin empresa."))?;
     let pdf = state
         .facturacion
-        .pdf_de(&id, empresa, comprobante.negocio_id.as_deref())
+        .pdf_de(
+            &id,
+            empresa,
+            comprobante.negocio_id.as_deref(),
+            tienda_scope.as_deref(),
+        )
         .await?
         .ok_or_else(|| ApiError::no_encontrado("Comprobante", &id))?;
-    let _ = usuario;
     axum::response::Response::builder()
         .header(axum::http::header::CONTENT_TYPE, "application/pdf")
         .header(
@@ -397,6 +426,65 @@ pub async fn configuracion_fiscal_guardar(
         "impuesto_activo": config.impuesto_activo,
         "precios_con_impuesto": config.precios_con_impuesto,
     })))
+}
+
+fn ambito_comprobantes(
+    usuario: &crate::auth::UsuarioContexto,
+) -> Result<(Option<String>, Option<String>), ApiError> {
+    let empresa_id = if usuario.es_admin_global() {
+        None
+    } else {
+        Some(usuario.tenant()?.to_string())
+    };
+    let personal_con_permiso = !ROLES_FINANZAS.contains(&usuario.rol.as_str());
+    let tienda_id = if usuario.rol_empresa_id.is_some() || personal_con_permiso {
+        Some(
+            usuario
+                .tienda_id
+                .clone()
+                .filter(|id| !id.trim().is_empty())
+                .ok_or_else(|| {
+                    ApiError::acceso_denegado(
+                        "El personal debe tener una tienda asignada para operar facturación.",
+                    )
+                })?,
+        )
+    } else {
+        None
+    };
+    Ok((empresa_id, tienda_id))
+}
+
+#[cfg(test)]
+mod ambito_tests {
+    use super::*;
+
+    #[test]
+    fn personal_de_tienda_queda_limitado_a_su_empresa_y_tienda() {
+        let usuario = crate::auth::UsuarioContexto {
+            rol: "operativo".into(),
+            tenant_id: Some("empresa-1".into()),
+            rol_empresa_id: Some("rol-1".into()),
+            tienda_id: Some("tienda-1".into()),
+            ..Default::default()
+        };
+
+        let (empresa, tienda) = ambito_comprobantes(&usuario).expect("ámbito válido");
+        assert_eq!(empresa.as_deref(), Some("empresa-1"));
+        assert_eq!(tienda.as_deref(), Some("tienda-1"));
+    }
+
+    #[test]
+    fn personal_sin_tienda_asignada_falla_cerrado() {
+        let usuario = crate::auth::UsuarioContexto {
+            rol: "operativo".into(),
+            tenant_id: Some("empresa-1".into()),
+            rol_empresa_id: Some("rol-1".into()),
+            ..Default::default()
+        };
+
+        assert!(ambito_comprobantes(&usuario).is_err());
+    }
 }
 
 // ── modelo financiero ───────────────────────────────────────────────────────
