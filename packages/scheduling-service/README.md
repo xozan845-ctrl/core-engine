@@ -1,9 +1,15 @@
 # scheduling-service · agenda multi-vertical
 
+> **Estado (ADR-0059):** la capacidad `agenda_recursos` está retirada del
+> catálogo activo y las únicas verticales soportadas son `retail` y `flota`.
+> El servicio se conserva por compatibilidad histórica/datos; su retiro
+> operativo queda como fase condicional del plan de alcance.
+
 `scheduling-service` es la **autoridad de la agenda**: recursos reservables
 (profesionales, salas, sillones, vehículos), disponibilidad semanal por zona
-horaria, bloqueos, citas y recordatorios. Sirve a verticales de servicios
-(belleza, dental, taller, consultoría) sin que exista un servicio por rubro.
+horaria, bloqueos, citas y recordatorios. Se conserva como servicio histórico
+de agenda; la capacidad `agenda_recursos` está retirada del catálogo activo y
+las verticales soportadas son `retail` y `flota` (ADR-0059).
 
 - [ADR-0004 · scheduling-service en Rust](../../docs/adr/0004-scheduling-service-en-rust.md)
 - [ADR-0001 · plataforma multi-vertical](../../docs/adr/0001-plataforma-multi-vertical.md)
@@ -20,7 +26,7 @@ horaria, bloqueos, citas y recordatorios. Sirve a verticales de servicios
 | Puerto | `3011` (`PORT`) |
 | Esquema | `scheduling` |
 | Outbox | `scheduling.outbox` |
-| Capacidad | `agenda_recursos` |
+| Capacidad | `agenda_recursos` (retirada del catálogo activo, ADR-0059) |
 | Consume | `order.created` (cola `scheduling.orders`) |
 | Publica | `appointment.created`, `appointment.cancelled`, `appointment.reminder.due` |
 | Dependencias | `identity` (partes y capacidades) |
@@ -200,7 +206,7 @@ Idempotencia por `event_id` en `scheduling.eventos_procesados` y, además, por
 ## 9. Seguridad y multi-tenancy
 
 - Filtro por `empresa_id` en todas las tablas.
-- La capacidad `agenda_recursos` se valida contra identity (excepto
+- Históricamente la capacidad `agenda_recursos` se valida contra identity (excepto
   `super_admin`/`admin`).
 - Permisos de agenda (`agenda.*`) además del rol global.
 - La parte se valida contra identity: no se agenda a un cliente de otro tenant.

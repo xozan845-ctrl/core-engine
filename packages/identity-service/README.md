@@ -115,7 +115,7 @@ src/
     ├── password_reset.rs       token de un uso, 30 min, hash SHA-256
     ├── personal.rs             roles, puestos, asignaciones, invitaciones
     ├── regiones.rs             regiones tributarias por pack y tenant
-    ├── registros.rs            historia clínica, recetas, expedientes
+    ├── registros.rs            notas, inspecciones y expedientes genéricos
     ├── sesiones.rs             refresh persistido y revocable
     ├── slug.rs                 normalización, reservados, UUID
     ├── tema.rs                 plantillas, colores, herencia
@@ -326,8 +326,12 @@ resuelve el secreto por `kid` y rechaza los desconocidos.
 
 ### Packs, verticales y modelos
 
-- `GET /packs` lista packs activos; `POST /packs` crea una plantilla.
-- `GET/POST /packs/verticales` administra verticales.
+- Solo se soportan las verticales `retail` y `flota` (ADR-0059); una vertical
+  fuera de la allowlist responde `400 VERTICAL_NO_SOPORTADA`.
+- `GET /packs` lista packs activos; `POST /packs` crea una plantilla solo para
+  verticales soportadas (administradores).
+- `GET /packs/verticales` lista únicamente `retail` y `flota` activas; el
+  antiguo `POST /packs/verticales` está retirado (404/405).
 - `GET/POST /packs/modelos-operacion` administra modelos reutilizables.
 - El modelo `venta_directa` declara `requiere_vendedor: false` y
   `comision: false`; un pack que lo incluye opera sin marketplace (ADR-0023).
@@ -395,8 +399,8 @@ consistente.
 - `GET/PATCH/DELETE .../registros/{registroId}` (DELETE archiva)
 - Esquemas por tipo: `GET/PUT /empresas/{id}/registros/esquemas/{tipo}`,
   `GET .../registros/esquemas`.
-- La **capacidad** (`historia_clinica`, `recetas`, `registros`) decide el
-  acceso; el rubro no.
+- Todos los tipos de registro se gatean con la capacidad genérica `registros`
+  (ADR-0059); el rubro no decide el acceso.
 - `datos` se valida contra JSON Schema (máx. **64 KiB**) y admite hasta **10
   adjuntos** referenciados de storage.
 
@@ -425,7 +429,7 @@ Un esquema inválido devuelve `ESQUEMA_EXTENSION_INVALIDO`; datos inválidos,
 | Usuarios | `GET /usuarios`, `GET /usuarios/{id}`, `PATCH /usuarios/{id}/avatar` |
 | Empresas | `POST /empresas`, `GET /empresas/{id}`, `PATCH /empresas/{id}/{pack,perfil,slug,estado}`, `GET /empresas/{id}/exportacion`, `GET/POST/DELETE /empresas/{id}/eliminacion`, `POST /empresas/{id}/eliminacion/purgar`, `POST /empresas/{id}/vendedores` |
 | Capacidades | `GET/PATCH /empresas/{empresaId}/capacidades[/{capacidad}]`, idem por negocio, `GET /empresas/{empresaId}/features`, `GET /empresas/{empresaId}/negocios/{negocioId}/features` |
-| Packs | `GET/POST /packs`, `GET/POST /packs/verticales`, `GET/POST /packs/modelos-operacion`, `GET /packs/{codigo}/{version}` |
+| Packs | `GET/POST /packs`, `GET /packs/verticales`, `GET/POST /packs/modelos-operacion`, `GET /packs/{codigo}/{version}` |
 | Negocios | `GET/POST /empresas/{empresaId}/negocios`, `POST .../negocios/{id}/plantillas`, `PATCH .../negocios/{id}/estado`, `GET /negocios/plantillas`, `POST /empresas/{id}/personal/{usuarioId}/transferir` |
 | Personal | `GET/POST /empresas/{id}/roles`, `PATCH/DELETE .../roles/{rolId}`, `GET/POST /empresas/{id}/puestos`, `PATCH/DELETE .../puestos/{puestoId}`, `GET/POST /empresas/{id}/asignaciones-personal`, `PATCH/DELETE .../asignaciones-personal/{asignacionId}`, `GET/POST /empresas/{id}/invitaciones/personal`, `PATCH/DELETE .../invitaciones/personal/{id}`, `POST .../invitaciones/personal/{id}/revocar`, `GET/POST /incorporaciones/{token}[/aceptar]` |
 | Partes | CRUD de partes, contactos, direcciones y relaciones bajo `/empresas/{id}/partes/**` |
@@ -521,6 +525,7 @@ empresas, tema, partes y configuración operativa.
 | `402 SUSCRIPCION_REQUERIDA` al crear tienda | La empresa superó `PLATAFORMA_TIENDAS_GRATIS` sin plan activo |
 | Refresh inválido tras reinicio | Sesión revocada o `jti` no persistido |
 | Invitación “no válida” | Token vencido (72 h), ya usado o revocado |
+| `VERTICAL_NO_SOPORTADA` | Vertical fuera de la allowlist `retail`/`flota` |
 | `PACK_VERTICAL_INCOMPATIBLE` | Pack de otra vertical |
 | `NEGOCIO_INCOHERENTE` | Segundo negocio sin empresario activo |
 
