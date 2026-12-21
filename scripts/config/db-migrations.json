@@ -181,5 +181,7 @@
   "20261221_02_finance_comprobantes_tienda.sql": "62c8129ae98f8d67b2b8cf843977b32df644d495f25d9f1713b80888f0442a93",
   "20261221_03_plantillas_cajero_retail.sql": "4201d0a1fa2eb0361882698e9710aeaed6cef9e96b0f2923fbb9b82303424b48",
   "20261221_04_alcance_verticales_retail_flota.sql": "9f2533caf913fa58300ca3eec338858e43aa3285865992d981b63cb2a1043e90",
-  "20261221_05_retiro_scheduling_reserva.sql": "953e1c8930c946c8a86e8fe816339c394212e3ba1bd8e10cf6bdefcb5c19fec0"
+  "20261221_05_retiro_scheduling_reserva.sql": "953e1c8930c946c8a86e8fe816339c394212e3ba1bd8e10cf6bdefcb5c19fec0",
+  "20261221_06_limpieza_catalogo_retirado.sql": "aa4161ae86f71d576a664963ee53794f362ef907deb1bc2e57e323cfb037d624",
+  "20261221_07_limpieza_scheduling_reserva.sql": "9e7736ded8af98f8fff53f2474f06cad8d7497b62798ecacc488d25faa718156"
 }
