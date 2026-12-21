@@ -4,6 +4,9 @@ use super::*;
 
 impl Packs {
     pub async fn listar(&self, vertical: Option<&str>) -> Result<Vec<Pack>, ApiError> {
+        if let Some(vertical) = vertical {
+            validar_vertical_soportada(vertical)?;
+        }
         let mut tx = self.db.transaccion().await.map_err(interno)?;
         let filas = sqlx::query(SQL_LISTAR)
             .bind(vertical)
@@ -23,10 +26,12 @@ impl Packs {
             .await
             .map_err(interno)?;
         tx.commit().await.map_err(interno)?;
-        agrupar(filas)?
+        let pack = agrupar(filas)?
             .into_iter()
             .next()
-            .ok_or_else(|| ApiError::no_encontrado("Pack", &format!("{codigo}@{version}")))
+            .ok_or_else(|| ApiError::no_encontrado("Pack", &format!("{codigo}@{version}")))?;
+        validar_vertical_soportada(&pack.vertical_codigo)?;
+        Ok(pack)
     }
 
     pub async fn listar_modelos(&self) -> Result<Vec<ModeloOperacion>, ApiError> {
@@ -61,6 +66,7 @@ impl Packs {
             "SELECT codigo, nombre, modelo_operacion, activo
                FROM identity.verticales
               WHERE activo = true
+                AND codigo IN ('retail', 'flota')
               ORDER BY codigo",
         )
         .fetch_all(&mut *tx)
@@ -169,6 +175,7 @@ const SQL_LISTAR: &str =
         AND pr.activo AND j.activa
    ) regiones ON true
   WHERE p.activo = true
+    AND p.vertical_codigo IN ('retail', 'flota')
     AND ($1::text IS NULL OR p.vertical_codigo = $1)
   ORDER BY p.vertical_codigo, p.codigo, pc.capacidad_codigo";
 
@@ -220,4 +227,5 @@ const SQL_OBTENER: &str =
         AND pr.activo AND j.activa
    ) regiones ON true
   WHERE p.codigo = $1 AND p.version = $2 AND p.activo = true
+    AND p.vertical_codigo IN ('retail', 'flota')
   ORDER BY pc.capacidad_codigo";

@@ -437,9 +437,9 @@ mod tests {
     fn debe_derivar_un_slug_estable_para_la_misma_clave() {
         let dto = json!({ "empresa": { "nombre": "Mi Salón" } });
         let empresa = normalizar_empresa(&json!({
-            "vertical": "belleza",
-            "pack": "pack_belleza",
-            "empresa": { "nombre": "Mi Salón" }
+            "vertical": "retail",
+            "pack": "pack_retail_ecommerce",
+            "empresa": { "nombre": "Mi Tienda" }
         }))
         .expect("empresa");
         let slug_a = slug_del_onboarding(&empresa, &dto, "Mi Salón", "clave-uno").unwrap();

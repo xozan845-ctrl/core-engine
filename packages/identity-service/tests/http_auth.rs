@@ -1007,48 +1007,66 @@ async fn debe_gestionar_packs_y_verticales() {
     };
     let sufijo = Uuid::new_v4().simple().to_string();
     let sufijo = &sufijo[..8];
-    let modelo = format!("modelo_{sufijo}");
-    let vertical = format!("vert_{sufijo}");
     let pack = format!("pack_p{sufijo}");
     let admin = autorizacion(&Uuid::new_v4().to_string(), "super_admin");
 
-    let (status, creado) = enviar(
+    let (status, listado_verticales) = enviar(
         &ctx.app,
-        "POST",
-        "/api/v2/packs/modelos-operacion",
-        json!({ "codigo": modelo, "nombre": "Modelo de prueba" }),
+        "GET",
+        "/api/v2/packs/verticales",
+        Value::Null,
         &headers(&admin),
     )
     .await;
-    assert_eq!(status, StatusCode::CREATED);
-    assert_eq!(creado["data"]["codigo"], modelo);
+    assert_eq!(status, StatusCode::OK);
+    let verticales: Vec<&str> = listado_verticales["data"]
+        .as_array()
+        .expect("verticales")
+        .iter()
+        .filter_map(|vertical| vertical["codigo"].as_str())
+        .collect();
+    assert_eq!(verticales, vec!["flota", "retail"]);
 
+    // El alta dinámica de verticales está retirada (ADR-0059).
     let (status, _) = enviar(
         &ctx.app,
         "POST",
         "/api/v2/packs/verticales",
         json!({
-            "codigo": vertical,
+            "codigo": format!("vert_{sufijo}"),
             "nombre": "Vertical de prueba",
-            "modelo_operacion": modelo
+            "modelo_operacion": "comercio"
         }),
         &headers(&admin),
     )
     .await;
-    assert_eq!(status, StatusCode::CREATED);
+    assert!(
+        matches!(
+            status,
+            StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED
+        ),
+        "POST /packs/verticales debe estar retirado, recibido {status}"
+    );
 
-    // Un pack solo compone capacidades ya disponibles en su vertical.
-    sqlx::query(
-        "INSERT INTO identity.vertical_capacidades
-           (vertical_codigo, capacidad_codigo, config, activo)
-         VALUES ($1, 'catalogo_items', '{}'::jsonb, true)
-         ON CONFLICT DO NOTHING",
+    // Un pack para una vertical fuera de la allowlist se rechaza.
+    let (status, error) = enviar(
+        &ctx.app,
+        "POST",
+        "/api/v2/packs",
+        json!({
+            "codigo": format!("pack_f{sufijo}"),
+            "version": 1,
+            "vertical_codigo": "farmacia",
+            "nombre": "Pack no soportado",
+            "capacidades": [{ "codigo": "catalogo_items" }]
+        }),
+        &headers(&admin),
     )
-    .bind(&vertical)
-    .execute(ctx.db.pool())
-    .await
-    .expect("capacidad de vertical");
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(error["codigo"], "VERTICAL_NO_SOPORTADA");
 
+    // El pack builder sigue disponible para verticales soportadas.
     let (status, pack_creado) = enviar(
         &ctx.app,
         "POST",
@@ -1056,7 +1074,7 @@ async fn debe_gestionar_packs_y_verticales() {
         json!({
             "codigo": pack,
             "version": 1,
-            "vertical_codigo": vertical,
+            "vertical_codigo": "retail",
             "nombre": "Pack de prueba",
             "capacidades": [{ "codigo": "catalogo_items" }]
         }),
@@ -1065,11 +1083,13 @@ async fn debe_gestionar_packs_y_verticales() {
     .await;
     assert_eq!(status, StatusCode::CREATED);
     assert_eq!(pack_creado["data"]["codigo"], pack);
+    assert_eq!(pack_creado["data"]["vertical_codigo"], "retail");
     assert_eq!(
         pack_creado["data"]["capacidades"][0]["capacidad_codigo"],
         "catalogo_items"
     );
 
+    // Un pack solo compone capacidades ya disponibles en su vertical.
     let (status, error) = enviar(
         &ctx.app,
         "POST",
@@ -1077,9 +1097,9 @@ async fn debe_gestionar_packs_y_verticales() {
         json!({
             "codigo": format!("pack_i{sufijo}"),
             "version": 1,
-            "vertical_codigo": vertical,
+            "vertical_codigo": "retail",
             "nombre": "Pack inválido",
-            "capacidades": [{ "codigo": "agenda_recursos" }]
+            "capacidades": [{ "codigo": "logistica_rutas" }]
         }),
         &headers(&admin),
     )
@@ -1088,9 +1108,8 @@ async fn debe_gestionar_packs_y_verticales() {
     assert_eq!(error["codigo"], "CAPACIDAD_NO_DISPONIBLE");
     let no_promovida: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM identity.vertical_capacidades
-          WHERE vertical_codigo = $1 AND capacidad_codigo = 'agenda_recursos'",
+          WHERE vertical_codigo = 'retail' AND capacidad_codigo = 'logistica_rutas'",
     )
-    .bind(&vertical)
     .fetch_one(ctx.db.pool())
     .await
     .expect("conteo");
@@ -1099,7 +1118,7 @@ async fn debe_gestionar_packs_y_verticales() {
     let (status, listado) = enviar(
         &ctx.app,
         "GET",
-        &format!("/api/v2/packs?vertical_id={vertical}"),
+        "/api/v2/packs?vertical_id=retail",
         Value::Null,
         &headers(&admin),
     )
@@ -1111,6 +1130,17 @@ async fn debe_gestionar_packs_y_verticales() {
         .iter()
         .any(|item| item["codigo"] == pack));
 
+    let (status, error) = enviar(
+        &ctx.app,
+        "GET",
+        "/api/v2/packs?vertical_id=farmacia",
+        Value::Null,
+        &headers(&admin),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(error["codigo"], "VERTICAL_NO_SOPORTADA");
+
     let (status, obtenido) = enviar(
         &ctx.app,
         "GET",
@@ -1120,7 +1150,7 @@ async fn debe_gestionar_packs_y_verticales() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(obtenido["data"]["vertical_codigo"], vertical);
+    assert_eq!(obtenido["data"]["vertical_codigo"], "retail");
 
     let (status, regiones) = enviar(
         &ctx.app,
@@ -1853,7 +1883,7 @@ async fn debe_exponer_el_manifiesto_de_capacidades_y_features_por_negocio() {
     sqlx::query(
         "INSERT INTO identity.negocio_capacidades
            (negocio_id, capacidad_codigo, activo, config, actualizado_en)
-         VALUES ($1::uuid, 'agenda_recursos', true, '{}'::jsonb, NOW())",
+         VALUES ($1::uuid, 'inventario_lotes', true, '{}'::jsonb, NOW())",
     )
     .bind(&negocio)
     .execute(&mut *tx)
@@ -1875,7 +1905,7 @@ async fn debe_exponer_el_manifiesto_de_capacidades_y_features_por_negocio() {
     assert_eq!(data["negocio_id"], negocio);
     assert_eq!(data["pack"]["codigo"], "pack_retail");
     let features = data["features"].as_array().expect("features");
-    assert!(features.iter().any(|feature| feature == "agenda.citas"));
+    assert!(features.iter().any(|feature| feature == "inventario.lotes"));
     assert!(!features.iter().any(|feature| feature == "inventario.stock"));
 
     let (status, heredado_manifiesto) = enviar(
@@ -4102,11 +4132,20 @@ async fn debe_gestionar_registros_y_exigir_capacidad() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(actualizado["data"]["titulo"], "Nota corregida");
 
+    sqlx::query(
+        "UPDATE identity.empresa_capacidades
+            SET activo = false, actualizado_en = NOW()
+          WHERE empresa_id = $1::uuid AND capacidad_codigo = 'registros'",
+    )
+    .bind(&empresa_id)
+    .execute(ctx.db.pool())
+    .await
+    .expect("desactivar capacidad registros");
     let (status, error) = enviar(
         &ctx.app,
         "POST",
         &format!("/api/v2/empresas/{empresa_id}/partes/{parte_id}/registros"),
-        json!({ "tipo": "historia_clinica", "datos": {} }),
+        json!({ "tipo": "inspeccion", "datos": {} }),
         &actor,
     )
     .await;
@@ -4796,29 +4835,29 @@ async fn debe_crear_negocios_y_acotar_roles_e_invitaciones() {
     let principal_id = lista[0]["id"].as_str().expect("principal").to_string();
 
     // Un segundo tipo de negocio exige al empresario activo y aporta su pack.
-    let (status, farmacia) = enviar(
+    let (status, flota) = enviar(
         &ctx.app,
         "POST",
         &format!("/api/v2/empresas/{empresa_id}/negocios"),
         json!({
-            "codigo": "farmacia_centro",
-            "nombre": "Farmacia Centro",
-            "vertical_id": "farmacia",
-            "pack_codigo": "pack_farmacia"
+            "codigo": "taller_flota",
+            "nombre": "Taller Flota",
+            "vertical_id": "flota",
+            "pack_codigo": "pack_flota"
         }),
         &actor_headers,
     )
     .await;
     assert_eq!(status, StatusCode::CREATED);
-    let negocio_id = farmacia["data"]["id"]
+    let negocio_id = flota["data"]["id"]
         .as_str()
         .expect("negocio id")
         .to_string();
-    assert_eq!(farmacia["data"]["vertical_id"], "farmacia");
-    assert_eq!(farmacia["data"]["es_predeterminado"], false);
+    assert_eq!(flota["data"]["vertical_id"], "flota");
+    assert_eq!(flota["data"]["es_predeterminado"], false);
 
     // Cada negocio tiene su propio conjunto de capacidades.
-    let (status, caps_farmacia) = enviar(
+    let (status, caps_flota) = enviar(
         &ctx.app,
         "GET",
         &format!("/api/v2/empresas/{empresa_id}/negocios/{negocio_id}/capacidades"),
@@ -4827,10 +4866,10 @@ async fn debe_crear_negocios_y_acotar_roles_e_invitaciones() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    let caps_farmacia = caps_farmacia["data"].as_array().expect("caps farmacia");
-    assert!(caps_farmacia
+    let caps_flota = caps_flota["data"].as_array().expect("caps flota");
+    assert!(caps_flota
         .iter()
-        .any(|cap| cap["capacidad_codigo"] == "inventario_lotes" && cap["activo"] == true));
+        .any(|cap| cap["capacidad_codigo"] == "logistica_rutas" && cap["activo"] == true));
 
     let (status, caps_principal) = enviar(
         &ctx.app,
@@ -4844,14 +4883,12 @@ async fn debe_crear_negocios_y_acotar_roles_e_invitaciones() {
     let caps_principal = caps_principal["data"].as_array().expect("caps principal");
     assert!(!caps_principal
         .iter()
-        .any(|cap| cap["capacidad_codigo"] == "inventario_lotes"));
+        .any(|cap| cap["capacidad_codigo"] == "logistica_rutas"));
 
     let (status, cap) = enviar(
         &ctx.app,
         "PATCH",
-        &format!(
-            "/api/v2/empresas/{empresa_id}/negocios/{negocio_id}/capacidades/inventario_lotes"
-        ),
+        &format!("/api/v2/empresas/{empresa_id}/negocios/{negocio_id}/capacidades/logistica_rutas"),
         json!({ "activo": false }),
         &actor_headers,
     )
@@ -4864,7 +4901,7 @@ async fn debe_crear_negocios_y_acotar_roles_e_invitaciones() {
         &ctx.app,
         "PATCH",
         &format!(
-            "/api/v2/empresas/{empresa_id}/negocios/{principal_id}/capacidades/inventario_lotes"
+            "/api/v2/empresas/{empresa_id}/negocios/{principal_id}/capacidades/logistica_rutas"
         ),
         json!({ "activo": true }),
         &actor_headers,
@@ -5075,7 +5112,34 @@ async fn debe_crear_negocios_y_acotar_roles_e_invitaciones() {
         .iter()
         .any(|evento| evento["accion"] == "rol.creado"));
 
+    let (status, error) = enviar(
+        &ctx.app,
+        "POST",
+        &format!("/api/v2/empresas/{empresa_id}/negocios"),
+        json!({
+            "codigo": "otro_fuera_alcance",
+            "nombre": "Negocio no soportado",
+            "vertical_id": "farmacia",
+            "pack_codigo": "pack_farmacia"
+        }),
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(error["codigo"], "VERTICAL_NO_SOPORTADA");
+
     let (status, plantillas) = enviar(
+        &ctx.app,
+        "GET",
+        "/api/v2/negocios/plantillas?vertical_id=retail",
+        Value::Null,
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(plantillas["data"].as_array().expect("plantillas").len() >= 2);
+
+    let (status, error) = enviar(
         &ctx.app,
         "GET",
         "/api/v2/negocios/plantillas?vertical_id=farmacia",
@@ -5083,8 +5147,8 @@ async fn debe_crear_negocios_y_acotar_roles_e_invitaciones() {
         &actor_headers,
     )
     .await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(plantillas["data"].as_array().expect("plantillas").len() >= 2);
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(error["codigo"], "VERTICAL_NO_SOPORTADA");
 
     let (status, estado) = enviar(
         &ctx.app,
@@ -5238,8 +5302,8 @@ async fn debe_cambiar_y_conservar_el_negocio_activo_de_la_sesion() {
         json!({
             "codigo": "sucursal",
             "nombre": "Sucursal",
-            "vertical_id": "farmacia",
-            "pack_codigo": "pack_farmacia"
+            "vertical_id": "flota",
+            "pack_codigo": "pack_flota"
         }),
         &actor_headers,
     )
@@ -6031,4 +6095,60 @@ async fn debe_hacer_onboarding_idempotente_y_devolver_token_con_tenant() {
     .await;
     assert_eq!(status, StatusCode::PAYMENT_REQUIRED);
     assert_eq!(error["codigo"], "SUSCRIPCION_REQUERIDA");
+}
+
+#[tokio::test]
+async fn debe_rechazar_vertical_no_soportada_en_empresa_y_onboarding() {
+    let Some(ctx) = preparar().await else {
+        return;
+    };
+    let empresario = ctx
+        .usuarios
+        .crear(CrearUsuario {
+            nombre: "Empresario".into(),
+            correo: correo(),
+            contrasena: "ClaveSegura2026!".into(),
+            rol: "empresario".into(),
+            tenant_id: None,
+            personal_id: None,
+        })
+        .await
+        .expect("empresario");
+    let actor = autorizacion(&empresario.id, "empresario");
+    let slug = format!("empresa-{}", &Uuid::new_v4().simple().to_string()[..8]);
+    let (status, error) = enviar(
+        &ctx.app,
+        "POST",
+        "/api/v2/empresas",
+        json!({
+            "nombre": "Empresa no soportada",
+            "slug": slug,
+            "vertical_id": "farmacia",
+            "pack_codigo": "pack_farmacia"
+        }),
+        &headers(&actor),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(error["codigo"], "VERTICAL_NO_SOPORTADA");
+
+    let mut pares = actor.clone();
+    pares.push(("Idempotency-Key", format!("onboarding-{}", Uuid::new_v4())));
+    let (status, error) = enviar(
+        &ctx.app,
+        "POST",
+        "/api/v2/onboarding",
+        json!({
+            "vertical": "belleza",
+            "pack": "pack_belleza",
+            "empresa": {
+                "nombre": "Empresa onboarding no soportada",
+                "slug": format!("onboarding-{}", &Uuid::new_v4().simple().to_string()[..8])
+            }
+        }),
+        &headers(&pares),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(error["codigo"], "VERTICAL_NO_SOPORTADA");
 }
