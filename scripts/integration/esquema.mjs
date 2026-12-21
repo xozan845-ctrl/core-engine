@@ -45,6 +45,10 @@ const MIGRACIONES = [
   '99z_regiones_fiscal_completo.sql',
 ];
 
+const MIGRACIONES_SUPABASE = [
+  '20261221_04_alcance_verticales_retail_flota.sql',
+];
+
 const PRELUDIO = `
 CREATE SCHEMA IF NOT EXISTS auth;
 DO $$ BEGIN
@@ -75,12 +79,22 @@ export async function asegurarEsquemaFinal(client) {
     `SELECT to_regclass('item.items') IS NOT NULL
             AND to_regnamespace('catalog') IS NULL AS listo`,
   );
-  if (listo) return;
+  if (!listo) {
+    await client.query(PRELUDIO);
+    for (const nombre of MIGRACIONES) {
+      const sql = await readFile(
+        new URL(`../../infra/db/init/${nombre}`, import.meta.url),
+        'utf8',
+      );
+      await client.query(sql);
+    }
+  }
 
-  await client.query(PRELUDIO);
-  for (const nombre of MIGRACIONES) {
+  // Las migraciones incrementales de Supabase son idempotentes y deben dejar
+  // también la BD de integración en el estado final soportado (ADR-0059).
+  for (const nombre of MIGRACIONES_SUPABASE) {
     const sql = await readFile(
-      new URL(`../../infra/db/init/${nombre}`, import.meta.url),
+      new URL(`../../infra/db/supabase/migrations/${nombre}`, import.meta.url),
       'utf8',
     );
     await client.query(sql);
