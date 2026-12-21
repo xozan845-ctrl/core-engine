@@ -23,7 +23,7 @@ No crees un servicio por:
 
 - una entidad o una tabla;
 - una pantalla o un endpoint;
-- una vertical (farmacia, belleza, flota): eso es configuración/capacidad;
+- una vertical (`retail`, `flota`): eso es configuración/capacidad (ADR-0059);
 - “limpieza” de un módulo grande sin cambio de contexto.
 
 Si dudas, empieza como módulo del servicio existente y extrae cuando el límite

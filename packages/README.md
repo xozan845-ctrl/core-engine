@@ -7,9 +7,10 @@ No existe un paquete compartido de runtime: la duplicación de
 `config/db/errors/rabbit/outbox/metrics` es una decisión consciente para
 preservar la autonomía del *bounded context* (R-AR-5, R-MS-1).
 
-La plataforma es **multi-vertical por capacidades**: el rubro no es código, es
-configuración (vertical + pack versionado + capacidades + datos). Los servicios
-son transversales a los rubros; no hay `farmacia-service` ni `dental-service`.
+La plataforma opera las verticales soportadas **`retail` y `flota`** por
+capacidades (ADR-0059): el rubro no es código, es configuración (vertical +
+pack versionado + capacidades + datos). Los servicios son transversales a los
+rubros; no hay un servicio por vertical.
 
 - Decisión marco: [ADR-0001](../docs/adr/0001-plataforma-multi-vertical.md)
 - Reglas de arquitectura: [R-AR](../docs/rules/architecture/01-arquitectura.md)
@@ -132,14 +133,15 @@ empresa (tenant facturable, identity.empresas)
   la región tributaria (país/región) al aplicar el pack.
 - **Negocio**: unidad donde ocurre la operación (sucursal, marca, línea). Tiene
   su propio vertical/pack/capacidades. El JWT lleva `negocio_id`.
-- **Vertical**: modelo de operación (`retail`, `farmacia`, `belleza`, `dental`,
-  `flota`, `mixto`, …).
-- **Pack**: preset versionado de capacidades (`pack_retail` v1, …) y de las
-  regiones tributarias que admite (`identity.pack_regiones`).
+- **Vertical**: modelo de operación soportado: `retail` o `flota` (allowlist
+  explícita; no existe alta dinámica de verticales, ADR-0059).
+- **Pack**: preset versionado de capacidades (`pack_retail_ecommerce`,
+  `pack_retail_restaurante`, `pack_flota`; `pack_retail` v1 es histórico) y de
+  las regiones tributarias que admite (`identity.pack_regiones`).
 - **Región tributaria**: configuración fiscal del tenant (moneda, IVA, IR,
   documento, locale y zona horaria). No es una capacidad booleana: la elige el
   dueño al aplicar el pack y finance la usa como jurisdicción efectiva.
-- **Capacidad**: autoridad de negocio (`catalogo_items`, `agenda_recursos`,
+- **Capacidad**: autoridad de negocio (`catalogo_items`, `inventario_stock`,
   `pagos`, `fidelizacion`, …).
 - **Manifiesto**: `GET /api/v2/empresas/:id/features` informa al frontend qué
   puede mostrarse.
@@ -151,8 +153,7 @@ empresa (tenant facturable, identity.empresas)
 | `catalogo_items` | `item` (+ `pricing`, `stores`) | Productos, servicios, alquileres, variantes, combos |
 | `codigo_barras` | `item` | Etiquetas y escaneo |
 | `inventario_stock` | `inventory` | Stock, mínimos/máximos, movimientos |
-| `inventario_lotes` | `inventory` | Lotes, vencimiento, FEFO |
-| `agenda_recursos` | `scheduling` | Recursos, disponibilidad, citas, bloqueos |
+| `inventario_lotes` | `inventory` | Add-on opcional de `retail`: lotes, vencimiento, FEFO |
 | `fulfillment_delivery` | `logistics` | Entrega con flota de plataforma |
 | `fulfillment_pickup` | `logistics` | Retiro en tienda |
 | `fulfillment_onsite` | `logistics` | Servicio a domicilio |
@@ -162,7 +163,7 @@ empresa (tenant facturable, identity.empresas)
 | `liquidaciones` | `commissions` | Comisiones y cortes |
 | `operacion_campo` | `field` | Personal, rutas, visitas, tracking |
 | `inteligencia_mercado` | `intelligence` | Demanda, tendencias, forecast, score |
-| `historia_clinica` / `recetas` / `registros` | `identity` (registros) | Expedientes validados por JSON Schema |
+| `registros` | `identity` (registros) | Notas, inspecciones y expedientes validados por JSON Schema |
 | `fulfillment_digital` | `orders` | Accesos, descargas y expiración |
 | `contratos` | `orders` | Depósito, garantía, retención |
 | `suscripciones` | `orders` | Compras recurrentes |
@@ -516,8 +517,10 @@ cargo llvm-cov --ignore-filename-regex 'src/main\.rs' --summary-only
   real (`TEST_DATABASE_URL`). No hay dobles de base de datos.
 - La suite transversal vive en `scripts/tools/integration-runner.mjs`
   (`npm run test:integration`).
-- La matriz multi-vertical (gating, packs, RLS por vertical, pilotos) se
-  ejecuta con `npm run multi-vertical:check` y los E2E de `qa-harness/`.
+- El alcance soportado (verticales/packs retail y flota, tenants, RLS y
+  regiones) se ejecuta con `npm run multi-vertical:check` y las suites de
+  `scripts/integration/`; los E2E de verticales corren con
+  `npm run demo:verticals`.
 
 ---
 
