@@ -63,12 +63,13 @@ impl Comercio {
         let mut tx = self.db.transaccion().await.map_err(error_db)?;
         let fila = sqlx::query(
             "INSERT INTO finance.workspace_registros
-               (tenant_id, propietario_id, recurso, datos, parte_id)
-             VALUES ($1::uuid, $2::uuid, 'clientes', $3::jsonb, $4::uuid)
+               (tenant_id, propietario_id, tienda_id, recurso, datos, parte_id)
+             VALUES ($1::uuid, $2::uuid, $3::uuid, 'clientes', $4::jsonb, $5::uuid)
              RETURNING id, datos, creado_en, actualizado_en",
         )
         .bind(ambito.tenant_id.as_deref())
         .bind(ambito.propietario_id.as_deref())
+        .bind(ambito.tienda_id.as_deref())
         .bind(sqlx::types::Json(&datos))
         .bind(parte_id)
         .fetch_optional(&mut *tx)
@@ -145,11 +146,23 @@ impl Comercio {
         usuario: &UsuarioContexto,
         empresa_id: Option<&str>,
     ) -> Result<Ambito, ApiError> {
-        if !ROLES_COMERCIO.contains(&usuario.rol.as_str()) {
+        let acceso_tienda = recurso == "clientes"
+            && usuario.tienda_id.is_some()
+            && (usuario.rol == "vendedor" || usuario.permisos.iter().any(|p| p == "ordenes.leer"));
+        if !ROLES_COMERCIO.contains(&usuario.rol.as_str()) && !acceso_tienda {
             return Err(ApiError::dominio(
                 "ACCESO_DENEGADO",
                 "El rol no tiene acceso a la operación de comercio.",
             ));
+        }
+        if recurso == "clientes" {
+            if let Some(tienda_id) = usuario.tienda_id.as_deref() {
+                return Ok(Ambito {
+                    tenant_id: usuario.tenant_id.clone(),
+                    propietario_id: None,
+                    tienda_id: Some(tienda_id.to_string()),
+                });
+            }
         }
         if empresa_id.is_none()
             && usuario.rol == "vendedor"
@@ -164,6 +177,7 @@ impl Comercio {
             return Ok(Ambito {
                 tenant_id: None,
                 propietario_id: Some(usuario.user_id.clone()),
+                tienda_id: None,
             });
         }
         if usuario.rol == "empresario" {
@@ -176,6 +190,7 @@ impl Comercio {
             return Ok(Ambito {
                 tenant_id: Some(tenant),
                 propietario_id: None,
+                tienda_id: None,
             });
         }
         Ok(Ambito {
@@ -183,6 +198,7 @@ impl Comercio {
                 .map(str::to_string)
                 .or_else(|| usuario.tenant_id.clone()),
             propietario_id: None,
+            tienda_id: None,
         })
     }
 }

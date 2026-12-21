@@ -44,6 +44,7 @@ pub struct UsuarioContexto {
     pub participacion_porcentaje: Option<i64>,
     pub rol_empresa_id: Option<String>,
     pub negocio_id: Option<String>,
+    pub tienda_id: Option<String>,
     pub permisos: Vec<String>,
 }
 
@@ -74,6 +75,7 @@ impl UsuarioContexto {
                 .and_then(|valor| valor.parse().ok()),
             rol_empresa_id: leer("x-user-rol-empresa"),
             negocio_id: leer("x-negocio"),
+            tienda_id: leer("x-user-tienda"),
             permisos: leer("x-user-permisos")
                 .map(|valor| {
                     valor
@@ -255,11 +257,13 @@ mod tests {
             ("x-user-rol", "empresario"),
             ("x-tenant", "t-1"),
             ("x-user-rol-empresa", "r-1"),
+            ("x-user-tienda", "s-1"),
         ]))
         .expect("contexto");
         assert_eq!(usuario.user_id, "u-1");
         assert_eq!(usuario.rol, "empresario");
         assert_eq!(usuario.tenant_id.as_deref(), Some("t-1"));
+        assert_eq!(usuario.tienda_id.as_deref(), Some("s-1"));
     }
 
     #[test]

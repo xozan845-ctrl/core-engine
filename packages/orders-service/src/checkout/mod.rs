@@ -85,6 +85,8 @@ pub struct ComandoCrear {
     pub empresa_esperada: Option<String>,
     #[serde(skip)]
     pub vendedor_esperado: Option<String>,
+    #[serde(skip)]
+    pub tienda_esperada: Option<String>,
     /// Comprador efectivo de la orden; si falta se usa el actor que ejecuta.
     #[serde(skip)]
     pub comprador_id: Option<String>,
