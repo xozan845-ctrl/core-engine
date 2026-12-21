@@ -23,6 +23,20 @@ fn debe_resolver_el_ambito_de_cada_rol() {
 
     assert!(Comercio::ambito("gastos", &usuario("vendedor", None), None).is_err());
 
+    let cajero = UsuarioContexto {
+        user_id: "cajero-1".into(),
+        rol: "operativo".into(),
+        tenant_id: Some("t-1".into()),
+        tienda_id: Some("s-1".into()),
+        permisos: vec!["ordenes.leer".into()],
+        ..Default::default()
+    };
+    let clientes_tienda = Comercio::ambito("clientes", &cajero, None).expect("ámbito de tienda");
+    assert_eq!(clientes_tienda.tenant_id.as_deref(), Some("t-1"));
+    assert_eq!(clientes_tienda.tienda_id.as_deref(), Some("s-1"));
+    assert_eq!(clientes_tienda.propietario_id, None);
+    assert!(Comercio::ambito("gastos", &cajero, None).is_err());
+
     let empresario = Comercio::ambito("gastos", &usuario("empresario", Some("t-1")), None).unwrap();
 
     assert_eq!(empresario.tenant_id.as_deref(), Some("t-1"));

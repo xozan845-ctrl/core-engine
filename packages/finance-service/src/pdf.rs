@@ -235,6 +235,7 @@ mod tests {
             empresa_id: None,
             parte_id: None,
             negocio_id: None,
+            tienda_id: None,
             base_gravada_cents: 100_000,
             iva_cents: 15_000,
             exento_cents: 0,

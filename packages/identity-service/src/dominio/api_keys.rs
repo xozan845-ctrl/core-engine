@@ -231,6 +231,7 @@ impl ApiKeys {
             participacion_porcentaje: None,
             rol_empresa_id: None,
             negocio_id: None,
+            tienda_id: None,
             permisos: Vec::new(),
         };
         Ok(TokenApiKey {
