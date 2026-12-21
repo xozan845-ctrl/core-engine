@@ -139,7 +139,8 @@ el reintento ve `event_id` en `eventos_procesados` y no duplica.
 ## 5. API pública
 
 Requiere capacidad `inventario_stock`; los lotes exigen además
-`inventario_lotes`.
+`inventario_lotes`, disponible como add-on opcional de `retail` (inactivo por
+defecto, ADR-0059 D3).
 
 | Método | Ruta | Descripción |
 |---|---|---|

@@ -1,93 +1,62 @@
-# Runbook — migración multi-vertical
+# Runbook — alcance de verticales `retail` y `flota` (ADR-0059)
 
-Este runbook cubre la adopción de packs por tenants existentes y la validación
-de los tres pilotos: farmacia/retail, belleza y flota. La migración es aditiva;
-no elimina columnas, capacidades ni datos legacy.
+Este runbook cubre la migración al alcance soportado (`retail` y `flota`), la
+remediación de tenants existentes en verticales retiradas y la verificación de
+que el catálogo activo cumple ADR-0059. La migración es **forward-only**: no se
+editan migraciones aplicadas ni se borran datos de tenants.
 
 ## Precondiciones
 
-1. Ejecutar las migraciones 24, 29 y 30 en el entorno objetivo.
-2. Confirmar backup y ventana de observación.
-3. Verificar que `pack_migraciones` no tenga filas `requiere_revision`.
-4. Mantener activo el flag de compatibilidad legacy hasta cerrar los pilotos.
+1. Confirmar backup/PITR del entorno objetivo antes de aplicar la migración.
+2. Revisar la migración
+   `infra/db/supabase/migrations/20261221_04_alcance_verticales_retail_flota.sql`
+   (soft-retire + guardas) y su registro en `scripts/config/db-migrations.json`.
+3. Ejecutar el preflight SQL de la sección 4.1 de
+   [`docs/plan-verticales-retail-flota.md`](./plan-verticales-retail-flota.md)
+   en una réplica de lectura y conservar la salida.
+4. Confirmar que el despliegue usa imágenes actualizadas (ADR-0059) antes de
+   exponer las altas a usuarios.
 
-## Verificación del backfill
+## Preflight y remediación de tenants
 
-La auditoría automatizada de cierre se ejecuta con una conexión de solo lectura
-o de servicio restringida:
+- **Vertical activa**: solo `retail` y `flota`. Cualquier vertical/pack fuera
+  de la allowlist queda inactivo y no puede crearse ni reactivarse (triggers
+  `trg_verticales_soporte` y `trg_packs_soporte`).
+- **Farmacia → `retail`** (D1): migrar el tenant a `retail` con
+  `pack_retail_ecommerce` o `pack_retail_restaurante` según su operación y
+  activar `inventario_lotes` como add-on cuando necesite lotes/FEFO. Conservar
+  la evidencia en `identity.pack_migraciones`.
+- **Belleza y dental** (D2): no tienen vertical destino; exportar/archivar y
+  impedir nuevas altas o activaciones, documentando la remediación en
+  `identity.pack_migraciones`.
 
-```bash
-TEST_DATABASE_URL=postgres://core_engine_test:test_only@127.0.0.1:5432/core_engine_test \
-  npm run multi-vertical:check
-```
-
-El comando termina con código distinto de cero ante cualquier inconsistencia.
+Consultas de control:
 
 ```sql
-SELECT estado, COUNT(*)
-  FROM identity.pack_migraciones
- GROUP BY estado;
+SELECT codigo, activo FROM identity.verticales ORDER BY codigo;
+SELECT codigo, version, vertical_codigo, activo FROM identity.packs ORDER BY 3, 1, 2;
 
-SELECT e.id, e.nombre, e.vertical_id, e.pack_codigo, e.pack_version,
-       pm.estado, pm.detalles
-  FROM identity.empresas e
-  LEFT JOIN identity.pack_migraciones pm ON pm.empresa_id = e.id
- WHERE e.pack_codigo IS NULL OR pm.estado = 'requiere_revision';
+SELECT id, nombre, vertical_id, pack_codigo, pack_version, estado
+  FROM identity.empresas
+ WHERE vertical_id NOT IN ('retail', 'flota')
+ ORDER BY estado, vertical_id;
+
+SELECT id, empresa_id, codigo, vertical_id, pack_codigo, pack_version
+  FROM identity.negocios
+ WHERE vertical_id NOT IN ('retail', 'flota')
+    OR pack_codigo IN ('pack_farmacia', 'pack_belleza', 'pack_dental');
+
+SELECT empresa_id, vertical_origen, pack_codigo, pack_version, estado, detalles
+  FROM identity.pack_migraciones
+ WHERE estado <> 'aplicado'
+    OR vertical_origen NOT IN ('retail', 'flota');
 ```
 
-Una fila `requiere_revision` detiene la promoción del piloto. Se corrige la
-vertical o se crea el pack aprobado antes de relanzar la migración; no se
-asigna un pack manualmente sin dejar evidencia en la auditoría.
+Una fila en `requiere_revision` detiene la promoción hasta completar la
+remediación documentada. No se edita una migración ya aplicada (R-DB-6); un
+cambio posterior se entrega como migración incremental nueva.
 
-## Pilotos
-
-Crear un tenant nuevo por pack y validar, en este orden:
-
-1. farmacia/retail: catálogo, stock, lotes cuando corresponda y facturación;
-2. belleza: servicio, recurso, disponibilidad, reserva y recordatorio;
-3. flota: rutas/vehículos, pickup/onsite, cotización y facturación.
-
-Para cada tenant:
-
-- consultar `GET /api/v2/packs?vertical_id=<vertical>`;
-- consultar `GET /api/v2/regiones-tributarias?pack_codigo=<pack>&pack_version=<v>`
-  y elegir una región admitida (piloto: `NI`);
-- crear la empresa con `pack_codigo` y `region_tributaria` explícitos;
-- comprobar `identity.empresas.pack_codigo/pack_version/region_tributaria`;
-- comprobar que las capacidades activas coinciden con el pack;
-- desactivar una capacidad y verificar `CAPACIDAD_NO_ACTIVA`;
-- verificar que un tenant distinto no puede leer ni modificar sus datos.
-
-## Rollback
-
-El rollback operativo consiste en apagar la capacidad o el flag del piloto y
-conservar la compatibilidad legacy. No se ejecutan `DROP`, `DELETE` ni cambios
-destructivos como parte de este runbook. Las filas de auditoría son evidencia de
-lo aplicado y se conservan.
-
-## Cierre
-
-El piloto se considera adoptado cuando no hay revisiones pendientes, los tres
-flujos pasan sus pruebas, p95 se mantiene dentro de la línea base y el equipo
-aprueba la deprecación gradual de `tipo_empresa`/`modalidad_logistica`.
-
-## Automatización de la matriz
-
-La validación de piloto está cubierta en `scripts/integration/` y en el job
-`API + BD contracts`. Además de `vertical-matrix`, `capability-enforcement` y
-`vertical-operations`, se añaden:
-
-| Suite | Casos | Qué fija |
-|---|---:|---|
-| `pack-lifecycle.test.mjs` | 5 | Vertical/modelo/pack v1 y v2, herencia, upgrade auditado y rollback de packs inválidos. |
-| `vertical-rls.test.mjs` | 4 | Aislamiento de items, capacidades y citas por tenant; admin global. |
-| `capability-routes.test.mjs` | 5 | Permite/rechaza stock, agenda, rutas y lotes según el pack. |
-| `vertical-pilots.test.mjs` | 4 | Lotes, cita con outbox y vehículo → ruta → parada. |
-| `field-rls.test.mjs` | 3 | Aislamiento de las 11 tablas de flota por tenant. |
-| `lot-fefo.test.mjs` | 4 | Consumo FEFO, división entre lotes y rollback por stock insuficiente. |
-
-El CI ejecuta `npm run multi-vertical:check` contra la misma BD efímera para
-detectar tenants sin pack, packs inactivos y migraciones pendientes.
+## Verificación automatizada
 
 ```bash
 TEST_DATABASE_URL=postgres://core_engine_test:test_only@127.0.0.1:5432/core_engine_test \
@@ -96,7 +65,48 @@ TEST_DATABASE_URL=postgres://core_engine_test:test_only@127.0.0.1:5432/core_engi
   npm run multi-vertical:check
 ```
 
-Estas suites usan PostgreSQL real y no dobles de prueba. El E2E de stack
-completo ejecuta `npm run demo` y `npm run demo:verticals` (belleza y flota)
-contra el gateway real.
+Suites de integración vigentes en `scripts/integration/`:
 
+| Suite | Qué fija |
+|---|---|
+| `00-inventory-stock.test.mjs` | Proyección de stock y reservas de `inventory` |
+| `00-item-items.test.mjs` | Fuente única de `item.items`, variantes e imágenes |
+| `orders-types.test.mjs` | Tipos de orden y fulfillment por línea |
+| `field-rls.test.mjs` | Aislamiento RLS de las tablas de flota |
+| `scheduling.test.mjs` | Solapamiento GiST del esquema histórico de agenda |
+| `vertical-packs.test.mjs` | Packs activos y capacidades de `retail`/`flota` |
+| `vertical-scope.test.mjs` | Allowlist, triggers de guarda y capacidades retiradas |
+
+`multi-vertical:check` valida verticales activas, packs activos, regiones,
+capacidades y que empresas/negocios no queden en verticales no soportadas. El
+E2E de stack completo ejecuta `npm run demo` y `npm run demo:verticals`
+(flujos `retail` y `flota`, incluidas comprobaciones negativas de alcance).
+
+## Comprobaciones manuales de API
+
+- `GET /api/v2/packs/verticales` devuelve exactamente `retail` y `flota`.
+- `POST /api/v2/empresas`, onboarding y `POST /api/v2/empresas/:id/negocios`
+  con una vertical fuera de la allowlist responden `400 VERTICAL_NO_SOPORTADA`.
+- `GET /api/v2/packs?vertical_id=farmacia` y
+  `GET /api/v2/negocios/plantillas?vertical_id=farmacia` responden
+  `400 VERTICAL_NO_SOPORTADA`.
+- `POST /api/v2/packs/verticales` está retirado (404/405; en el borde puede
+  responder 403 por deny-by-default) y no crea verticales.
+- Un pack inactivo o de otra vertical produce `PACK_INVALIDO` o
+  `PACK_VERTICAL_INCOMPATIBLE`.
+- Un tenant `retail` conserva catálogo/inventario y un tenant `flota` conserva
+  rutas/vehículos; `inventario_lotes` solo se activa como add-on de `retail`.
+
+## Rollback
+
+No se revierte el historial de migraciones ni se ejecutan `DROP`/`DELETE`
+destructivos (R-CD-5, R-DB-6). Ante un incidente:
+
+1. Desactivar nuevas altas o capacidades afectadas y redesplegar la imagen
+   anterior según `R-CD-13`.
+2. Conservar las filas históricas y la evidencia de `pack_migraciones`.
+3. Corregir con un hotfix o una migración incremental nueva revisada por ADR.
+
+El detalle de decisiones D1–D7 y el plan de fases viven en
+[`docs/adr/0059-alcance-verticales-retail-flota.md`](./adr/0059-alcance-verticales-retail-flota.md)
+y [`docs/plan-verticales-retail-flota.md`](./plan-verticales-retail-flota.md).
