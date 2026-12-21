@@ -162,6 +162,15 @@ pub async fn crear(
     validar(PERFIL, &dto)?;
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
     actor.exigir_roles(&["empresario"], &[])?;
+    // La allowlist de verticales es validación de entrada (ADR-0059): debe
+    // responder 400 VERTICAL_NO_SOPORTADA antes del límite de negocio/plan.
+    let vertical = dto
+        .get("vertical_id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_lowercase();
+    crate::dominio::verticales::validar_vertical_soportada(&vertical)?;
     state
         .servicios()?
         .suscripciones
