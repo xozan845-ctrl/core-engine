@@ -81,7 +81,7 @@ pub fn politicas() -> &'static [Politica] {
             p(r"^/api/v2/packs/(modelos-operacion|verticales)(/|$)", &["POST"], Some(vec![SUPER_ADMIN, ADMIN])),
             p(r"^/api/v2/configuracion/sitio$", &["GET"], None),
             p(r"^/api/v2/configuracion/sitio$", &["PATCH"], Some(vec![SUPER_ADMIN, ADMIN])),
-            p(r"^/api/v2/catalog/items(/|$)", &["*"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
+            p(r"^/api/v2/catalog/items(/|$)", &["*"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
             p(r"^/api/v2/catalog/(configuracion-inventario|escanear|combos|inventario)(/|$)", &["*"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
             p(r"^/api/v2/catalog/(listas-precio|promociones)(/|$)", &["*"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
             p(r"^/api/v2/catalog/series(/|$)", &["*"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
@@ -151,18 +151,18 @@ pub fn politicas() -> &'static [Politica] {
             p(r"^/api/v2/envios/[^/]+/estado$", &["PATCH"], Some(vec![SUPER_ADMIN, EMPRESARIO, ADMIN, LOGISTICA, COORDINADOR, SUPERVISOR, OPERATIVO])),
             p(r"^/api/v2/envios/[^/]+/prueba-entrega$", &["POST"], Some(vec![SUPER_ADMIN, EMPRESARIO, ADMIN, LOGISTICA, COORDINADOR, SUPERVISOR, OPERATIVO])),
             p(r"^/api/v2/scheduling(/|$)", &["*"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO, LOGISTICA, COORDINADOR, SUPERVISOR, OPERATIVO])),
-            p(r"^/api/v2/vendedores/", &["GET", "POST", "PATCH", "PUT", "DELETE"], Some(vec![VENDEDOR, EMPRESARIO])),
+            p(r"^/api/v2/vendedores/", &["GET", "POST", "PATCH", "PUT", "DELETE"], Some(vec![VENDEDOR, EMPRESARIO, COORDINADOR, SUPERVISOR, OPERATIVO])),
             p(r"^/api/v2/orders$", &["POST"], Some(vec![COMPRADOR])),
             p(r"^/api/v2/orders$", &["GET"], Some(vec![COMPRADOR])),
             p(r"^/api/v2/orders/cotizaciones$", &["POST"], Some(vec![EMPRESARIO, VENDEDOR])),
-            p(r"^/api/v2/orders/vendedor$", &["POST"], Some(vec![EMPRESARIO, VENDEDOR])),
+            p(r"^/api/v2/orders/vendedor$", &["POST"], Some(vec![EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
             p(r"^/api/v2/orders/[^/]+/estado$", &["PATCH", "POST"], Some(vec![SUPER_ADMIN, EMPRESARIO, VENDEDOR, ADMIN, LOGISTICA])),
             p(r"^/api/v2/orders/[^/]+/cotizacion/enviar$", &["POST"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO, VENDEDOR])),
             p(r"^/api/v2/orders/[^/]+/cotizacion/(aceptar|rechazar)$", &["POST"], Some(vec![COMPRADOR])),
             p(r"^/api/v2/orders/admin/todas$", &["GET"], Some(vec![SUPER_ADMIN, ADMIN])),
             p(r"^/api/v2/orders/vendedor/mis-ventas$", &["GET"], Some(vec![VENDEDOR])),
             p(r"^/api/v2/orders/vendedor/comisiones$", &["GET"], Some(vec![SUPER_ADMIN, VENDEDOR, ADMIN])),
-            p(r"^/api/v2/orders/tienda/[^/]+$", &["GET"], Some(vec![SUPER_ADMIN, EMPRESARIO, VENDEDOR, ADMIN])),
+            p(r"^/api/v2/orders/tienda/[^/]+$", &["GET"], Some(vec![SUPER_ADMIN, EMPRESARIO, VENDEDOR, ADMIN, COORDINADOR, SUPERVISOR, OPERATIVO])),
             p(r"^/api/v2/orders/empresa/resumen$", &["GET"], Some(vec![SUPER_ADMIN, EMPRESARIO, ADMIN])),
             p(r"^/api/v2/orders/empresa$", &["GET"], Some(vec![SUPER_ADMIN, EMPRESARIO, ADMIN])),
             p(r"^/api/v2/orders/empresa$", &["POST"], Some(vec![EMPRESARIO])),
@@ -178,7 +178,10 @@ pub fn politicas() -> &'static [Politica] {
             p(r"^/api/v2/admin/plataforma(/|$)", &["GET", "POST"], Some(vec![SUPER_ADMIN, ADMIN])),
             p(r"^/api/v2/admin/(inventario|ubicaciones)", &["*"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
             p(r"^/api/v2/admin/", &["*"], Some(vec![SUPER_ADMIN, ADMIN])),
-            p(r"^/api/v2/comercio/", &["*"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO, VENDEDOR])),
+            p(r"^/api/v2/comercio/", &["*"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
+            p(r"^/api/v2/finanzas/comprobantes$", &["GET"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
+            p(r"^/api/v2/finanzas/comprobantes$", &["POST"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
+            p(r"^/api/v2/finanzas/comprobantes/[^/]+/pdf$", &["GET"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
             p(r"^/api/v2/finanzas/", &["*"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
             p(r"^/api/v2/field/", &["*"], Some(vec![SUPER_ADMIN, EMPRESARIO, ADMIN, LOGISTICA, COORDINADOR, SUPERVISOR, OPERATIVO])),
             p(r"^/api/v2/inteligencia/me/", &["GET"], Some(vec![VENDEDOR, ADMIN])),
@@ -321,7 +324,28 @@ mod tests {
         assert_eq!(cotizacion.roles, Some(vec![EMPRESARIO, VENDEDOR]));
         let venta_vendedor =
             encontrar_politica("/api/v2/orders/vendedor", "POST").expect("venta vendedor");
-        assert_eq!(venta_vendedor.roles, Some(vec![EMPRESARIO, VENDEDOR]));
+        assert_eq!(
+            venta_vendedor.roles,
+            Some(vec![
+                EMPRESARIO,
+                VENDEDOR,
+                COORDINADOR,
+                SUPERVISOR,
+                OPERATIVO
+            ])
+        );
+        let comprobantes =
+            encontrar_politica("/api/v2/finanzas/comprobantes", "GET").expect("comprobantes");
+        assert!(comprobantes.roles.as_ref().unwrap().contains(&OPERATIVO));
+        let comprobante_pdf = encontrar_politica("/api/v2/finanzas/comprobantes/c-1/pdf", "GET")
+            .expect("comprobante PDF");
+        assert!(comprobante_pdf.roles.as_ref().unwrap().contains(&OPERATIVO));
+        let factura_directa =
+            encontrar_politica("/api/v2/finanzas/comprobantes", "POST").expect("emitir");
+        assert!(factura_directa.roles.as_ref().unwrap().contains(&OPERATIVO));
+        let anular =
+            encontrar_politica("/api/v2/finanzas/comprobantes/c-1/anular", "POST").expect("anular");
+        assert_eq!(anular.roles, Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO]));
         let venta_empresa =
             encontrar_politica("/api/v2/orders/empresa", "POST").expect("venta empresa");
         assert_eq!(venta_empresa.roles, Some(vec![EMPRESARIO]));

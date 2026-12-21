@@ -322,8 +322,6 @@ fn parsear_comando(cuerpo: Value) -> Result<ComandoCrear, ApiError> {
     Ok(comando)
 }
 
-/// Restringe la venta al tenant del actor y, si es vendedor, a sus propias
-/// ofertas. El comprador efectivo es la parte indicada en el cuerpo.
 fn restringir_a_actor(
     comando: &mut ComandoCrear,
     usuario: &UsuarioContexto,
@@ -332,6 +330,7 @@ fn restringir_a_actor(
     if usuario.rol == "vendedor" {
         comando.vendedor_esperado = Some(usuario.user_id.clone());
     }
+    comando.tienda_esperada = usuario.tienda_id.clone();
     comando.comprador_id = comando.cliente_parte_id.clone();
     Ok(())
 }
@@ -516,6 +515,13 @@ async fn por_tienda(
         &["super_admin", "empresario", "vendedor", "admin"],
         &["ordenes.leer"],
     )?;
+    if let Some(tienda_asignada) = usuario.tienda_id.as_deref() {
+        if tienda_asignada != tienda_id {
+            return Err(ApiError::acceso_denegado(
+                "No tienes acceso a las ventas de esta tienda.",
+            ));
+        }
+    }
     let personal_empresa = usuario.es_empresario_o_rol_configurable();
     let empresa_id = if personal_empresa {
         Some(usuario.tenant().map_err(|_| {
@@ -524,7 +530,9 @@ async fn por_tienda(
     } else {
         None
     };
-    let vendedor_id = if usuario.rol == "vendedor" || usuario.rol_empresa_id.is_some() {
+    let vendedor_id = if usuario.tienda_id.is_none()
+        && (usuario.rol == "vendedor" || usuario.rol_empresa_id.is_some())
+    {
         Some(usuario.user_id.as_str())
     } else {
         None
@@ -830,5 +838,18 @@ mod tests {
         restringir_a_actor(&mut comando, &empresario).expect("restriccion");
         assert_eq!(comando.empresa_esperada.as_deref(), Some("e-1"));
         assert!(comando.vendedor_esperado.is_none());
+
+        let cajero = UsuarioContexto {
+            user_id: "c-1".to_string(),
+            rol: "operativo".to_string(),
+            tenant_id: Some("e-1".to_string()),
+            tienda_id: Some("t-1".to_string()),
+            permisos: vec!["ordenes.leer".to_string()],
+            ..Default::default()
+        };
+        let mut comando = comando_venta_vendedor(json!({"items": linea()})).expect("venta");
+        restringir_a_actor(&mut comando, &cajero).expect("restriccion");
+        assert_eq!(comando.empresa_esperada.as_deref(), Some("e-1"));
+        assert_eq!(comando.tienda_esperada.as_deref(), Some("t-1"));
     }
 }

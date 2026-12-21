@@ -246,6 +246,12 @@ async fn correlacion(State(state): State<AppState>, request: Request, next: Next
         rol: usuario.as_ref().map(|u| u.rol.clone()),
         tenant_id: usuario.as_ref().and_then(|u| u.tenant_id.clone()),
         negocio_id: usuario.as_ref().and_then(|u| u.negocio_id.clone()),
+        rol_empresa_id: usuario.as_ref().and_then(|u| u.rol_empresa_id.clone()),
+        tienda_id: usuario.as_ref().and_then(|u| u.tienda_id.clone()),
+        permisos: usuario
+            .as_ref()
+            .map(|u| u.permisos.clone())
+            .unwrap_or_default(),
     };
 
     let mut response = ejecutar_con_contexto(contexto, async move {
