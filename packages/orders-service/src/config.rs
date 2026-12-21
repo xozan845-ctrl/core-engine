@@ -28,7 +28,6 @@ pub struct Config {
     pub pricing_service_url: String,
     pub inventory_service_url: String,
     pub identity_service_url: String,
-    pub scheduling_service_url: String,
     pub finance_service_url: String,
     pub internal_request_timeout_ms: u64,
     pub outbox_tabla: String,
@@ -105,11 +104,6 @@ impl Config {
                 &leer,
                 "IDENTITY_SERVICE_URL",
                 "http://identity-service:3001",
-            ),
-            scheduling_service_url: url_con_default(
-                &leer,
-                "SCHEDULING_SERVICE_URL",
-                "http://scheduling-service:3011",
             ),
             finance_service_url: url_con_default(
                 &leer,
@@ -225,7 +219,6 @@ mod tests {
             ("PRICING_SERVICE_URL", "http://pricing:3014/"),
             ("INVENTORY_SERVICE_URL", "http://inventory:3013/"),
             ("IDENTITY_SERVICE_URL", "http://identity:3001/"),
-            ("SCHEDULING_SERVICE_URL", "http://scheduling:3011/"),
             ("FINANCE_SERVICE_URL", "http://finance:3007/"),
             ("INTERNAL_REQUEST_TIMEOUT_MS", "1500"),
             ("OUTBOX_TABLA", "orders.outbox"),
@@ -242,7 +235,6 @@ mod tests {
         assert_eq!(config.pricing_service_url, "http://pricing:3014");
         assert_eq!(config.inventory_service_url, "http://inventory:3013");
         assert_eq!(config.identity_service_url, "http://identity:3001");
-        assert_eq!(config.scheduling_service_url, "http://scheduling:3011");
         assert_eq!(config.finance_service_url, "http://finance:3007");
         assert_eq!(config.internal_request_timeout_ms, 1500);
         assert_eq!(config.tasa_comision, 0.1);

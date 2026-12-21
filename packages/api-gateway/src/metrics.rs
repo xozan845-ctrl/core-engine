@@ -343,18 +343,16 @@ mod tests {
     #[test]
     fn debe_parametrizar_uuids_y_omitir_query() {
         assert_eq!(
-            parametrizar_ruta(
-                "/api/v2/scheduling/recursos/123e4567-e89b-12d3-a456-426614174000?x=1"
-            ),
-            "/api/v2/scheduling/recursos/:id"
+            parametrizar_ruta("/api/v2/orders/123e4567-e89b-12d3-a456-426614174000?x=1"),
+            "/api/v2/orders/:id"
         );
     }
 
     #[test]
     fn debe_conservar_los_parametros_declarados() {
         assert_eq!(
-            parametrizar_ruta("/api/v2/scheduling/citas/:citaId/cancelar"),
-            "/api/v2/scheduling/citas/:citaId/cancelar"
+            parametrizar_ruta("/api/v2/orders/:orderId/cancelar"),
+            "/api/v2/orders/:orderId/cancelar"
         );
     }
 
@@ -369,13 +367,13 @@ mod tests {
 
     #[test]
     fn debe_contar_peticiones_y_errores_relevantes() {
-        let metrics = Metrics::nueva("scheduling-service");
-        metrics.registrar_peticion("get", "/api/v2/scheduling/citas", 200, 50);
-        metrics.registrar_peticion("get", "/api/v2/scheduling/citas", 409, 60);
-        metrics.registrar_peticion("get", "/api/v2/scheduling/citas", 500, 70);
+        let metrics = Metrics::nueva("orders-service");
+        metrics.registrar_peticion("get", "/api/v2/orders", 200, 50);
+        metrics.registrar_peticion("get", "/api/v2/orders", 409, 60);
+        metrics.registrar_peticion("get", "/api/v2/orders", 500, 70);
         let texto = metrics.texto();
         assert!(texto.contains(
-            "core_engine_http_requests_total{estado=\"200\",metodo=\"GET\",ruta=\"/api/v2/scheduling/citas\",servicio=\"scheduling-service\"} 1"
+            "core_engine_http_requests_total{estado=\"200\",metodo=\"GET\",ruta=\"/api/v2/orders\",servicio=\"orders-service\"} 1"
         ));
         assert!(texto.contains("core_engine_http_relevant_client_errors_total{"));
         assert!(texto.contains("core_engine_http_server_errors_total{"));
@@ -384,7 +382,7 @@ mod tests {
 
     #[test]
     fn debe_exponer_contadores_y_gauges_de_negocio() {
-        let metrics = Metrics::nueva("scheduling-service");
+        let metrics = Metrics::nueva("orders-service");
         metrics.incrementar_contador("core_engine_outbox_published_events_total");
         metrics.registrar_gauge("core_engine_outbox_pending_events", 3.0);
         let texto = metrics.texto();
@@ -394,15 +392,15 @@ mod tests {
 
     #[test]
     fn debe_reportar_salud_con_uptime() {
-        let metrics = Metrics::nueva("scheduling-service");
+        let metrics = Metrics::nueva("orders-service");
         let salud = metrics.salud();
-        assert_eq!(salud.servicio, "scheduling-service");
+        assert_eq!(salud.servicio, "orders-service");
         assert!(salud.uptime_seg <= 1);
     }
 
     #[test]
     fn debe_marcar_estado_desconocido_fuera_de_rango() {
-        let metrics = Metrics::nueva("scheduling-service");
+        let metrics = Metrics::nueva("orders-service");
         metrics.registrar_peticion("GET", "/x", 42, 1);
         assert!(metrics.texto().contains("estado=\"desconocido\""));
     }

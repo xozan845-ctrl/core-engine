@@ -7,9 +7,6 @@ servicio; se regenera con `npm run architecture:report`.
 
 | Evento | Publica | Consume |
 | --- | --- | --- |
-| `appointment.cancelled` | scheduling-service | — |
-| `appointment.created` | scheduling-service | — |
-| `appointment.reminder.due` | scheduling-service | — |
 | `asiento.registrado` | finance-service | — |
 | `comision.acreditada` | commissions-service | analytics-service, finance-service, market-intelligence-service |
 | `comprobante.emitido` | finance-service | — |
@@ -19,7 +16,7 @@ servicio; se regenera con `npm run architecture:report`.
 | `devolucion.solicitada` | orders-service | analytics-service, commissions-service, finance-service, inventory-service, notifications-service |
 | `order.cancelled` | orders-service | inventory-service |
 | `order.completado` | logistics-service | analytics-service, commissions-service, notifications-service |
-| `order.created` | orders-service | finance-service, inventory-service, notifications-service, scheduling-service |
+| `order.created` | orders-service | finance-service, inventory-service, notifications-service |
 | `order.status.updated` | orders-service | logistics-service, notifications-service |
 | `payment.procesado` | orders-service | commissions-service, finance-service, logistics-service, notifications-service |
 | `shipment.started` | logistics-service | notifications-service |

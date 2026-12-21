@@ -72,6 +72,7 @@ Suites de integración vigentes en `scripts/integration/`:
 | `00-inventory-stock.test.mjs` | Proyección de stock y reservas de `inventory` |
 | `00-item-items.test.mjs` | Fuente única de `item.items`, variantes e imágenes |
 | `orders-types.test.mjs` | Tipos de orden y fulfillment por línea |
+| `orders-tipos-retiro.test.mjs` | ADR-0060: `reserva` inactivo, guarda de BD y transiciones/fulfillment históricos |
 | `field-rls.test.mjs` | Aislamiento RLS de las tablas de flota |
 | `scheduling.test.mjs` | Solapamiento GiST del esquema histórico de agenda |
 | `vertical-packs.test.mjs` | Packs activos y capacidades de `retail`/`flota` |

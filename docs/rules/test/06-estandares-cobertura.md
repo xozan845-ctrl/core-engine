@@ -37,7 +37,6 @@ cargo llvm-cov --locked --ignore-filename-regex 'src/main\.rs' \
 | `stores-service` | 76 | 76 |
 | `notifications-service` | 74 | 74 |
 | `commissions-service` | 72 | 68 |
-| `scheduling-service` | 71 | 65 |
 | `logistics-service` | 63 | 62 |
 | `market-intelligence-service` | 63 | 60 |
 | `orders-service` | 62 | 63 |
