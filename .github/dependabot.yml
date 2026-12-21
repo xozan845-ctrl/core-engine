@@ -110,11 +110,6 @@ updates:
     schedule: { interval: "weekly" }
     commit-message: { prefix: "build(deps)" }
   - package-ecosystem: "cargo"
-    directory: "/packages/scheduling-service"
-    target-branch: "develop"
-    schedule: { interval: "weekly" }
-    commit-message: { prefix: "build(deps)" }
-  - package-ecosystem: "cargo"
     directory: "/packages/commissions-service"
     target-branch: "develop"
     schedule: { interval: "weekly" }

@@ -11,7 +11,7 @@ y cada regla verificable tiene una *fitness function* en `scripts/rules/`.
 | [`02-contrato-de-servicio.md`](./02-contrato-de-servicio.md) | ¿Qué debe cumplir un microservicio para considerarse parte de la plataforma? |
 | [`03-conformidad-y-operacion.md`](./03-conformidad-y-operacion.md) | ¿Cómo se verifica, qué deuda existe y cómo se añade una fitness function? |
 | [`04-guia-nuevo-servicio.md`](./04-guia-nuevo-servicio.md) | ¿Cómo se crea un servicio nuevo sin romper la arquitectura? |
-| [`catalogo-servicios.md`](./catalogo-servicios.md) | Vista generada de los 16 servicios: contexto, perfil, puerto, esquema, capacidades, eventos y owner. |
+| [`catalogo-servicios.md`](./catalogo-servicios.md) | Vista generada de los 15 servicios: contexto, perfil, puerto, esquema, capacidades, eventos y owner. |
 | [`matriz-eventos.md`](./matriz-eventos.md) | Vista generada de eventos: quién publica y quién consume. |
 | [`deuda-arquitectura.md`](./deuda-arquitectura.md) | Deuda congelada: readiness, configuración y acoplamiento de esquemas. |
 
@@ -38,7 +38,6 @@ flowchart LR
   GW --> STORE["stores-service :3003"]
   GW --> ORD["orders-service :3004<br/>CQRS + Event Sourcing"]
   GW --> LOG["logistics-service :3005"]
-  GW --> SCH["scheduling-service :3011"]
   GW --> COM["commissions-service :3006<br/>comisiones + dispersión diaria"]
   GW --> FIN["finance-service :3007"]
   GW --> FIELD["field-service :3008"]
@@ -50,7 +49,6 @@ flowchart LR
   INV <-->|"core-engine.events"| BUS[("RabbitMQ<br/>topic + DLQ")]
   ORD <--> BUS
   LOG <--> BUS
-  SCH <--> BUS
   COM <--> BUS
   FIN <--> BUS
   STOR <--> BUS
@@ -66,7 +64,6 @@ flowchart LR
   STORE --> PG
   ORD --> PG
   LOG --> PG
-  SCH --> PG
   COM --> PG
   FIN --> PG
   FIELD --> PG
@@ -156,11 +153,11 @@ La declaración se apoya en estándares y prácticas verificables, no en moda:
 
 ## Estado actual
 
-- **16 servicios** desplegables, todos crates Rust, con manifiesto `service.json`.
+- **15 servicios** desplegables, todos crates Rust, con manifiesto `service.json`.
 - **67 de 254 IDs de regla** con check ejecutable; 24 suites en `rules:check`.
-- **34 entradas de deuda** congeladas y visibles en
-  [`deuda-arquitectura.md`](./deuda-arquitectura.md): 15 servicios sin `/ready`,
-  6 archivos que leen entorno fuera de `config.rs`, 13 acoplamientos de esquema.
+- **18 entradas de deuda** congeladas y visibles en
+  [`deuda-arquitectura.md`](./deuda-arquitectura.md): 6 archivos que leen
+  entorno fuera de `config.rs` y 12 acoplamientos de esquema.
 - La deuda **no puede crecer**: `baseline:guard` + suite `services-contract`.
 
 > El detalle de cumplimiento por capa (testing, cobertura, gates) vive en

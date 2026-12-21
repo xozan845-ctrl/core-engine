@@ -10,7 +10,7 @@ pub const PUERTO_GATEWAY: u16 = 3000;
 /// Nombres válidos en `PROXY_UPSTREAM_TIMEOUTS_MS`. El test de `proxy.rs`
 /// comprueba que coincidan con los destinos reales para que un typo falle al
 /// arrancar en vez de ignorarse en silencio.
-pub const DESTINOS_CONOCIDOS: [&str; 15] = [
+pub const DESTINOS_CONOCIDOS: [&str; 14] = [
     "orders",
     "identity",
     "storage",
@@ -18,7 +18,6 @@ pub const DESTINOS_CONOCIDOS: [&str; 15] = [
     "pricing",
     "item",
     "stores",
-    "scheduling",
     "logistics",
     "commissions",
     "finance",
@@ -61,7 +60,6 @@ pub struct Config {
     pub inventory_url: String,
     pub pricing_url: String,
     pub stores_url: String,
-    pub scheduling_url: String,
     pub logistics_url: String,
     pub orders_url: String,
     pub commissions_url: String,
@@ -177,7 +175,6 @@ impl Config {
             inventory_url: url_servicio(&leer, "INVENTORY_SERVICE_URL", "inventory", 3013),
             pricing_url: url_servicio(&leer, "PRICING_SERVICE_URL", "pricing", 3014),
             stores_url: url_servicio(&leer, "STORES_SERVICE_URL", "stores", 3003),
-            scheduling_url: url_servicio(&leer, "SCHEDULING_SERVICE_URL", "scheduling", 3011),
             logistics_url: url_servicio(&leer, "LOGISTICS_SERVICE_URL", "logistics", 3005),
             orders_url: url_servicio(&leer, "ORDERS_SERVICE_URL", "orders", 3004),
             commissions_url: url_servicio(&leer, "COMMISSIONS_SERVICE_URL", "commissions", 3006),

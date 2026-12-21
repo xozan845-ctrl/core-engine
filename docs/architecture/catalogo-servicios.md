@@ -19,7 +19,6 @@ regenera con `npm run architecture:report`; CI falla si está desactualizado.
 | [notifications-service](../../packages/notifications-service/README.md) | notifications | consumer | 3012 | notifications | — | dev, stage, prod | 0 | 7 | core-platform | production |
 | [orders-service](../../packages/orders-service/README.md) | orders | transactional | 3004 | orders | orders, fidelizacion, mesas, sala, suscripciones, contratos, cotizaciones, pagos | dev, stage, prod | 7 | 3 | core-platform | production |
 | [pricing-service](../../packages/pricing-service/README.md) | pricing | core | 3014 | pricing | catalogo_items, cotizaciones | dev, stage, prod | 0 | 0 | core-platform | production |
-| [scheduling-service](../../packages/scheduling-service/README.md) | scheduling | transactional | 3011 | scheduling | agenda_recursos, sala | dev, stage, prod | 3 | 1 | core-platform | production |
 | [storage-service](../../packages/storage-service/README.md) | storage | transactional | 3010 | storage | — | dev, stage, prod | 2 | 0 | core-platform | production |
 | [stores-service](../../packages/stores-service/README.md) | stores | consumer | 3003 | stores | tienda, resenas_verificadas | dev, stage, prod | 0 | 1 | core-platform | production |
 

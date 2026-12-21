@@ -151,7 +151,6 @@ pub fn politicas() -> &'static [Politica] {
             p(r"^/api/v2/empresarios/me/envios(/|$)", &["GET", "POST"], Some(vec![EMPRESARIO])),
             p(r"^/api/v2/envios/[^/]+/estado$", &["PATCH"], Some(vec![SUPER_ADMIN, EMPRESARIO, ADMIN, LOGISTICA, COORDINADOR, SUPERVISOR, OPERATIVO])),
             p(r"^/api/v2/envios/[^/]+/prueba-entrega$", &["POST"], Some(vec![SUPER_ADMIN, EMPRESARIO, ADMIN, LOGISTICA, COORDINADOR, SUPERVISOR, OPERATIVO])),
-            p(r"^/api/v2/scheduling(/|$)", &["*"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO, LOGISTICA, COORDINADOR, SUPERVISOR, OPERATIVO])),
             p(r"^/api/v2/vendedores/", &["GET", "POST", "PATCH", "PUT", "DELETE"], Some(vec![VENDEDOR, EMPRESARIO, COORDINADOR, SUPERVISOR, OPERATIVO])),
             p(r"^/api/v2/orders$", &["POST"], Some(vec![COMPRADOR])),
             p(r"^/api/v2/orders$", &["GET"], Some(vec![COMPRADOR])),
@@ -238,6 +237,14 @@ mod tests {
             .is_none());
         assert_eq!(
             encontrar_politica("/api/v2/ruta-inexistente", "GET")
+                .expect("deny")
+                .roles
+                .as_ref()
+                .map(Vec::len),
+            Some(0)
+        );
+        assert_eq!(
+            encontrar_politica("/api/v2/scheduling/citas", "GET")
                 .expect("deny")
                 .roles
                 .as_ref()

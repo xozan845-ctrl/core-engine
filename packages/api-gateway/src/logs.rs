@@ -83,7 +83,7 @@ mod tests {
     async fn debe_incluir_el_request_id_del_contexto() {
         let ctx = ContextoCorrelacion {
             request_id: "req-1".into(),
-            servicio: "scheduling-service".into(),
+            servicio: "orders-service".into(),
             ..Default::default()
         };
         let texto = ejecutar_con_contexto(ctx, async {
