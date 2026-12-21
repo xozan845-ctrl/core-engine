@@ -1,3 +1,5 @@
+const VERTICALES_SOPORTADAS = new Set(['retail', 'flota']);
+
 export function validarCierre({
   empresas,
   migraciones,
@@ -7,21 +9,57 @@ export function validarCierre({
   empresaCapacidades,
   packRegiones = [],
   jurisdicciones = [],
+  verticales = [],
+  negocios = [],
 }) {
   const problemas = [];
   const packsActivos = new Set(packs.filter((pack) => pack.activo).map((pack) => `${pack.codigo}@${pack.version}`));
+  const verticalPorPack = new Map(
+    packs.map((pack) => [`${pack.codigo}@${pack.version}`, pack.vertical_codigo]),
+  );
   const capacidadesConocidas = new Set(capacidades.map((capacidad) => capacidad.codigo));
   const regionesExistentes = new Set(jurisdicciones.map((region) => region.codigo_pais));
   const regionesActivas = new Set(
     jurisdicciones.filter((region) => region.activa).map((region) => region.codigo_pais),
   );
 
+  if (verticales.length > 0) {
+    for (const vertical of verticales) {
+      if (vertical.activo && !VERTICALES_SOPORTADAS.has(vertical.codigo)) {
+        problemas.push(`vertical ${vertical.codigo}: no soportada`);
+      }
+    }
+    for (const soportada of VERTICALES_SOPORTADAS) {
+      if (!verticales.some((vertical) => vertical.codigo === soportada && vertical.activo)) {
+        problemas.push(`vertical ${soportada}: no activa`);
+      }
+    }
+  }
+
+  for (const pack of packs.filter((item) => item.activo)) {
+    if (pack.vertical_codigo && !VERTICALES_SOPORTADAS.has(pack.vertical_codigo)) {
+      problemas.push(`pack ${pack.codigo}@${pack.version}: vertical no soportada ${pack.vertical_codigo}`);
+    }
+  }
+
   for (const empresa of empresas) {
+    if (empresa.vertical_id && !VERTICALES_SOPORTADAS.has(empresa.vertical_id)) {
+      problemas.push(`empresa ${empresa.id}: vertical no soportada ${empresa.vertical_id}`);
+    }
     if (!empresa.pack_codigo || !empresa.pack_version) {
       problemas.push(`empresa ${empresa.id}: sin pack asignado`);
     } else {
-      if (!packsActivos.has(`${empresa.pack_codigo}@${empresa.pack_version}`)) {
+      const clavePack = `${empresa.pack_codigo}@${empresa.pack_version}`;
+      if (!packsActivos.has(clavePack)) {
         problemas.push(`empresa ${empresa.id}: pack inexistente o inactivo ${empresa.pack_codigo}@${empresa.pack_version}`);
+      } else if (
+        empresa.vertical_id &&
+        verticalPorPack.get(clavePack) &&
+        verticalPorPack.get(clavePack) !== empresa.vertical_id
+      ) {
+        problemas.push(
+          `empresa ${empresa.id}: pack ${empresa.pack_codigo}@${empresa.pack_version} no corresponde a vertical ${empresa.vertical_id}`,
+        );
       }
       if (!empresa.region_tributaria) {
         problemas.push(`empresa ${empresa.id}: sin region tributaria`);
@@ -68,6 +106,28 @@ export function validarCierre({
     }
   }
 
+  for (const negocio of negocios) {
+    if (negocio.vertical_id && !VERTICALES_SOPORTADAS.has(negocio.vertical_id)) {
+      problemas.push(`negocio ${negocio.id}: vertical no soportada ${negocio.vertical_id}`);
+    }
+    if (!negocio.pack_codigo || !negocio.pack_version) {
+      problemas.push(`negocio ${negocio.id}: sin pack asignado`);
+    } else {
+      const clavePack = `${negocio.pack_codigo}@${negocio.pack_version}`;
+      if (!packsActivos.has(clavePack)) {
+        problemas.push(`negocio ${negocio.id}: pack inexistente o inactivo ${negocio.pack_codigo}@${negocio.pack_version}`);
+      } else if (
+        negocio.vertical_id &&
+        verticalPorPack.get(clavePack) &&
+        verticalPorPack.get(clavePack) !== negocio.vertical_id
+      ) {
+        problemas.push(
+          `negocio ${negocio.id}: pack ${negocio.pack_codigo}@${negocio.pack_version} no corresponde a vertical ${negocio.vertical_id}`,
+        );
+      }
+    }
+  }
+
   for (const migracion of migraciones) {
     if (migracion.estado !== 'aplicado') {
       problemas.push(`empresa ${migracion.empresa_id}: migracion ${migracion.estado}`);
@@ -107,7 +167,11 @@ async function ejecutar() {
   await client.connect();
   try {
     const empresas = await client.query(
-      'SELECT id, pack_codigo, pack_version, region_tributaria FROM identity.empresas',
+      'SELECT id, vertical_id, pack_codigo, pack_version, region_tributaria FROM identity.empresas',
+    );
+    const verticales = await client.query('SELECT codigo, activo FROM identity.verticales');
+    const negocios = await client.query(
+      'SELECT id, vertical_id, pack_codigo, pack_version FROM identity.negocios',
     );
     const migraciones = await client.query('SELECT empresa_id, estado FROM identity.pack_migraciones');
     const packs = await client.query('SELECT codigo, version, activo FROM identity.packs');
@@ -120,6 +184,8 @@ async function ejecutar() {
     const jurisdicciones = await client.query('SELECT codigo_pais, activa FROM finance.jurisdicciones');
     const resultado = validarCierre({
       empresas: empresas.rows,
+      verticales: verticales.rows,
+      negocios: negocios.rows,
       migraciones: migraciones.rows,
       packs: packs.rows,
       capacidades: capacidades.rows,

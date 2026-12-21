@@ -73,7 +73,7 @@ jobs:
           BASE_URL: http://localhost:8080
           MAILPIT_URL: http://localhost:8025
         run: npm run demo
-      - name: Run beauty and fleet E2E flows (G-6)
+      - name: Run retail and fleet E2E flows (G-6)
         env:
           BASE_URL: http://localhost:8080
         run: npm run demo:verticals
