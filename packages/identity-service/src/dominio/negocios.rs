@@ -8,6 +8,7 @@ use crate::auth::UsuarioContexto;
 use crate::db::Db;
 use crate::dominio::auditoria;
 use crate::dominio::suscripciones_plataforma::SuscripcionesPlataforma;
+use crate::dominio::verticales::validar_vertical_soportada;
 use crate::errors::ApiError;
 use serde_json::{json, Value};
 use sqlx::Row;
@@ -92,6 +93,7 @@ impl Negocios {
                 "Selecciona una vertical para el negocio.",
             ));
         }
+        validar_vertical_soportada(&vertical)?;
         let pack_codigo = datos.pack_codigo.trim().to_lowercase();
         if pack_codigo.is_empty() {
             return Err(ApiError::dominio(
@@ -224,6 +226,8 @@ impl Negocios {
     }
 
     pub async fn plantillas(&self, vertical_id: &str) -> Result<Vec<Value>, ApiError> {
+        let vertical = vertical_id.trim().to_lowercase();
+        validar_vertical_soportada(&vertical)?;
         let mut tx = self.db.transaccion().await.map_err(interno)?;
         let filas = sqlx::query(
             "SELECT to_jsonb(p) AS datos
@@ -231,7 +235,7 @@ impl Negocios {
               WHERE p.vertical_id = $1 AND p.activo = true
               ORDER BY p.nombre",
         )
-        .bind(vertical_id)
+        .bind(&vertical)
         .fetch_all(&mut *tx)
         .await
         .map_err(interno)?;

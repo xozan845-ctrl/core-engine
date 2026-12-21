@@ -190,11 +190,23 @@ export default defineSuite({
       assert.match(dto, /campo\(\s*"pack_codigo",\s*true/, 'pack_codigo debe ser obligatorio');
     });
 
-    test('ADR-0001: el pack builder crea verticales y packs con capacidades arbitrarias', () => {
+    test('ADR-0059: el alcance de verticales es una allowlist explícita y sin alta dinámica', () => {
+      const verticales = readText(
+        join(repoRoot, 'packages/identity-service/src/dominio/verticales.rs'),
+      );
+      assert.match(
+        verticales,
+        /VERTICALES_SOPORTADAS[^=]*=\s*&\["retail",\s*"flota"\]/,
+        'la allowlist debe contener solo retail y flota (ADR-0059)',
+      );
       const builder = readText(
         join(repoRoot, 'packages/identity-service/src/http/packs.rs'),
       );
-      assert.match(builder, /pub async fn crear_vertical/, 'falta POST /packs/verticales');
+      assert.doesNotMatch(
+        builder,
+        /pub async fn crear_vertical/,
+        'POST /packs/verticales debe estar retirado (ADR-0059)',
+      );
       assert.match(builder, /pub async fn crear_modelo/, 'falta POST /packs/modelos-operacion');
       assert.match(builder, /pub async fn crear\(/, 'falta POST /packs');
       assert.match(builder, /capacidades/, 'el pack no acepta capacidades arbitrarias');

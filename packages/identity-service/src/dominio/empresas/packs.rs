@@ -2,6 +2,7 @@ use super::comunes::*;
 use super::prelude::*;
 use super::*;
 use crate::dominio::capacidades::recalcular_empresa_capacidades;
+use crate::dominio::verticales::validar_vertical_soportada;
 
 impl Empresas {
     pub async fn actualizar_pack(
@@ -247,6 +248,9 @@ pub(super) async fn resolver_pack(
     vertical: Option<&str>,
     version: Option<i32>,
 ) -> Result<PackResuelto, ApiError> {
+    if let Some(vertical) = vertical {
+        validar_vertical_soportada(vertical)?;
+    }
     let fila = match version {
         Some(version) => sqlx::query(
             "SELECT codigo, version, vertical_codigo FROM identity.packs
@@ -278,6 +282,7 @@ pub(super) async fn resolver_pack(
         version: fila.try_get::<i32, _>("version").map_err(interno)?,
         vertical_codigo: fila.try_get("vertical_codigo").map_err(interno)?,
     };
+    validar_vertical_soportada(&pack.vertical_codigo)?;
     if let Some(vertical) = vertical {
         if vertical != pack.vertical_codigo {
             return Err(ApiError::dominio(
