@@ -78,7 +78,8 @@ pub fn politicas() -> &'static [Politica] {
                 Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO, VENDEDOR]),
             ),
             p(r"^/api/v2/packs/(modelos-operacion|verticales)(/|$)", &["GET"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
-            p(r"^/api/v2/packs/(modelos-operacion|verticales)(/|$)", &["POST"], Some(vec![SUPER_ADMIN, ADMIN])),
+            // ADR-0059: POST /packs/verticales está retirado; solo queda el alta de modelos.
+            p(r"^/api/v2/packs/modelos-operacion(/|$)", &["POST"], Some(vec![SUPER_ADMIN, ADMIN])),
             p(r"^/api/v2/configuracion/sitio$", &["GET"], None),
             p(r"^/api/v2/configuracion/sitio$", &["PATCH"], Some(vec![SUPER_ADMIN, ADMIN])),
             p(r"^/api/v2/catalog/items(/|$)", &["*"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
@@ -362,5 +363,13 @@ mod tests {
             .as_deref()
             .unwrap_or(&[])
             .contains(&VENDEDOR));
+        let verticales = encontrar_politica("/api/v2/packs/verticales", "GET").expect("verticales");
+        assert_eq!(verticales.roles, Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO]));
+        let modelos =
+            encontrar_politica("/api/v2/packs/modelos-operacion", "POST").expect("modelos");
+        assert_eq!(modelos.roles, Some(vec![SUPER_ADMIN, ADMIN]));
+        let alta_vertical =
+            encontrar_politica("/api/v2/packs/verticales", "POST").expect("deny verticales");
+        assert_eq!(alta_vertical.roles.as_ref().map(Vec::len), Some(0));
     }
 }
