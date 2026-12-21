@@ -63,6 +63,21 @@ test('los packs activos solo cubren verticales soportadas', async () => {
   ]);
 });
 
+test('los packs soportados conservan sus capacidades nucleares', async () => {
+  const { rows: retail } = await client.query(
+    `SELECT 1 FROM identity.pack_capacidades
+      WHERE pack_codigo = 'pack_retail' AND pack_version = 1
+        AND capacidad_codigo = 'catalogo_items' AND activo = true`,
+  );
+  const { rows: flota } = await client.query(
+    `SELECT 1 FROM identity.pack_capacidades
+      WHERE pack_codigo = 'pack_flota' AND pack_version = 1
+        AND capacidad_codigo = 'logistica_rutas' AND activo = true`,
+  );
+  assert.ok(retail.length === 1);
+  assert.ok(flota.length === 1);
+});
+
 test('cada pack activo expone capacidades versionadas y no se asignan capacidades retiradas', async () => {
   const { rows } = await client.query(
     `SELECT p.codigo, COUNT(pc.capacidad_codigo)::int AS capacidades,
