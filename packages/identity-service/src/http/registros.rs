@@ -203,7 +203,7 @@ mod tests {
         assert!(validar(
             CREAR,
             &json!({
-                "tipo": "historia_clinica",
+                "tipo": "inspeccion",
                 "titulo": "Consulta",
                 "datos": {"nota": "ok"},
                 "adjuntos": ["11111111-1111-4111-8111-111111111111"]

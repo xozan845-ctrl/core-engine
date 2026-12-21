@@ -2,6 +2,7 @@ use super::comunes::*;
 use super::packs::resolver_pack;
 use super::prelude::*;
 use super::*;
+use crate::dominio::verticales::validar_vertical_soportada;
 
 impl Empresas {
     pub async fn crear(&self, input: CrearEmpresa) -> Result<Value, ApiError> {
@@ -32,6 +33,7 @@ impl Empresas {
                 "Selecciona una vertical para la empresa.",
             ));
         }
+        validar_vertical_soportada(&vertical)?;
         let Some(pack_codigo) = input
             .pack_codigo
             .map(|valor| valor.trim().to_lowercase())

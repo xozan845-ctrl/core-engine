@@ -1206,7 +1206,8 @@
         "summary": "Crear empresa, negocio principal y elegir modalidad logística",
         "tags": [
           "Empresas"
-        ]
+        ],
+        "description": "Rechaza con VERTICAL_NO_SOPORTADA (400) verticales fuera de {retail, flota} y con PACK_INVALIDO / PACK_VERTICAL_INCOMPATIBLE packs inválidos o incompatibles."
       }
     },
     "/api/v2/empresas/{id}": {
@@ -1329,7 +1330,8 @@
         "summary": "Asignar o actualizar el pack versionado de una empresa",
         "tags": [
           "Empresas"
-        ]
+        ],
+        "description": "Rechaza con VERTICAL_NO_SOPORTADA (400) verticales fuera de {retail, flota} y con PACK_INVALIDO / PACK_VERTICAL_INCOMPATIBLE packs inválidos o incompatibles."
       }
     },
     "/api/v2/empresas/{id}/perfil": {
@@ -2547,9 +2549,14 @@
             "name": "vertical_id",
             "required": false,
             "in": "query",
-            "description": "Código dinámico de la vertical",
+            "description": "Vertical soportada (retail o flota); fuera de la allowlist responde VERTICAL_NO_SOPORTADA (400).",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "enum": [
+                "retail",
+                "flota"
+              ],
+              "example": "retail"
             }
           }
         ],
@@ -2635,7 +2642,8 @@
         "summary": "Crear una plantilla de pack con modelos y capacidades",
         "tags": [
           "Packs"
-        ]
+        ],
+        "description": "Reservado a administradores; solo admite verticales soportadas (retail, flota). Vertical fuera de la allowlist responde VERTICAL_NO_SOPORTADA (400)."
       }
     },
     "/api/v2/packs/modelos-operacion": {
@@ -2763,57 +2771,11 @@
             "bearer": []
           }
         ],
-        "summary": "Listar verticales configurables disponibles",
+        "summary": "Listar verticales soportadas disponibles (retail y flota)",
         "tags": [
           "Packs"
-        ]
-      },
-      "post": {
-        "operationId": "PacksController_crearVertical",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CrearVerticalRequestDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data",
-                    "meta"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/VerticalOperacionResponseDto"
-                    },
-                    "meta": {
-                      "$ref": "#/components/schemas/MetaRespuesta"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
         ],
-        "summary": "Registrar una vertical operativa sin crear un microservicio",
-        "tags": [
-          "Packs"
-        ]
+        "description": "Devuelve únicamente las verticales soportadas: retail y flota (ADR-0059)."
       }
     },
     "/api/v2/packs/{codigo}/{version}": {
@@ -2825,7 +2787,7 @@
             "required": true,
             "in": "path",
             "schema": {
-              "example": "pack_belleza",
+              "example": "pack_retail_ecommerce",
               "type": "string"
             }
           },
@@ -4348,8 +4310,14 @@
             "required": true,
             "in": "query",
             "schema": {
-              "type": "string"
-            }
+              "type": "string",
+              "enum": [
+                "retail",
+                "flota"
+              ],
+              "example": "retail"
+            },
+            "description": "Vertical soportada (retail o flota); fuera de la allowlist responde VERTICAL_NO_SOPORTADA (400)."
           }
         ],
         "responses": {
@@ -4728,7 +4696,8 @@
         "summary": "Añadir un negocio a la empresa",
         "tags": [
           "Negocios"
-        ]
+        ],
+        "description": "Rechaza con VERTICAL_NO_SOPORTADA (400) verticales fuera de {retail, flota} y con PACK_INVALIDO / PACK_VERTICAL_INCOMPATIBLE packs inválidos o incompatibles."
       }
     },
     "/api/v2/empresas/{empresaId}/roles": {
@@ -5493,7 +5462,7 @@
             "bearer": []
           }
         ],
-        "summary": "Listar registros de una parte (historia, recetas, expedientes)",
+        "summary": "Listar registros de una parte (notas, inspecciones, expedientes)",
         "tags": [
           "Partes · Registros"
         ]
@@ -6493,7 +6462,13 @@
                 ],
                 "properties": {
                   "vertical": {
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                      "retail",
+                      "flota"
+                    ],
+                    "example": "retail",
+                    "description": "Vertical soportada (retail o flota); fuera de la allowlist responde VERTICAL_NO_SOPORTADA (400)."
                   },
                   "pack": {
                     "type": "string"
@@ -6596,7 +6571,8 @@
         "summary": "Provisionar empresa y negocio de forma idempotente",
         "tags": [
           "Onboarding"
-        ]
+        ],
+        "description": "Rechaza con VERTICAL_NO_SOPORTADA (400) verticales fuera de {retail, flota} y con PACK_INVALIDO / PACK_VERTICAL_INCOMPATIBLE packs inválidos o incompatibles."
       }
     },
     "/api/v2/onboarding/{id}": {
@@ -7668,7 +7644,7 @@
         "properties": {
           "pack_codigo": {
             "type": "string",
-            "example": "pack_belleza"
+            "example": "pack_retail_ecommerce"
           },
           "pack_version": {
             "type": "number",
@@ -7727,8 +7703,8 @@
         "properties": {
           "tipo": {
             "type": "string",
-            "description": "Tipo de registro (historia_clinica, receta, nota, inspeccion, expediente...)",
-            "example": "historia_clinica",
+            "description": "Tipo de registro (nota, inspeccion, expediente...)",
+            "example": "nota",
             "pattern": "^[a-z][a-z0-9_]{1,39}$"
           },
           "titulo": {
@@ -8413,11 +8389,16 @@
           },
           "vertical_id": {
             "type": "string",
-            "description": "Código dinámico de la vertical; se valida contra identity.verticales"
+            "enum": [
+              "retail",
+              "flota"
+            ],
+            "example": "retail",
+            "description": "Vertical soportada (retail o flota); fuera de la allowlist responde VERTICAL_NO_SOPORTADA (400)."
           },
           "pack_codigo": {
             "type": "string",
-            "description": "Pack versionado; se valida contra identity.packs"
+            "description": "Pack versionado válido para la vertical soportada"
           },
           "pack_version": {
             "type": "number",
@@ -8621,21 +8602,26 @@
           "codigo": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9_]{1,39}$",
-            "example": "farmacia_centro"
+            "example": "taller_flota"
           },
           "nombre": {
             "type": "string",
             "minLength": 2,
             "maxLength": 120,
-            "example": "Farmacia Centro"
+            "example": "Taller Flota"
           },
           "vertical_id": {
             "type": "string",
-            "example": "farmacia"
+            "enum": [
+              "retail",
+              "flota"
+            ],
+            "example": "flota",
+            "description": "Vertical soportada (retail o flota); fuera de la allowlist responde VERTICAL_NO_SOPORTADA (400)."
           },
           "pack_codigo": {
             "type": "string",
-            "example": "pack_farmacia"
+            "example": "pack_flota"
           },
           "pack_version": {
             "type": "integer",
@@ -8654,7 +8640,7 @@
         "properties": {
           "codigo": {
             "type": "string",
-            "example": "pack_servicios_domicilio"
+            "example": "pack_retail_prueba"
           },
           "version": {
             "type": "number",
@@ -8663,11 +8649,16 @@
           },
           "vertical_codigo": {
             "type": "string",
-            "example": "servicios_domicilio"
+            "enum": [
+              "retail",
+              "flota"
+            ],
+            "example": "retail",
+            "description": "Vertical soportada (retail o flota); fuera de la allowlist responde VERTICAL_NO_SOPORTADA (400)."
           },
           "nombre": {
             "type": "string",
-            "example": "Servicios a domicilio"
+            "example": "Pack retail de prueba"
           },
           "descripcion": {
             "type": "string"
@@ -8806,8 +8797,8 @@
         "properties": {
           "tipo": {
             "type": "string",
-            "description": "Tipo de registro (historia_clinica, receta, nota, inspeccion, expediente...)",
-            "example": "historia_clinica",
+            "description": "Tipo de registro (nota, inspeccion, expediente...)",
+            "example": "nota",
             "pattern": "^[a-z][a-z0-9_]{1,39}$"
           },
           "titulo": {
@@ -8965,32 +8956,6 @@
           "correo",
           "contrasena",
           "participacion_porcentaje"
-        ]
-      },
-      "CrearVerticalRequestDto": {
-        "type": "object",
-        "properties": {
-          "codigo": {
-            "type": "string",
-            "example": "servicios_domicilio"
-          },
-          "nombre": {
-            "type": "string",
-            "example": "Servicios a domicilio"
-          },
-          "modelo_operacion": {
-            "type": "string",
-            "example": "servicios_agendados"
-          },
-          "activo": {
-            "type": "boolean",
-            "default": true
-          }
-        },
-        "required": [
-          "codigo",
-          "nombre",
-          "modelo_operacion"
         ]
       },
       "DireccionResponseDto": {
@@ -9198,7 +9163,8 @@
           },
           "vertical_id": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "Vertical soportada de la empresa (retail o flota)"
           },
           "pack": {
             "type": "object",
@@ -9371,7 +9337,7 @@
           "vertical_id": {
             "type": "object",
             "nullable": true,
-            "description": "Código dinámico de la vertical"
+            "description": "Vertical soportada de la empresa (retail o flota)"
           },
           "pack_codigo": {
             "type": "object",
@@ -10015,7 +9981,7 @@
         "properties": {
           "codigo": {
             "type": "string",
-            "example": "agenda_recursos"
+            "example": "inventario_lotes"
           },
           "config": {
             "type": "object"
@@ -10093,7 +10059,12 @@
             "type": "number"
           },
           "vertical_codigo": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "retail",
+              "flota"
+            ],
+            "description": "Vertical soportada del pack (retail o flota)"
           },
           "nombre": {
             "type": "string"
@@ -10400,7 +10371,7 @@
           },
           "tipo": {
             "type": "string",
-            "example": "historia_clinica"
+            "example": "nota"
           },
           "titulo": {
             "type": "string"
