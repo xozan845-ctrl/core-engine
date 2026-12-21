@@ -1,7 +1,8 @@
-//! Registros genéricos por parte (historia clínica, recetas, expedientes).
+//! Registros genéricos por parte (notas, inspecciones, expedientes).
 //!
-//! Réplica de `registros/registros.service.ts`: la capacidad (`recetas`,
-//! `historia_clinica` o `registros`) decide el acceso; el rubro no.
+//! Todos los tipos de registro se gatean con la capacidad genérica
+//! `registros` (ADR-0059); el tipo es datos del negocio y no ramifica por
+//! rubro ni por capacidades clínicas retiradas.
 
 use crate::auth::UsuarioContexto;
 use crate::db::{iso_ms, Db};
@@ -261,7 +262,7 @@ impl Registros {
     ) -> Result<Value, ApiError> {
         self.validar_acceso(empresa_id, parte_id, actor).await?;
         let tipo = validar_tipo(campo(datos, "tipo"))?;
-        self.exigir_capacidad(empresa_id, &tipo).await?;
+        self.exigir_capacidad(empresa_id).await?;
         let titulo = titulo_de(datos)?;
         let datos_json = validar_datos(datos.get("datos"))?;
         self.validar_contra_esquema(empresa_id, &tipo, &datos_json)
@@ -311,7 +312,7 @@ impl Registros {
             None => texto(&actual, "tipo"),
         };
         if tipo != texto(&actual, "tipo") {
-            self.exigir_capacidad(empresa_id, &tipo).await?;
+            self.exigir_capacidad(empresa_id).await?;
         }
         let titulo = match datos.get("titulo") {
             Some(_) => titulo_de(datos)?,
@@ -479,12 +480,8 @@ impl Registros {
         Ok(())
     }
 
-    async fn exigir_capacidad(&self, empresa_id: &str, tipo: &str) -> Result<(), ApiError> {
-        let requerida = match tipo {
-            "receta" => "recetas",
-            "historia_clinica" => "historia_clinica",
-            _ => "registros",
-        };
+    async fn exigir_capacidad(&self, empresa_id: &str) -> Result<(), ApiError> {
+        let requerida = "registros";
         let filas = self
             .capacidades
             .activas_de_empresas(&[empresa_id.to_string()], &[requerida.to_string()], None)
@@ -690,10 +687,7 @@ mod tests {
 
     #[test]
     fn debe_validar_tipos_titulos_datos_y_adjuntos() {
-        assert_eq!(
-            validar_tipo("Historia_Clinica").expect("tipo"),
-            "historia_clinica"
-        );
+        assert_eq!(validar_tipo("Inspeccion").expect("tipo"), "inspeccion");
         assert!(validar_tipo("1malo").is_err());
         assert_eq!(validar_titulo(Some(&json!("  Nota  "))), "Nota");
         assert!(validar_titulo_estricto(&json!("x".repeat(201))).is_err());
