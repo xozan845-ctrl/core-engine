@@ -36,17 +36,17 @@ async function rechazarEnTransaccion(sql, patron) {
   }
 }
 
-test('ADR-0059: solo retail y flota permanecen activas', async () => {
+test('ADR-0059/0061: solo retail y flota existen en el catálogo final', async () => {
   const { rows } = await client.query(
-    `SELECT codigo FROM identity.verticales WHERE activo = true ORDER BY codigo`,
+    `SELECT codigo, activo FROM identity.verticales ORDER BY codigo`,
   );
-  assert.deepEqual(
-    rows.map((row) => row.codigo),
-    ['flota', 'retail'],
-  );
+  assert.deepEqual(rows, [
+    { codigo: 'flota', activo: true },
+    { codigo: 'retail', activo: true },
+  ]);
 });
 
-test('ADR-0059: los packs activos solo pertenecen a verticales soportadas', async () => {
+test('ADR-0059/0061: los packs retirados y modelos operativos no existen en el catálogo final', async () => {
   const { rows: activos } = await client.query(
     `SELECT codigo, vertical_codigo
        FROM identity.packs
@@ -58,20 +58,31 @@ test('ADR-0059: los packs activos solo pertenecen a verticales soportadas', asyn
   const { rows: retirados } = await client.query(
     `SELECT codigo
        FROM identity.packs
-      WHERE codigo IN ('pack_farmacia', 'pack_belleza', 'pack_dental')
-        AND activo = true`,
+      WHERE codigo IN ('pack_farmacia', 'pack_belleza', 'pack_dental')`,
   );
   assert.deepEqual(retirados, []);
+  const { rows: modelos } = await client.query(
+    `SELECT codigo
+       FROM identity.modelos_operacion
+      WHERE codigo IN ('comercio_trazable', 'servicios_agendados', 'mixto')`,
+  );
+  assert.deepEqual(modelos, []);
+  const { rows: checks } = await client.query(
+    `SELECT conname
+       FROM pg_constraint
+      WHERE conname IN ('verticales_soporte_check', 'packs_vertical_soporte_check')
+      ORDER BY conname`,
+  );
+  assert.deepEqual(
+    checks.map((row) => row.conname),
+    ['packs_vertical_soporte_check', 'verticales_soporte_check'],
+  );
 });
 
-test('ADR-0059: las guardas de BD rechazan crear o reactivar verticales y packs fuera de alcance', async () => {
+test('ADR-0059/0061: las guardas de BD rechazan crear verticales y packs fuera de alcance', async () => {
   await rechazarEnTransaccion(
     `INSERT INTO identity.verticales (codigo, nombre, modelo_operacion)
      VALUES ('veterinaria', 'Veterinaria', 'comercio')`,
-    /VERTICAL_NO_SOPORTADA/,
-  );
-  await rechazarEnTransaccion(
-    `UPDATE identity.verticales SET activo = true WHERE codigo = 'farmacia'`,
     /VERTICAL_NO_SOPORTADA/,
   );
   await rechazarEnTransaccion(
@@ -80,7 +91,8 @@ test('ADR-0059: las guardas de BD rechazan crear o reactivar verticales y packs 
     /VERTICAL_NO_SOPORTADA/,
   );
   await rechazarEnTransaccion(
-    `UPDATE identity.packs SET activo = true WHERE codigo = 'pack_farmacia' AND version = 1`,
+    `INSERT INTO identity.packs (codigo, version, vertical_codigo, nombre)
+     VALUES ('pack_farmacia_nuevo', 1, 'farmacia', 'Farmacia')`,
     /VERTICAL_NO_SOPORTADA/,
   );
 
@@ -95,6 +107,13 @@ test('ADR-0059: las guardas de BD rechazan crear o reactivar verticales y packs 
   } finally {
     await client.query('ROLLBACK');
   }
+});
+
+test('ADR-0061: el esquema histórico scheduling no existe tras la limpieza dura', async () => {
+  const { rows: [{ existe }] } = await client.query(
+    `SELECT to_regnamespace('scheduling') IS NOT NULL AS existe`,
+  );
+  assert.equal(existe, false);
 });
 
 test('ADR-0059: las capacidades clínicas/de agenda quedan retiradas y sin asignaciones activas', async () => {
