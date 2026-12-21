@@ -93,6 +93,14 @@ impl Checkout {
                 )));
             }
         }
+        if let Some(tienda) = comando.tienda_esperada.as_deref() {
+            if let Some(oferta) = por_id.values().find(|oferta| oferta.tienda_id != tienda) {
+                return Err(ApiError::acceso_denegado(format!(
+                    "La oferta {} no pertenece a tu tienda.",
+                    oferta.id
+                )));
+            }
+        }
         let comprador_id = comando.comprador_id.as_deref().unwrap_or(cliente_id);
         let precios = self.resolver_precios(&agrupados, &por_id, comando).await?;
 

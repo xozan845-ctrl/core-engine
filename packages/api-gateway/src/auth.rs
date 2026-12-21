@@ -13,6 +13,7 @@ pub const PERSONAL_HEADER: &str = "x-user-personal";
 pub const PARTICIPACION_HEADER: &str = "x-user-participacion";
 pub const ROL_EMPRESA_HEADER: &str = "x-user-rol-empresa";
 pub const NEGOCIO_HEADER: &str = "x-negocio";
+pub const TIENDA_HEADER: &str = "x-user-tienda";
 pub const PERMISOS_HEADER: &str = "x-user-permisos";
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
@@ -27,6 +28,8 @@ pub struct TokenPayload {
     pub participacion_porcentaje: Option<i64>,
     pub rol_empresa_id: Option<String>,
     pub negocio_id: Option<String>,
+    #[serde(default)]
+    pub tienda_id: Option<String>,
     #[serde(default)]
     pub permisos: Vec<String>,
 }
@@ -102,6 +105,9 @@ pub fn aplicar_auth(
     if let Some(negocio) = payload.negocio_id {
         salida.insert(NEGOCIO_HEADER.to_string(), negocio);
     }
+    if let Some(tienda) = payload.tienda_id {
+        salida.insert(TIENDA_HEADER.to_string(), tienda);
+    }
     if !payload.permisos.is_empty() {
         salida.insert(PERMISOS_HEADER.to_string(), payload.permisos.join(","));
     }
@@ -127,6 +133,7 @@ mod tests {
             "tipo": tipo,
             "tenant_id": "11111111-1111-4111-8111-111111111111",
             "negocio_id": "22222222-2222-4222-8222-222222222222",
+            "tienda_id": "33333333-3333-4333-8333-333333333333",
             "permisos": ["ordenes.leer", "catalogo.leer"],
             "exp": chrono::Utc::now().timestamp() + 3600,
         });
@@ -199,6 +206,10 @@ mod tests {
         assert_eq!(
             inyectadas.get("x-user-permisos").map(String::as_str),
             Some("ordenes.leer,catalogo.leer")
+        );
+        assert_eq!(
+            inyectadas.get("x-user-tienda").map(String::as_str),
+            Some("33333333-3333-4333-8333-333333333333")
         );
     }
 

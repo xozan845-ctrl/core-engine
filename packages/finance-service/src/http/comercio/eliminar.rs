@@ -6,7 +6,11 @@ pub async fn eliminar(
     recurso: &str,
     id: String,
 ) -> Result<StatusCode, ApiError> {
-    let usuario = auth(&state, &headers).await?;
+    let usuario = if recurso == "clientes" {
+        auth_clientes(&state, &headers).await?
+    } else {
+        auth(&state, &headers).await?
+    };
     state.comercio.eliminar(recurso, &id, &usuario).await?;
     Ok(StatusCode::OK)
 }

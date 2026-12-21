@@ -48,6 +48,7 @@ impl Ordenes for OrdenesFijas {
             total_cents: 100_000,
             empresa_id: Some("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa".to_string()),
             negocio_id: None,
+            tienda_id: None,
             items: vec![
                 OrdenItemFiscal {
                     sku: "SKU-60".into(),
@@ -84,6 +85,7 @@ impl Ordenes for OrdenesSnapshot {
             total_cents: 23_000,
             empresa_id: Some("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa".to_string()),
             negocio_id: None,
+            tienda_id: None,
             items: vec![OrdenItemFiscal {
                 sku: "SKU-1".into(),
                 precio_unitario_cents: 10_000,
@@ -1003,13 +1005,17 @@ async fn debe_emitir_comprobantes_con_secuencial_consecutivo() {
         false,
     );
     let primero: Comprobante = facturacion
-        .emitir(EmitirComprobante {
-            tipo: "FACTURA".into(),
-            orden_id: "22222222-2222-4222-8222-222222222222".into(),
-            parte_id: None,
-            razon_social: Some("Ana".into()),
-            ruc: None,
-        })
+        .emitir(
+            EmitirComprobante {
+                tipo: "FACTURA".into(),
+                orden_id: "22222222-2222-4222-8222-222222222222".into(),
+                parte_id: None,
+                razon_social: Some("Ana".into()),
+                ruc: None,
+            },
+            None,
+            None,
+        )
         .await
         .expect("comprobante");
     assert_eq!(primero.estado, "BORRADOR");
@@ -1020,19 +1026,23 @@ async fn debe_emitir_comprobantes_con_secuencial_consecutivo() {
     assert!(primero.emitido_en.is_none());
 
     let segundo = facturacion
-        .emitir(EmitirComprobante {
-            tipo: "FACTURA".into(),
-            orden_id: "22222222-2222-4222-8222-222222222222".into(),
-            parte_id: None,
-            razon_social: None,
-            ruc: None,
-        })
+        .emitir(
+            EmitirComprobante {
+                tipo: "FACTURA".into(),
+                orden_id: "22222222-2222-4222-8222-222222222222".into(),
+                parte_id: None,
+                razon_social: None,
+                ruc: None,
+            },
+            None,
+            None,
+        )
         .await
         .expect("segundo");
     assert_eq!(segundo.numero, "F001-00000002");
 
     let anulado = facturacion
-        .anular(&primero.id)
+        .anular(&primero.id, None, None)
         .await
         .expect("anular")
         .expect("comprobante");
@@ -1042,13 +1052,17 @@ async fn debe_emitir_comprobantes_con_secuencial_consecutivo() {
     assert_eq!(series[0].secuencial_actual, 2);
 
     let inexistente = facturacion
-        .emitir(EmitirComprobante {
-            tipo: "FACTURA".into(),
-            orden_id: "99999999-9999-4999-8999-999999999999".into(),
-            parte_id: None,
-            razon_social: None,
-            ruc: None,
-        })
+        .emitir(
+            EmitirComprobante {
+                tipo: "FACTURA".into(),
+                orden_id: "99999999-9999-4999-8999-999999999999".into(),
+                parte_id: None,
+                razon_social: None,
+                ruc: None,
+            },
+            None,
+            None,
+        )
         .await
         .expect_err("orden inexistente");
     assert_eq!(inexistente.codigo, "NO_ENCONTRADO");
@@ -1072,13 +1086,17 @@ async fn debe_reutilizar_el_snapshot_de_iva_de_la_orden() {
         false,
     );
     let comprobante = facturacion
-        .emitir(EmitirComprobante {
-            tipo: "FACTURA".into(),
-            orden_id: "33333333-3333-4333-8333-333333333333".into(),
-            parte_id: None,
-            razon_social: Some("Ana".into()),
-            ruc: None,
-        })
+        .emitir(
+            EmitirComprobante {
+                tipo: "FACTURA".into(),
+                orden_id: "33333333-3333-4333-8333-333333333333".into(),
+                parte_id: None,
+                razon_social: Some("Ana".into()),
+                ruc: None,
+            },
+            None,
+            None,
+        )
         .await
         .expect("comprobante");
     assert_eq!(comprobante.base_gravada_cents, 20_000);
@@ -1150,13 +1168,17 @@ async fn debe_gestionar_tasas_y_retencion_por_region() {
         true,
     );
     let comprobante = facturacion
-        .emitir(EmitirComprobante {
-            tipo: "FACTURA".into(),
-            orden_id: "33333333-3333-4333-8333-333333333333".into(),
-            parte_id: None,
-            razon_social: Some("Ana".into()),
-            ruc: None,
-        })
+        .emitir(
+            EmitirComprobante {
+                tipo: "FACTURA".into(),
+                orden_id: "33333333-3333-4333-8333-333333333333".into(),
+                parte_id: None,
+                razon_social: Some("Ana".into()),
+                ruc: None,
+            },
+            None,
+            None,
+        )
         .await
         .expect("comprobante con retencion");
     // Base 200.00, IVA 30.00 y retención 2 % sobre la base.
@@ -1217,13 +1239,17 @@ async fn debe_usar_serie_del_tenant_y_generar_declaracion_por_tenant() {
         .await
         .expect("serie tenant");
     let comprobante = facturacion
-        .emitir(EmitirComprobante {
-            tipo: "FACTURA".into(),
-            orden_id: "33333333-3333-4333-8333-333333333333".into(),
-            parte_id: None,
-            razon_social: Some("Ana".into()),
-            ruc: None,
-        })
+        .emitir(
+            EmitirComprobante {
+                tipo: "FACTURA".into(),
+                orden_id: "33333333-3333-4333-8333-333333333333".into(),
+                parte_id: None,
+                razon_social: Some("Ana".into()),
+                ruc: None,
+            },
+            None,
+            None,
+        )
         .await
         .expect("comprobante tenant");
     assert_eq!(comprobante.serie, "F900");
@@ -1344,13 +1370,17 @@ async fn debe_emitir_electronica_y_generar_pdf_cuando_el_tenant_lo_activa() {
         true,
     );
     let comprobante = facturacion
-        .emitir(EmitirComprobante {
-            tipo: "FACTURA".into(),
-            orden_id: "22222222-2222-4222-8222-222222222222".into(),
-            parte_id: None,
-            razon_social: Some("Cliente".into()),
-            ruc: None,
-        })
+        .emitir(
+            EmitirComprobante {
+                tipo: "FACTURA".into(),
+                orden_id: "22222222-2222-4222-8222-222222222222".into(),
+                parte_id: None,
+                razon_social: Some("Cliente".into()),
+                ruc: None,
+            },
+            None,
+            None,
+        )
         .await
         .expect("comprobante");
     assert_eq!(comprobante.electronica_estado.as_deref(), Some("no_fiscal"));
@@ -1363,6 +1393,7 @@ async fn debe_emitir_electronica_y_generar_pdf_cuando_el_tenant_lo_activa() {
         .pdf_de(
             &comprobante.id,
             "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            None,
             None,
         )
         .await
@@ -1385,6 +1416,7 @@ async fn debe_emitir_electronica_y_generar_pdf_cuando_el_tenant_lo_activa() {
         .pdf_de(
             &comprobante.id,
             "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            None,
             None,
         )
         .await
@@ -1431,13 +1463,17 @@ async fn debe_fallar_cerrado_si_el_piloto_no_acepta_facturacion_sin_certificar()
     )
     .con_certificacion(false, false);
     let error = facturacion
-        .emitir(EmitirComprobante {
-            tipo: "FACTURA".into(),
-            orden_id: "22222222-2222-4222-8222-222222222222".into(),
-            parte_id: None,
-            razon_social: Some("Cliente".into()),
-            ruc: None,
-        })
+        .emitir(
+            EmitirComprobante {
+                tipo: "FACTURA".into(),
+                orden_id: "22222222-2222-4222-8222-222222222222".into(),
+                parte_id: None,
+                razon_social: Some("Cliente".into()),
+                ruc: None,
+            },
+            None,
+            None,
+        )
         .await
         .expect_err("no debe emitir con simulador sin aceptacion");
     assert_eq!(error.codigo, "FACTURACION_NO_CERTIFICADA");
@@ -1798,13 +1834,17 @@ async fn debe_purgar_los_datos_personales_del_tenant_en_finanzas() {
     );
     let empresa = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     let comprobante = facturacion
-        .emitir(EmitirComprobante {
-            orden_id: "22222222-2222-4222-8222-222222222222".into(),
-            parte_id: None,
-            tipo: "FACTURA".into(),
-            razon_social: Some("Cliente PII".into()),
-            ruc: Some("RUC-PII".into()),
-        })
+        .emitir(
+            EmitirComprobante {
+                orden_id: "22222222-2222-4222-8222-222222222222".into(),
+                parte_id: None,
+                tipo: "FACTURA".into(),
+                razon_social: Some("Cliente PII".into()),
+                ruc: Some("RUC-PII".into()),
+            },
+            None,
+            None,
+        )
         .await
         .expect("comprobante");
     Tributacion::nueva(
@@ -1857,13 +1897,17 @@ async fn debe_exportar_los_datos_fiscales_del_tenant() {
     );
     let empresa = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     let comprobante = facturacion
-        .emitir(EmitirComprobante {
-            orden_id: "22222222-2222-4222-8222-222222222222".into(),
-            parte_id: None,
-            tipo: "FACTURA".into(),
-            razon_social: Some("Cliente export".into()),
-            ruc: Some("RUC-EXPORT".into()),
-        })
+        .emitir(
+            EmitirComprobante {
+                orden_id: "22222222-2222-4222-8222-222222222222".into(),
+                parte_id: None,
+                tipo: "FACTURA".into(),
+                razon_social: Some("Cliente export".into()),
+                ruc: Some("RUC-EXPORT".into()),
+            },
+            None,
+            None,
+        )
         .await
         .expect("comprobante");
     let datos = facturacion
@@ -1966,19 +2010,24 @@ async fn debe_guardar_el_pdf_en_storage_cuando_esta_configurado() {
         2000,
     ));
     let comprobante = facturacion
-        .emitir(EmitirComprobante {
-            orden_id: "22222222-2222-4222-8222-222222222222".into(),
-            parte_id: None,
-            tipo: "FACTURA".into(),
-            razon_social: Some("Cliente storage".into()),
-            ruc: None,
-        })
+        .emitir(
+            EmitirComprobante {
+                orden_id: "22222222-2222-4222-8222-222222222222".into(),
+                parte_id: None,
+                tipo: "FACTURA".into(),
+                razon_social: Some("Cliente storage".into()),
+                ruc: None,
+            },
+            None,
+            None,
+        )
         .await
         .expect("comprobante");
     let pdf = facturacion
         .pdf_de(
             &comprobante.id,
             "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            None,
             None,
         )
         .await
@@ -2001,6 +2050,7 @@ async fn debe_guardar_el_pdf_en_storage_cuando_esta_configurado() {
         .pdf_de(
             &comprobante.id,
             "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            None,
             None,
         )
         .await

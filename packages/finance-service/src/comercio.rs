@@ -60,6 +60,7 @@ pub const TIPOS_CUENTA_BANCO: [&str; 3] = ["ahorro", "corriente", "wallet"];
 pub struct Ambito {
     pub tenant_id: Option<String>,
     pub propietario_id: Option<String>,
+    pub tienda_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
