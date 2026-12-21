@@ -26,9 +26,17 @@ const BLOQUEO_LOGIN_MINUTOS: i64 = 15;
 
 const COLUMNAS: &str = "u.id, u.nombre, u.correo, u.telefono, u.rol, u.tenant_id, u.personal_id,
        u.participacion_porcentaje, u.avatar_objeto_id, u.creado_en,
-       (SELECT a.rol_empresa_id FROM identity.asignaciones_personal a
-         WHERE a.usuario_id = u.id AND a.empresa_id = u.tenant_id AND a.estado = 'activa'
-         ORDER BY a.creado_en DESC LIMIT 1) AS rol_empresa_id,
+        (SELECT a.rol_empresa_id FROM identity.asignaciones_personal a
+          WHERE a.usuario_id = u.id AND a.empresa_id = u.tenant_id AND a.estado = 'activa'
+          ORDER BY a.creado_en DESC LIMIT 1) AS rol_empresa_id,
+        COALESCE(
+          (SELECT a.tienda_id FROM identity.asignaciones_personal a
+             WHERE a.usuario_id = u.id AND a.empresa_id = u.tenant_id AND a.estado = 'activa'
+             ORDER BY a.creado_en DESC LIMIT 1),
+          (SELECT t.id FROM stores.tiendas t
+             WHERE t.propietario_usuario_id = u.id
+             ORDER BY t.creado_en ASC, t.id ASC LIMIT 1)
+        ) AS tienda_id,
        (SELECT CASE
                  WHEN r.codigo = 'empresario' AND r.negocio_id IS NULL THEN NULL
                  ELSE a.negocio_id
@@ -61,6 +69,8 @@ pub struct Usuario {
     pub rol_empresa_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub negocio_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tienda_id: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub permisos: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -865,6 +875,7 @@ fn sanear(fila: &PgRow) -> Result<Usuario, sqlx::Error> {
     let avatar_objeto_id: Option<uuid::Uuid> = fila.try_get("avatar_objeto_id")?;
     let rol_empresa_id: Option<uuid::Uuid> = fila.try_get("rol_empresa_id")?;
     let negocio_id: Option<uuid::Uuid> = fila.try_get("negocio_id")?;
+    let tienda_id: Option<uuid::Uuid> = fila.try_get("tienda_id")?;
     let permisos_json: Option<Value> = fila.try_get("permisos")?;
     let permisos = permisos_json
         .as_ref()
@@ -892,6 +903,7 @@ fn sanear(fila: &PgRow) -> Result<Usuario, sqlx::Error> {
         participacion_porcentaje: participacion.map(i64::from),
         rol_empresa_id: rol_empresa_id.map(|valor| valor.to_string()),
         negocio_id: negocio_id.map(|valor| valor.to_string()),
+        tienda_id: tienda_id.map(|valor| valor.to_string()),
         permisos,
         avatar_url: avatar_texto
             .as_ref()

@@ -57,7 +57,12 @@ impl Facturacion {
     }
 
     /// Emite (o reserva como BORRADOR) un comprobante de la venta.
-    pub async fn emitir(&self, dto: EmitirComprobante) -> Result<Comprobante, ApiError> {
+    pub async fn emitir(
+        &self,
+        dto: EmitirComprobante,
+        empresa_esperada: Option<&str>,
+        tienda_esperada: Option<&str>,
+    ) -> Result<Comprobante, ApiError> {
         if dto.tipo != "FACTURA" && dto.tipo != "NOTA_CREDITO" {
             return Err(ApiError::validacion(json!([
                 {"campo": "tipo", "restricciones": ["isIn"]}
@@ -68,6 +73,25 @@ impl Facturacion {
             .consultar(&dto.orden_id)
             .await
             .ok_or_else(|| ApiError::no_encontrado("Orden", &dto.orden_id))?;
+        if let Some(empresa) = empresa_esperada {
+            if orden.empresa_id.as_deref() != Some(empresa) {
+                return Err(ApiError::acceso_denegado(
+                    "La orden no pertenece a tu empresa.",
+                ));
+            }
+        }
+        if let Some(tienda) = tienda_esperada {
+            if dto.tipo != "FACTURA" {
+                return Err(ApiError::acceso_denegado(
+                    "El personal de tienda solo puede emitir facturas.",
+                ));
+            }
+            if orden.tienda_id.as_deref() != Some(tienda) {
+                return Err(ApiError::acceso_denegado(
+                    "La orden no pertenece a tu tienda.",
+                ));
+            }
+        }
         let negocio_uuid = orden
             .negocio_id
             .as_deref()
@@ -267,13 +291,13 @@ impl Facturacion {
         let mut tx = self.db.transaccion().await.map_err(error_db)?;
         let fila = sqlx::query(
             "INSERT INTO finance.comprobantes
-               (id, serie, numero, tipo, orden_id, empresa_id, negocio_id, parte_id, base_gravada_cents,
+               (id, serie, numero, tipo, orden_id, empresa_id, negocio_id, tienda_id, parte_id, base_gravada_cents,
                 iva_cents, exento_cents, retencion_cents, retencion_tasa_bps, total_cents,
                 moneda, estado, datos_cliente, emitido_en)
-             VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-                     $11, $12, $13, $14, $15, $16,
+             VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
+                     $12, $13, $14, $15, $16, $17,
                      CASE WHEN $15 = 'EMITIDO' THEN NOW() ELSE NULL END)
-             RETURNING id, serie, numero, tipo, orden_id, empresa_id, negocio_id, parte_id, base_gravada_cents,
+             RETURNING id, serie, numero, tipo, orden_id, empresa_id, negocio_id, tienda_id, parte_id, base_gravada_cents,
                        iva_cents, exento_cents, retencion_cents, retencion_tasa_bps,
                        total_cents, moneda, estado,
                        datos_cliente, emitido_en, creado_en,
@@ -296,6 +320,14 @@ impl Facturacion {
                 .map_err(|_| ApiError::interno())?,
         )
         .bind(negocio_uuid)
+        .bind(
+            orden
+                .tienda_id
+                .as_deref()
+                .map(uuid::Uuid::parse_str)
+                .transpose()
+                .map_err(|_| ApiError::interno())?,
+        )
         .bind(
             parte_id
                 .as_deref()
@@ -378,6 +410,7 @@ impl Facturacion {
                         "orden_id": dto.orden_id,
                         "parte_id": comprobante.parte_id,
                         "empresa_id": comprobante.empresa_id,
+                        "tienda_id": comprobante.tienda_id,
                         "base_gravada_cents": base_gravada,
                         "iva_cents": iva,
                         "exento_cents": exento,
