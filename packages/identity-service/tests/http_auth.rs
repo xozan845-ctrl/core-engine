@@ -6151,4 +6151,58 @@ async fn debe_rechazar_vertical_no_soportada_en_empresa_y_onboarding() {
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(error["codigo"], "VERTICAL_NO_SOPORTADA");
+
+    // Con una empresa ya creada, la allowlist sigue respondiendo 400 antes que
+    // el límite de plan (402 SUSCRIPCION_REQUERIDA).
+    let slug_valida = format!("empresa-{}", &Uuid::new_v4().simple().to_string()[..8]);
+    let (status, _) = enviar(
+        &ctx.app,
+        "POST",
+        "/api/v2/empresas",
+        json!({
+            "nombre": "Empresa soportada",
+            "slug": slug_valida,
+            "vertical_id": "retail",
+            "pack_codigo": "pack_retail_ecommerce"
+        }),
+        &headers(&actor),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let (status, error) = enviar(
+        &ctx.app,
+        "POST",
+        "/api/v2/empresas",
+        json!({
+            "nombre": "Empresa no soportada 2",
+            "slug": format!("empresa-{}", &Uuid::new_v4().simple().to_string()[..8]),
+            "vertical_id": "farmacia",
+            "pack_codigo": "pack_farmacia"
+        }),
+        &headers(&actor),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(error["codigo"], "VERTICAL_NO_SOPORTADA");
+
+    let mut pares2 = actor.clone();
+    pares2.push(("Idempotency-Key", format!("onboarding-{}", Uuid::new_v4())));
+    let (status, error) = enviar(
+        &ctx.app,
+        "POST",
+        "/api/v2/onboarding",
+        json!({
+            "vertical": "belleza",
+            "pack": "pack_belleza",
+            "empresa": {
+                "nombre": "Empresa onboarding no soportada 2",
+                "slug": format!("onboarding-{}", &Uuid::new_v4().simple().to_string()[..8])
+            }
+        }),
+        &headers(&pares2),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(error["codigo"], "VERTICAL_NO_SOPORTADA");
 }
