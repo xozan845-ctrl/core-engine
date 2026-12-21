@@ -39,7 +39,7 @@ UPDATE identity.plantillas_roles r
      ),
      true
    )
- WHERE r.vertical_id = 'retail'
+ WHERE r.vertical_id IN ('retail', 'farmacia')
    AND r.codigo = 'cajero';
 
 -- Policy restrictive: no amplía permisos existentes y exige coincidencia exacta
