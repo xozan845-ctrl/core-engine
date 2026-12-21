@@ -1,5 +1,5 @@
-//! Clientes internos (servicio→servicio): stores, catalog, identity, scheduling
-//! y finance. Réplica de `@core/shared/clients/service-clients.ts`.
+//! Clientes internos (servicio→servicio): stores, catalog, identity y finance.
+//! Réplica de `@core/shared/clients/service-clients.ts`.
 //!
 //! Todas las llamadas usan `x-internal-key` y un timeout corto; el llamador
 //! decide si un fallo se traduce a 503 (fail-closed) o a degradación.
@@ -25,7 +25,6 @@ pub struct Clientes {
     pricing_url: String,
     inventory_url: String,
     identity_url: String,
-    scheduling_url: String,
     finance_url: String,
     clave: String,
 }
@@ -44,8 +43,6 @@ pub struct ConfiguracionOperativa {
     #[serde(default)]
     pub fulfillment: Vec<String>,
     #[serde(default)]
-    pub requiere_agenda: bool,
-    #[serde(default)]
     pub trazabilidad: bool,
     #[serde(default = "verdadero")]
     pub requiere_vendedor: bool,
@@ -62,7 +59,6 @@ impl Default for ConfiguracionOperativa {
         Self {
             items: Vec::new(),
             fulfillment: Vec::new(),
-            requiere_agenda: false,
             trazabilidad: false,
             requiere_vendedor: true,
             comision: true,
@@ -145,13 +141,6 @@ pub enum PreciosExternos {
     Ok(Vec<PrecioLinea>),
     NoEncontrado,
     Error,
-}
-
-#[derive(Debug, Clone, Deserialize, PartialEq)]
-pub struct Cotizacion {
-    pub total_cents: i64,
-    #[serde(default)]
-    pub dias: i64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -250,7 +239,7 @@ pub enum CreditoEstado {
 }
 
 /// Puerto de integraciones internas. Permite dobles deterministas en pruebas
-/// sin levantar stores/catalog/identity/scheduling/finance.
+/// sin levantar stores/catalog/identity/finance.
 #[async_trait]
 pub trait ClientesPort: Send + Sync {
     async fn capacidades(
@@ -307,20 +296,6 @@ pub trait ClientesPort: Send + Sync {
         lista_codigo: Option<&str>,
         segmento_codigo: Option<&str>,
     ) -> PreciosExternos;
-    async fn cotizacion(
-        &self,
-        empresa_id: &str,
-        item_id: &str,
-        desde: &str,
-        hasta: &str,
-    ) -> Option<Cotizacion>;
-    async fn disponibilidad(
-        &self,
-        empresa_id: &str,
-        recurso_id: &str,
-        inicia_en: &str,
-        termina_en: &str,
-    ) -> Option<bool>;
     async fn registrar_credito(
         &self,
         empresa_id: &str,
@@ -390,7 +365,6 @@ impl Clientes {
             pricing_url: config.pricing_service_url.clone(),
             inventory_url: config.inventory_service_url.clone(),
             identity_url: config.identity_service_url.clone(),
-            scheduling_url: config.scheduling_service_url.clone(),
             finance_url: config.finance_service_url.clone(),
             clave: config.internal_api_key.clone().unwrap_or_default(),
         })
@@ -407,12 +381,6 @@ struct RespuestaCapacidades {
 struct RespuestaPrecios {
     #[serde(default)]
     precios: Vec<PrecioLinea>,
-}
-
-#[derive(Deserialize)]
-struct RespuestaDisponibilidad {
-    #[serde(default)]
-    disponible: bool,
 }
 
 #[async_trait]
@@ -468,24 +436,6 @@ impl ClientesPort for Clientes {
         segmento_codigo: Option<&str>,
     ) -> PreciosExternos {
         Clientes::precios(self, empresa_id, lineas, lista_codigo, segmento_codigo).await
-    }
-    async fn cotizacion(
-        &self,
-        empresa_id: &str,
-        item_id: &str,
-        desde: &str,
-        hasta: &str,
-    ) -> Option<Cotizacion> {
-        Clientes::cotizacion(self, empresa_id, item_id, desde, hasta).await
-    }
-    async fn disponibilidad(
-        &self,
-        empresa_id: &str,
-        recurso_id: &str,
-        inicia_en: &str,
-        termina_en: &str,
-    ) -> Option<bool> {
-        Clientes::disponibilidad(self, empresa_id, recurso_id, inicia_en, termina_en).await
     }
     async fn registrar_credito(
         &self,

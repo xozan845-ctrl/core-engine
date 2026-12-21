@@ -31,7 +31,7 @@ reescritura y sus invariantes están en
 | Único puerto publicado al host | Sí (`8080:8080`) |
 | Esquema de BD | Ninguno: el gateway es *stateless* |
 | Outbox / RabbitMQ | No participa |
-| Readiness | Agrega `/health` de 12 servicios en producción y stage |
+| Readiness | Agrega `/ready` de 14 servicios en producción y stage |
 | Documentación | `/docs`, `/docs-json`, `/docs-yaml` (privadas fuera de dev) |
 | Métricas | `/metrics` (formato Prometheus) |
 | Apagado | Ordenado ante `SIGINT` / `SIGTERM` |
@@ -46,7 +46,7 @@ reescritura y sus invariantes están en
 | `JWT_KEYS` | No | — | JSON `{kid: secreto}` con las claves aceptadas para rotación |
 | `JWT_ACTIVE_KID` | Sí si hay `JWT_KEYS` | — | `kid` de la clave activa; debe existir en `JWT_KEYS` |
 | `NODE_ENV` | No | — | `production` activa el *fail-fast* de `JWT_SECRET` |
-| `ENTORNO` | No | vacío | `stage`/`staging` selecciona la lista de readiness de stage; cualquier otro valor usa la de producción (12 servicios desde ADR-0053) |
+| `ENTORNO` | No | vacío | `stage`/`staging` selecciona la lista de readiness de stage; cualquier otro valor usa la de producción (14 servicios desde ADR-0060) |
 | `INTERNAL_API_KEY` | Recomendada | — | Habilita `/ready`, `/metrics`, `/docs*` cuando el diagnóstico no es público |
 | `CORS_ORIGINS` | No | vacío | Lista separada por comas; sin coincidencia no se emite CORS |
 | `DIAGNOSTICOS_PUBLICOS` | No | `false` | `true` abre `/docs`, `/docs-json`, `/docs-yaml`, `/metrics` sin clave (solo dev) |
@@ -69,7 +69,6 @@ reescritura y sus invariantes están en
 | `FINANCE_SERVICE_URL` | No | `http://finance-service:3007` | Destino |
 | `FIELD_SERVICE_URL` | No | `http://field-service:3008` | Destino |
 | `INTELLIGENCE_SERVICE_URL` | No | `http://market-intelligence-service:3009` | Destino (dev) |
-| `SCHEDULING_SERVICE_URL` | No | `http://scheduling-service:3011` | Destino |
 | `STORAGE_SERVICE_URL` | No | `http://storage-service:3010` | Destino |
 
 El gateway **no** habla con `notifications-service` ni `analytics-service` por
@@ -198,7 +197,6 @@ método.
 | `pricing` | `/api/v2/catalog/listas-precio/*`, `/api/v2/catalog/items/:id/{precio,escalas,tarifas,cotizacion}/*`, `/api/v2/catalog/promociones/*` | `*` |
 | `item` | `/api/v2/catalog/*` (resto) | `*` |
 | `stores` | `/api/v2/vendedores/{productos,tienda,me/ofertas,me/tienda}`, `/api/v2/empresarios/me/tiendas`, `/api/v2/tiendas/*` | `*` / `GET` |
-| `scheduling` | `/api/v2/scheduling/*` | `*` |
 | `logistics` | `PATCH|POST /api/v2/orders/:id/estado`, `/api/v2/admin/envios*`, `/api/v2/empresarios/me/envios*`, `PATCH /api/v2/envios/:id/estado` | según patrón |
 | `orders` | `/api/v2/orders/*`, `/api/v2/carrito/*` | `*` (salvo `orders/:id/estado`, que ya capturó logistics) |
 | `commissions` | `/api/v2/vendedores/me/{ventas,liquidaciones}`, `/api/v2/empresarios/me/{liquidaciones,ventas}`, `/api/v2/admin/reportes*`, `/api/v2/admin/liquidaciones*` | `*` |
@@ -248,7 +246,6 @@ más relevantes:
 | `* /finanzas/*` | `super_admin`, `admin` |
 | `* /comercio/*` | `super_admin`, `admin`, `empresario`, `vendedor` |
 | `* /field/*` | Roles operativos y de administración |
-| `* /scheduling/*` | Administración + operación |
 | `GET /inteligencia/*` | `super_admin`, `admin` (variantes `/me` para `vendedor`) |
 | `* /api-keys` | `super_admin`, `admin`, `empresario` |
 | `* /api/v2/*` no declarada | Deny-by-default |
@@ -369,14 +366,15 @@ cuerpo y status), de modo que el contrato de dominio se mantiene.
 
 ## 11. Readiness agregada
 
-`GET /ready` consulta en paralelo secuencial `GET http://<servicio>-service:<puerto>/health`
+`GET /ready` consulta en paralelo secuencial `GET http://<servicio>-service:<puerto>/ready`
 con timeout de **1500 ms** por servicio y cachea el resultado `READY_CACHE_MS`.
 
-- Producción y stage: 12 servicios
+- Producción y stage: 14 servicios
   (`identity`, `item`, `inventory`, `pricing`, `stores`, `orders`, `logistics`,
-  `scheduling`, `finance`, `field`, `storage`, `commissions`).
+  `commissions`, `finance`, `field`, `storage`, `analytics`,
+  `market-intelligence`, `notifications`).
 - `commissions` se consulta desde ADR-0053, que lo incorpora a producción.
-- `notifications`, `analytics` e `intelligence` no forman parte del readiness.
+- `scheduling-service` fue retirado en ADR-0060.
 - `200` si todos responden `2xx`; `503` + `status: "degraded"` si alguno falla.
 - El cuerpo es `{status, servicios: {nombre: "ok"|"error:500"|"caido"}}`.
 

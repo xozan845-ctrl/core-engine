@@ -7,7 +7,7 @@ import { repoRoot } from '../engine/lib/paths.mjs';
 /**
  * Ratchet de respuestas OpenAPI: los servicios migrados deben documentar el
  * schema de éxito (200/201) de todas sus operaciones. Al migrar un servicio se
- * añade aquí; nunca se quita uno ya migrado.
+ * añade aquí; solo se quita si el servicio se retira con su contrato (ADR-0060).
  */
 const SERVICIOS_MIGRADOS = [
   'item-service',
@@ -20,7 +20,6 @@ const SERVICIOS_MIGRADOS = [
   'commissions-service',
   'stores-service',
   'storage-service',
-  'scheduling-service',
   'notifications-service',
   'analytics-service',
 ];

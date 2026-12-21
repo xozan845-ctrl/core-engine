@@ -19,7 +19,7 @@ pub const ESTADOS_ORDEN: [&str; 9] = [
     "devuelta",
 ];
 
-pub const TIPOS_ORDEN: [&str; 4] = ["compra", "reserva", "cotizacion", "orden_servicio"];
+pub const TIPOS_ORDEN: [&str; 3] = ["compra", "cotizacion", "orden_servicio"];
 pub const FULFILLMENTS: [&str; 5] = ["delivery", "pickup", "onsite", "digital", "none"];
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -91,9 +91,6 @@ pub fn transicion_valida(tipo: &str, de: &str, a: &str) -> bool {
         ("compra", "en_preparacion") => &["enviada", "cancelada"],
         ("compra", "enviada") => &["entregada", "devuelta"],
         ("compra", "entregada") => &["devuelta"],
-        ("reserva", "creada") => &["pagada", "cancelada"],
-        ("reserva", "pagada") => &["entregada", "cancelada", "devuelta"],
-        ("reserva", "entregada") => &["devuelta"],
         ("cotizacion", "creada") => &["enviada", "cancelada"],
         ("cotizacion", "enviada") => &["aceptada", "rechazada", "cancelada"],
         ("orden_servicio", "creada") => &["pagada", "cancelada"],
@@ -157,6 +154,13 @@ mod tests {
         assert!(transicion_valida("cotizacion", "enviada", "rechazada"));
         assert!(!transicion_valida("cotizacion", "creada", "aceptada"));
         assert!(!transicion_valida("cotizacion", "aceptada", "pagada"));
+    }
+
+    #[test]
+    fn debe_rechazar_el_tipo_reserva_retirado() {
+        let error = validar_transicion_por_tipo("reserva", "creada", "pagada")
+            .expect_err("reserva retirada");
+        assert_eq!(error.codigo, "TIPO_ORDEN_INVALIDO");
     }
 
     #[test]

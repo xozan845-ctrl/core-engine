@@ -37,7 +37,7 @@ debe cumplir; la versión ejecutable vive en `packages/<servicio>/service.json` 
 |---|---|---|---|---|---|
 | `edge` | `api-gateway` | No | No | No | `policy`, `proxy`, `rate_limit`, `readiness` |
 | `core` | `identity`, `item`, `pricing`, `field` | Sí | No | No | — |
-| `transactional` | `inventory`, `orders`, `logistics`, `scheduling`, `commissions`, `finance`, `storage` | Sí | Sí | Sí (publica) | `rabbit`, `outbox` |
+| `transactional` | `inventory`, `orders`, `logistics`, `commissions`, `finance`, `storage` | Sí | Sí | Sí (publica) | `rabbit`, `outbox` |
 | `consumer` | `stores`, `notifications` | Sí | Sí | No | `rabbit`, consumidor idempotente |
 | `olap` | `market-intelligence`, `analytics` | Sí | Sí | No | `rabbit`, proyecciones/materialized views |
 
@@ -211,8 +211,8 @@ Antes de considerar un servicio “en producción”:
 - [ ] Deuda nueva: cero; si hay excepción, baseline justificado y ADR.
 
 > **Servicios existentes vs. nuevos:** la deuda congelada en
-> `architecture-baseline.json` (15 servicios sin `/ready`, 6 lecturas de entorno,
-> 13 acoplamientos de esquema) es deuda histórica con plan de reducción. Un
+> `architecture-baseline.json` (6 lecturas de entorno y 12 acoplamientos de
+> esquema) es deuda histórica con plan de reducción. Un
 > servicio **nuevo** no puede nacer con ninguna de esas excepciones: el baseline
 > no admite entradas nuevas (R-AF-2).
 

@@ -21,6 +21,10 @@ Este archivo registra decisiones técnicas deliberadas que se apartan del texto 
   `flota`; se retiran los pilotos farmacia, belleza y dental y la creación
   dinámica de verticales. Ver
   [`docs/adr/0059-alcance-verticales-retail-flota.md`](./adr/0059-alcance-verticales-retail-flota.md).
+- **Nota (ADR-0060)**: se retira `scheduling-service` y el tipo de orden
+  `reserva` del catálogo activo, conservando datos históricos y el fulfillment
+  `onsite` sin agenda. Ver
+  [`docs/adr/0060-retiro-scheduling-service-y-reserva.md`](./adr/0060-retiro-scheduling-service-y-reserva.md).
 
 ---
 ---

@@ -19,9 +19,9 @@ está repartido entre [`.github/README.md`](../.github/README.md),
 ```mermaid
 flowchart LR
     A[rama develop] -->|PR| B[staging]
-    B -->|push| SI["stage-images.yml\n16 imágenes :stage"]
+    B -->|push| SI["stage-images.yml\n15 imágenes :stage"]
     B -->|PR, CI verde| C[main]
-    C -->|git tag vX.Y.Z| R["release.yml\n16 imágenes + digests"]
+    C -->|git tag vX.Y.Z| R["release.yml\n15 imágenes + digests"]
     R -->|"promote.yml env=prod, source=vX.Y.Z"| P["GHCR :prod"]
     SI --> DS["deploy.yml env=stage → stack efímero"]
     P --> DP["Dockploy produccion → Redeploy manual"]
@@ -35,9 +35,9 @@ ghcr.io/xozan845-ctrl/core-engine-<servicio>:<tag|stage|prod>
 
 Servicios: `api-gateway`, `identity-service`, `item-service`, `inventory-service`,
 `pricing-service`, `stores-service`, `orders-service`, `logistics-service`,
-`scheduling-service`, `commissions-service`, `finance-service`, `field-service`,
+`commissions-service`, `finance-service`, `field-service`,
 `market-intelligence-service`, `storage-service`, `notifications-service`,
-`analytics-service` (16 imágenes en total).
+`analytics-service` (15 imágenes en total).
 
 > `deploy.yml env=prod` levanta un stack **efímero en el runner** para validar
 > el compose; no despliega el host de producción. Producción se redespliega en

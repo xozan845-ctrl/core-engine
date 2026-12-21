@@ -7,7 +7,7 @@ use orders_service::carrito::Carrito;
 use orders_service::checkout::{Checkout, ComandoCrear, LineaEntrada};
 use orders_service::clients::{
     Capacidad, ClientesPort, ConfiguracionExterna, ConfiguracionFiscal, ConfiguracionOperativa,
-    Cotizacion, CreditoEstado, CuponExterno, CuponValidado, ItemStock, OfertaExterna, PrecioLinea,
+    CreditoEstado, CuponExterno, CuponValidado, ItemStock, OfertaExterna, PrecioLinea,
     PreciosExternos, PromocionLinea, StockUbicacion, TasaImpuestoExterna,
 };
 use orders_service::config::Config;
@@ -145,26 +145,6 @@ impl ClientesPort for ClientesFake {
             }]),
             None => PreciosExternos::Ok(Vec::new()),
         }
-    }
-
-    async fn cotizacion(
-        &self,
-        _empresa_id: &str,
-        _item_id: &str,
-        _desde: &str,
-        _hasta: &str,
-    ) -> Option<Cotizacion> {
-        None
-    }
-
-    async fn disponibilidad(
-        &self,
-        _empresa_id: &str,
-        _recurso_id: &str,
-        _inicia_en: &str,
-        _termina_en: &str,
-    ) -> Option<bool> {
-        Some(true)
     }
 
     async fn registrar_credito(

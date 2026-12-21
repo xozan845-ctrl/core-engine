@@ -105,8 +105,6 @@ export const ALLOWED_COMMIT_SCOPES = [
   'orders-service',
   'logistics',
   'logistics-service',
-  'scheduling',
-  'scheduling-service',
   'commissions',
   'commissions-service',
   'finance',

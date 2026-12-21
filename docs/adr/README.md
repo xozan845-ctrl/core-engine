@@ -12,7 +12,7 @@ este índice evita mezclar las decisiones nuevas con las ADR históricas.
 | [0001](./0001-plataforma-multi-vertical.md) | Aceptado | Capacidades compartidas por tenant, tres pilotos iniciales y `scheduling-service` como nuevo bounded context |
 | [0002](./0002-envelope-y-desacoplamiento.md) | Aceptado (fases 1-4 y 5-6 completas) | Envelope `{data,meta}` por servicio y desacoplamiento de `orders`/`scheduling`/`field` mediante APIs internas |
 | [0003](./0003-notificaciones-correo.md) | Aceptado (fases 1-5 completas) | Proveedor de correo intercambiable, notificaciones del pedido y reset de contraseña |
-| [0004](./0004-scheduling-service-en-rust.md) | Aceptado (implementado) | Reescribir `scheduling-service` en Rust con paridad de contrato, datos, eventos y métricas |
+| [0004](./0004-scheduling-service-en-rust.md) | Reemplazado por ADR-0060 | Reescribir `scheduling-service` en Rust con paridad de contrato, datos, eventos y métricas |
 | [0005](./0005-autenticacion-gateway-sin-gate-de-borde.md) | Propuesto (fase 1) | Gateway sin Basic ni `/api-proxy`; API keys de `identity` intercambiadas por JWT corto |
 | [0006](./0006-notifications-service-en-rust.md) | Aceptado (implementado) | Reescribir `notifications-service` en Rust con paridad de contrato, eventos, correo y métricas |
 | [0007](./0007-commissions-service-en-rust.md) | Aceptado (implementado; pendiente smoke de staging) | Reescribir `commissions-service` en Rust con paridad de contrato, dinero, liquidaciones, eventos y métricas |
@@ -67,6 +67,7 @@ este índice evita mezclar las decisiones nuevas con las ADR históricas.
 | [0057](./0057-packs-retail-especializados.md) | Aceptado (fase 1 implementada; rollout pendiente) | Packs especializados de Retail (`pack_retail_ecommerce`, `pack_retail_restaurante`), entitlements de add-ons y contexto de negocio |
 | [0058](./0058-precio-reventa-y-participacion-empresarial.md) | Aceptado | Precio mínimo de reventa, participación empresarial del 7 % y límite de dos almacenes en plan gratuito |
 | [0059](./0059-alcance-verticales-retail-flota.md) | Aceptado | Alcance exclusivo para `retail` y `flota`; retiro de la creación dinámica de verticales y política de datos para verticales retiradas |
+| [0060](./0060-retiro-scheduling-service-y-reserva.md) | Aceptado | Retiro de `scheduling-service`, del tipo de orden `reserva` y conservación histórica; `fulfillment='onsite'` se mantiene sin agenda |
 
 ## Convención
 

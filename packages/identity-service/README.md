@@ -32,7 +32,7 @@ capacidades, tenants, temas o partes).
 | Esquema | `identity` |
 | Outbox | `identity.outbox` (`OUTBOX_TABLA`) |
 | Servicios que consume | `storage` (medios/avatares), `stores` (validación de tiendas) |
-| Servicios que lo consumen | Todos los gateados, `analytics`, `notifications`, `orders`, `finance`, `logistics`, `field`, `scheduling`, `stores`, `commissions`, `intelligence` |
+| Servicios que lo consumen | Todos los gateados, `analytics`, `notifications`, `orders`, `finance`, `logistics`, `field`, `stores`, `commissions`, `intelligence` |
 | Expuesto al host | No |
 | Entornos | dev, stage, producción |
 
