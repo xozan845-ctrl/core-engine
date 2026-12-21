@@ -170,9 +170,14 @@ async function ejecutar() {
       'SELECT id, vertical_id, pack_codigo, pack_version, region_tributaria FROM identity.empresas',
     );
     const verticales = await client.query('SELECT codigo, activo FROM identity.verticales');
-    const negocios = await client.query(
-      'SELECT id, vertical_id, pack_codigo, pack_version FROM identity.negocios',
+    const { rows: [{ existeNegocios }] } = await client.query(
+      'SELECT to_regclass(\'identity.negocios\') IS NOT NULL AS "existeNegocios"',
     );
+    const negocios = existeNegocios
+      ? await client.query(
+          'SELECT id, vertical_id, pack_codigo, pack_version FROM identity.negocios',
+        )
+      : { rows: [] };
     const migraciones = await client.query('SELECT empresa_id, estado FROM identity.pack_migraciones');
     const packs = await client.query('SELECT codigo, version, activo FROM identity.packs');
     const capacidades = await client.query('SELECT codigo FROM identity.capacidades');
