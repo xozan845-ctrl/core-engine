@@ -130,8 +130,8 @@ Respuesta:
   precio base.
 - Devuelve `desglose` y `total_cents`.
 - Rango máximo 366 días; fechas invertidas → `RANGO_INVALIDO`.
-- Pensado para alquiler/hotel; la disponibilidad de recursos es de
-  `scheduling`.
+- Pensado para alquiler/hotel; la disponibilidad de recursos no forma parte
+  del alcance actual (`scheduling-service` retirado, ADR-0060).
 
 ---
 

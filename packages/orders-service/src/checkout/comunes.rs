@@ -116,8 +116,6 @@ pub(super) fn agrupar(lineas: &[LineaEntrada]) -> Result<Vec<LineaAgrupada>, Api
 
 pub(super) fn validar_fulfillment(
     valor: Option<&str>,
-    tipo_orden: &str,
-    item_type: &str,
     permitidos: &[String],
 ) -> Result<String, ApiError> {
     let fulfillment = valor.unwrap_or("none");
@@ -127,38 +125,7 @@ pub(super) fn validar_fulfillment(
             "El fulfillment no es valido.",
         ));
     }
-    if fulfillment == "delivery" && tipo_orden == "reserva" {
-        return Err(ApiError::dominio(
-            "FULFILLMENT_INVALIDO",
-            "Una reserva no puede usar delivery.",
-        ));
-    }
-    if tipo_orden == "reserva" && !["servicio", "alquiler"].contains(&item_type) {
-        return Err(ApiError::dominio(
-            "TIPO_ITEM_INVALIDO",
-            "Las reservas aplican a servicios o alquileres.",
-        ));
-    }
-    if tipo_orden == "reserva" && fulfillment != "onsite" {
-        return Err(ApiError::dominio(
-            "FULFILLMENT_INVALIDO",
-            "Una reserva requiere fulfillment onsite.",
-        ));
-    }
     Ok(fulfillment.to_string())
-}
-
-pub(super) fn texto_config(config: &Map<String, Value>, clave: &str) -> Option<String> {
-    config
-        .get(clave)
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|valor| !valor.is_empty())
-        .map(ToString::to_string)
-}
-
-pub(super) fn es_fecha(valor: &str) -> bool {
-    regex::Regex::new(r"^\d{4}-\d{2}-\d{2}$").is_ok_and(|regex| regex.is_match(valor))
 }
 
 pub(super) fn url_entrega_digital(atributos: Option<&Value>) -> Option<String> {

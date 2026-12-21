@@ -402,15 +402,15 @@ eventos y la deuda arquitectónica se generan desde ahí con
                     │   :8080     │  Politicas por ruta/rol (Tabla 21) · UNICO puerto al host
                     └──────┬──────┘
                            │  red interna Docker `core-engine` (microservicios sin puerto al host)
-  identity  item     inventory  pricing  stores  orders  logistics  scheduling  commissions  finance  field  intelligence  storage  notifications  analytics
-    :3001    :3015    :3013     :3014   :3003   :3004     :3005      :3011       :3006      :3007   :3008     :3009      :3010      :3012      :3016
+  identity  item     inventory  pricing  stores  orders  logistics  commissions  finance  field  intelligence  storage  notifications  analytics
+    :3001    :3015    :3013     :3014   :3003   :3004     :3005       :3006      :3007   :3008     :3009      :3010      :3012      :3016
   (todos se despliegan en dev, stage y producción)
        RabbitMQ · topic core-engine.events (+ DLQ, AD-04) + Postgres 16 + MinIO (un bucket por tenant, ADR-24)
 ```
 
 Los bounded contexts se organizan **por capacidad de negocio**, no por rubro:
 `identity` es la autoridad de tenants, roles, verticales, capacidades y packs;
-`item`, `stores`, `orders`, `scheduling`, `logistics`, `finance`,
+`item`, `stores`, `orders`, `logistics`, `finance`,
 `commissions` y `field` habilitan las capacidades del pack; `storage`,
 `notifications` y `intelligence` son transversales. No existen
 un servicio por vertical: el alcance activo es `retail` y `flota` (ADR-0001, ADR-0059).
@@ -472,7 +472,7 @@ npm run test:engine               # unitarias del motor de reglas
 npm run test:smoke                # unitarias de los scripts de smoke
 npm run rules:check               # verificación de reglas del repositorio
 cp .env.example .env              # variables de DESARROLLO (producción: .env.production.example)
-docker compose -f docker-compose.dev.yml up -d --build   # app: Postgres + RabbitMQ + MinIO + Mailpit + gateway y 15 servicios (8080 host + datos/broker 5432/5672/15672 + minio 9000/9001 + mailpit 1025/8025)
+docker compose -f docker-compose.dev.yml up -d --build   # app: Postgres + RabbitMQ + MinIO + Mailpit + gateway y 14 servicios (8080 host + datos/broker 5432/5672/15672 + minio 9000/9001 + mailpit 1025/8025)
 npm run demo                      # ejercicio end-to-end (TC-01..TC-08, RN-01..RN-08)
 npm run demo:verticals            # E2E de retail y flota contra el gateway real
 
@@ -509,7 +509,6 @@ seeds del plan contable NIC e indices). En **Supabase** (staging/prod) aplique a
 | stores-service | 3003 | No | `stores` | `packages/stores-service` (Rust) |
 | orders-service | 3004 | No | `orders` | `packages/orders-service` (Rust) |
 | logistics-service | 3005 | No | `logistics` | `packages/logistics-service` |
-| scheduling-service | 3011 | No | `scheduling` | `packages/scheduling-service` |
 | commissions-service | 3006 | No | `commissions` | `packages/commissions-service` (Rust) |
 | finance-service | 3007 | No | `finance` | `packages/finance-service` |
 | field-service | 3008 | No | `field` | `packages/field-service` |
@@ -535,9 +534,7 @@ seeds del plan contable NIC e indices). En **Supabase** (staging/prod) aplique a
 > **Alcance por entorno:** `commissions-service` se despliega en **dev, stage y producción**
 > desde ADR-0053 (cobro centralizado y dispersión diaria). `analytics-service` y
 > `market-intelligence-service` se despliegan en dev, stage y producción. El readiness
-> agregado del gateway cubre 12 servicios en ambos entornos; la salud de analytics e
-> intelligence se verifica por
-> `GET /health` directo en la red interna y por sus métricas.
+> agregado del gateway cubre los 14 servicios de dominio en ambos entornos.
 
 ## Entornos y entrega (desarrollo → stage → producción)
 
@@ -576,7 +573,6 @@ Toda ruta pública empieza por `/api/v2/` y toda ruta interna por `/internal/`
 | inventario | `/admin/inventario/**`, `/admin/ubicaciones/**`, `/catalog/inventario/movimientos` |
 | tiendas | `/tiendas/{id}` + logo, `tema.css`, background, contenido, personalización y slug |
 | órdenes | `/orders/**`, `/carrito/**`, `/pedidos/{id}/entregas-digitales`, `/entregas-digitales/{token}`, `/contratos/**`, `/suscripciones/**`, `/mesas`, `/comandas` |
-| agenda | `/scheduling/{recursos,disponibilidad,bloqueos,citas,recordatorios}` |
 | logística | `/envios/{id}/estado`, `/empresarios/me/envios`, `/field/**` (personal, vehículos, rutas, visitas, tracking, incidencias, cumplimiento y sync) |
 | finanzas | `/finanzas/**` (cuentas, asientos, libros, comprobantes, regímenes, declaraciones, proyecciones, KPIs y tablero) |
 | comercio | `/comercio/**` (bancos, créditos, gastos, cuentas por pagar, proveedores, compras, órdenes de compra, caja, clientes y códigos de barras) |
@@ -585,14 +581,13 @@ Toda ruta pública empieza por `/api/v2/` y toda ruta interna por `/internal/`
 | inteligencia | `/inteligencia/**` (mapa de calor, rendimiento, cobertura, demanda, tendencias, forecast, anomalías y score) |
 | analítica | `/analytics/**` (negocios, cohortes, empresa, plataforma y reportes programados) |
 | storage | `/storage/**` (buckets, subidas, objetos y media pública) |
-| operación | `GET /health` (liveness), `GET /ready` (readiness agregada: 12 servicios en producción y stage), `GET /metrics`, Swagger en `/docs` y `/docs-json` |
+| operación | `GET /health` (liveness), `GET /ready` (readiness agregada: 14 servicios en producción y stage), `GET /metrics`, Swagger en `/docs` y `/docs-json` |
 
 Endpoints internos (servicio→servicio) protegidos con `x-internal-key`:
 `internal/items/**`, `internal/inventario/**`, `internal/usuarios/:id`,
 `internal/vendedores`, `internal/empresas/**`, `internal/partes/:id`,
-`internal/orders/**`, `internal/scheduling/disponibilidad`,
-`internal/storage/**`, `internal/ofertas/**`, `internal/tiendas/**` e
-`internal/finance/**`.
+`internal/orders/**`, `internal/storage/**`, `internal/ofertas/**`,
+`internal/tiendas/**` e `internal/finance/**`.
 
 ## Contrato OpenAPI (Swagger)
 
@@ -625,8 +620,8 @@ pública**: `scripts/tools/swagger-aggregate.mjs` fusiona
 npm run swagger:export   # regenera docs/openapi/<servicio>/{public,internal} + los dos agregados de docs/api/
 ```
 
-Cobertura actual: **484/484 operaciones documentadas** en los 15 servicios con
-contrato versionado: **440 públicas** (321 rutas) y **44 internas** (todas con
+Cobertura actual: **611/611 operaciones documentadas** en los 14 servicios con
+contrato versionado: **532 públicas** (390 rutas) y **79 internas** (todas con
 `x-internal-key` y schema de respuesta). Los agregados se generan desde
 `docs/openapi/<servicio>/` y el gate G-8 verifica que no queden desactualizados.
 
@@ -658,8 +653,9 @@ TC-02 oferta con margen, TC-03 checkout con descuento de stock, TC-04 stock insu
 TC-07 seguridad del gateway (401/403), TC-08 comision 12 % y liquidacion al vendedor,
 RN-05/RN-06/RN-07/RN-08, partida doble y regimen fiscal NIC. Las suites de
 integracion API+BD incluyen `00-inventory-stock`, `00-item-items`, `field-rls`,
-`orders-types`, `scheduling`, `vertical-packs` y `vertical-scope`; el alcance
-soportado se valida con `multi-vertical:check`.
+`orders-tipos-retiro`, `orders-types`, `scheduling` (esquema histórico),
+`vertical-packs` y `vertical-scope`; el alcance soportado se valida con
+`multi-vertical:check`.
 
 ```bash
 npm run test:engine     # unitarias del motor de reglas

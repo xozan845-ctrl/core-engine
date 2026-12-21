@@ -11,7 +11,10 @@ if (databaseUrl.pathname !== '/core_engine_test' || !['localhost', '127.0.0.1'].
 }
 
 const MIGRACIONES = ['01_esquemas.sql', '01e_adr25_empresas.sql', '24_multi_vertical.sql', '29_vertical_packs.sql', '30_pack_backfill.sql'];
-const MIGRACIONES_SUPABASE = ['20261221_04_alcance_verticales_retail_flota.sql'];
+const MIGRACIONES_SUPABASE = [
+  '20261221_04_alcance_verticales_retail_flota.sql',
+  '20261221_05_retiro_scheduling_reserva.sql',
+];
 let client;
 
 before(async () => {

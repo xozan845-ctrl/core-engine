@@ -164,11 +164,6 @@ pub fn destinos(config: &Config) -> Vec<Destino> {
             ],
         },
         Destino {
-            nombre: "scheduling",
-            url: config.scheduling_url.clone(),
-            patrones: vec![patron(r"^/api/v2/scheduling(/|$)", &["*"])],
-        },
-        Destino {
             nombre: "logistics",
             url: config.logistics_url.clone(),
             patrones: vec![
@@ -647,6 +642,7 @@ mod tests {
             encontrar_destino(&destinos, "/api/v2/analytics/reportes", "POST").map(|d| d.nombre),
             Some("analytics")
         );
+        assert!(encontrar_destino(&destinos, "/api/v2/scheduling/citas", "GET").is_none());
         assert!(encontrar_destino(&destinos, "/api/v2/no-existe", "GET").is_none());
     }
 

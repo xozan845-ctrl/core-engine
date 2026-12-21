@@ -29,7 +29,7 @@ capacidad de **fidelización**.
 | Capacidades | `cotizaciones`, `fulfillment_delivery`, `fulfillment_pickup`, `fulfillment_onsite`, `fulfillment_digital`, `contratos`, `suscripciones`, `mesas`, `fidelizacion`, `ventas_credito` (vía finance) |
 | Consume | `stock.reservado`, `stock.fallido`, `stock.reintegrado` (cola `orders.stock`) |
 | Publica | `order.created`, `order.status.updated`, `order.cancelled`, `payment.procesado`, `devolucion.solicitada`, `devolucion.recibida`, `devolucion.reembolsada` |
-| Dependencias | `stores`, `item`, `pricing`, `inventory`, `identity`, `scheduling`, `finance` |
+| Dependencias | `stores`, `item`, `pricing`, `inventory`, `identity`, `finance` |
 | Workers | expiración de órdenes impagas cada 60 s; suscripciones cada 1 h; expiración de puntos cada 6 h; outbox cada 1 s |
 | Expuesto al host | No |
 
@@ -62,7 +62,6 @@ capacidad de **fidelización**.
 | `PRICING_SERVICE_URL` | No | `http://pricing-service:3014` | Precios |
 | `INVENTORY_SERVICE_URL` | No | `http://inventory-service:3013` | Stock |
 | `IDENTITY_SERVICE_URL` | No | `http://identity-service:3001` | Capacidades/partes |
-| `SCHEDULING_SERVICE_URL` | No | `http://scheduling-service:3011` | Disponibilidad |
 | `FINANCE_SERVICE_URL` | No | `http://finance-service:3007` | Crédito |
 | `INTERNAL_REQUEST_TIMEOUT_MS` | No | `3000` | Timeout interno |
 
@@ -87,7 +86,7 @@ capacidad de **fidelización**.
 | `fidelizacion.rs` | Programa, tarjetas, movimientos, recompensas y canjes |
 | `consumer.rs` | Saga de stock |
 | `http/` | Routers por área, envelope y validación |
-| `clients.rs` | Puertos HTTP a stores/item/pricing/inventory/identity/scheduling/finance |
+| `clients.rs` | Puertos HTTP a stores/item/pricing/inventory/identity/finance |
 
 ### CQRS + Event Sourcing
 
@@ -138,14 +137,17 @@ Replay (POST /internal/orders/:id/reproyectar)
 **Estados**: `creada`, `pagada`, `en_preparacion`, `enviada`, `aceptada`,
 `rechazada`, `entregada`, `cancelada`, `devuelta`.
 
-**Tipos**: `compra`, `reserva`, `cotizacion`, `orden_servicio`.
+**Tipos activos**: `compra`, `cotizacion`, `orden_servicio`.
 
 **Fulfillments**: `delivery`, `pickup`, `onsite`, `digital`, `none`.
+
+> `reserva` quedó retirado del catálogo activo por ADR-0060 (las órdenes
+> históricas y sus transiciones se conservan en BD, pero rechazan altas
+> nuevas). `onsite` se mantiene vigente sin agenda.
 
 | Tipo | Transiciones |
 |---|---|
 | `compra` | `creada→pagada/cancelada`; `pagada→en_preparacion/cancelada/devuelta`; `en_preparacion→enviada/cancelada`; `enviada→entregada/devuelta`; `entregada→devuelta` |
-| `reserva` | `creada→pagada/cancelada`; `pagada→entregada/cancelada/devuelta`; `entregada→devuelta` |
 | `cotizacion` | `creada→enviada/cancelada`; `enviada→aceptada/rechazada/cancelada` |
 | `orden_servicio` | `creada→pagada/cancelada`; `pagada→en_preparacion/cancelada/devuelta`; `en_preparacion→entregada/cancelada`; `entregada→devuelta` |
 
@@ -170,9 +172,7 @@ Validaciones en orden:
 4. Cada línea: oferta activa, cantidad 1–99, stock suficiente. Si la línea
    trae `ubicacion_id`, el stock se valida contra esa bodega/sucursal
    (ADR-0024); sin ella se usa el total de la empresa.
-5. `reserva`: exige `cliente_parte_id`, `recurso_id`, `inicia_en`, `termina_en`,
-   cantidad 1 y fechas ISO; verifica disponibilidad en scheduling.
-6. Precio: base + margen de la oferta; comisión `total × COMMISSION_RATE`
+5. Precio: base + margen de la oferta; comisión `total × COMMISSION_RATE`
    (RN-04; `0` desactiva la comisión). Las promociones vigentes de pricing se
    aplican como descuento por línea sobre el precio final (ADR-0025). Si la
    orden trae `cupon_codigo`, pricing valida y canjea el cupón sobre el total
@@ -187,9 +187,9 @@ Validaciones en orden:
    desconocido falla con `IMPUESTO_NO_DISPONIBLE`; una tasa `EXENTA` no suma
    IVA. El cupón se reparte antes del cálculo y el comprobante reutiliza el
    snapshot (ADR-0038).
-7. Crédito: registra la venta en finance antes de confirmar; si falla, se
+6. Crédito: registra la venta en finance antes de confirmar; si falla, se
    anula el crédito y no se crea la orden.
-8. Todo se persiste en una transacción: evento + outbox + proyección.
+7. Todo se persiste en una transacción: evento + outbox + proyección.
 
 La orden nace `creada`; inventory consume `order.created` y responde
 `stock.reservado` (→ `pagada`, o deja `creada` en métodos manuales registrando

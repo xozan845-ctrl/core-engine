@@ -12,7 +12,7 @@ pub struct Servicio {
     pub puerto: u16,
 }
 
-pub const SERVICIOS_PRODUCCION: [Servicio; 15] = [
+pub const SERVICIOS_PRODUCCION: [Servicio; 14] = [
     Servicio {
         nombre: "identity",
         puerto: 3001,
@@ -40,10 +40,6 @@ pub const SERVICIOS_PRODUCCION: [Servicio; 15] = [
     Servicio {
         nombre: "logistics",
         puerto: 3005,
-    },
-    Servicio {
-        nombre: "scheduling",
-        puerto: 3011,
     },
     Servicio {
         nombre: "finance",
@@ -75,7 +71,7 @@ pub const SERVICIOS_PRODUCCION: [Servicio; 15] = [
     },
 ];
 
-pub const SERVICIOS_STAGE: [Servicio; 15] = [
+pub const SERVICIOS_STAGE: [Servicio; 14] = [
     Servicio {
         nombre: "identity",
         puerto: 3001,
@@ -103,10 +99,6 @@ pub const SERVICIOS_STAGE: [Servicio; 15] = [
     Servicio {
         nombre: "logistics",
         puerto: 3005,
-    },
-    Servicio {
-        nombre: "scheduling",
-        puerto: 3011,
     },
     Servicio {
         nombre: "finance",
@@ -200,9 +192,9 @@ mod tests {
 
     #[test]
     fn debe_elegir_la_lista_por_entorno() {
-        assert_eq!(servicios("stage").len(), 15);
-        assert_eq!(servicios("production").len(), 15);
-        assert_eq!(servicios("").len(), 15);
+        assert_eq!(servicios("stage").len(), 14);
+        assert_eq!(servicios("production").len(), 14);
+        assert_eq!(servicios("").len(), 14);
         assert!(
             servicios("production")
                 .iter()
