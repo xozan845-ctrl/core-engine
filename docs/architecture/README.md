@@ -23,10 +23,10 @@ si hay diff (`npm run architecture:check`, R-AF-4).
 
 ## La arquitectura en una página
 
-Core Engine es una **plataforma multi-vertical por capacidades**. No hay un
-servicio por rubro (`dentista-service`, `farmacia-service`); hay servicios por
-**capacidad de negocio** y un modelo de tenancy que activa capacidades por
-empresa/negocio (ADR-0001).
+Core Engine es una **plataforma por capacidades para las verticales `retail` y
+`flota`** (ADR-0059). No hay un servicio por rubro (`dentista-service`,
+`farmacia-service`); hay servicios por **capacidad de negocio** y un modelo de
+tenancy que activa capacidades por empresa/negocio (ADR-0001).
 
 ```mermaid
 flowchart LR
