@@ -178,5 +178,6 @@
   "20261216_02_clientes_partes.sql": "50f9c0b3aac269a07eb5d39f7cfa6603eb4d07aa5700ccc44b5d777a4849ef48",
   "20261218_01_rls_orders_reservas_stock.sql": "547ddd2cf75ab8a5c2a8fb40891a2cf3d57c9ab82e71e29711074d16e06a0ee1",
   "20261221_01_finance_clientes_por_tienda.sql": "c10eba55ce30b61b095501d09201ed5cc0fe64536b6baa49e8ed5f3ea829dcdc",
-  "20261221_02_finance_comprobantes_tienda.sql": "071f8621aecd407717df53de79b0601133cb94fcbbcf8de1175bc6564e17a20f"
+  "20261221_02_finance_comprobantes_tienda.sql": "62c8129ae98f8d67b2b8cf843977b32df644d495f25d9f1713b80888f0442a93",
+  "20261221_03_plantillas_cajero_retail.sql": "4201d0a1fa2eb0361882698e9710aeaed6cef9e96b0f2923fbb9b82303424b48"
 }
