@@ -8,11 +8,12 @@ import { readText, walkFiles } from '../../engine/lib/fs.mjs';
  *
  * El rubro es configuración (vertical + pack versionado + capacidades), no
  * código. Fuera de identity-service ningún módulo puede ramificar por vertical
- * o pack: solo puede exigir capacidades. Y los rubros nuevos se crean por API
- * (pack builder), no con un despliegue.
+ * o pack: solo puede exigir capacidades. Las verticales soportadas son una
+ * allowlist explícita (ADR-0059: retail y flota) y no existe alta dinámica.
  */
 
-const VERTICALES = ['retail', 'farmacia', 'belleza', 'dental', 'flota'];
+const VERTICALES = ['retail', 'flota'];
+const VERTICALES_RETIRADAS = ['farmacia', 'belleza', 'dental', 'tecnologia_reparacion'];
 
 /** Carpetas que sí conocen el modelo de verticales/packs. */
 const EXCLUIDOS = ['packages/identity-service/'];
@@ -53,14 +54,26 @@ function esComentario(linea) {
 function archivosDePaquetes() {
   return walkFiles(
     join(repoRoot, 'packages'),
-    (nombre) =>
-      nombre.endsWith('.ts') &&
-      !nombre.endsWith('.spec.ts') &&
-      !nombre.endsWith('.test.ts'),
+    (nombre) => nombre.endsWith('.rs'),
   ).filter((archivo) => {
     const rel = archivo.replace(`${repoRoot}/`, '');
-    return !EXCLUIDOS.some((excluido) => rel.startsWith(excluido));
+    return (
+      rel.includes('/src/') &&
+      !rel.includes('/target/') &&
+      !EXCLUIDOS.some((excluido) => rel.startsWith(excluido))
+    );
   });
+}
+
+/** Quita módulos `#[cfg(test)]` inline para revisar solo código activo Rust. */
+function codigoActivoRust(texto) {
+  const lineas = texto.split('\n');
+  const salida = [];
+  for (const linea of lineas) {
+    if (/^\s*#\[cfg\(test\)\]/.test(linea)) break;
+    salida.push(linea);
+  }
+  return salida;
 }
 
 export default defineSuite({
@@ -137,9 +150,8 @@ export default defineSuite({
         .join('\n');
       for (const codigo of [
         'catalogo_items',
+        'inventario_lotes',
         'registros',
-        'historia_clinica',
-        'recetas',
         'operacion_campo',
       ]) {
         assert.ok(
@@ -188,6 +200,25 @@ export default defineSuite({
       assert.ok(dto, 'no se encontró el esquema de creación de empresa');
       assert.match(dto, /campo\(\s*"vertical_id",\s*true/, 'vertical_id debe ser obligatorio');
       assert.match(dto, /campo\(\s*"pack_codigo",\s*true/, 'pack_codigo debe ser obligatorio');
+    });
+
+    test('ADR-0059: no hay verticales retiradas en código Rust activo', () => {
+      const retiradas = new RegExp(`['"\`](?:${VERTICALES_RETIRADAS.join('|')})['"\`]`);
+      const violaciones = [];
+      for (const archivo of walkFiles(join(repoRoot, 'packages'), (nombre) => nombre.endsWith('.rs'))) {
+        const rel = archivo.replace(`${repoRoot}/`, '');
+        if (!rel.includes('/src/') || rel.includes('/target/')) continue;
+        codigoActivoRust(readText(archivo)).forEach((linea, indice) => {
+          if (!esComentario(linea) && retiradas.test(linea)) {
+            violaciones.push(`${rel}:${indice + 1}: ${linea.trim()}`);
+          }
+        });
+      }
+      assert.deepEqual(
+        violaciones,
+        [],
+        `Las verticales retiradas no deben aparecer en código activo (ADR-0059):\n${violaciones.join('\n')}`,
+      );
     });
 
     test('ADR-0059: el alcance de verticales es una allowlist explícita y sin alta dinámica', () => {
