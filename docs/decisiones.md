@@ -17,6 +17,10 @@ Este archivo registra decisiones técnicas deliberadas que se apartan del texto 
   mantener farmacia/retail, belleza y flota como pilotos iniciales, y dejar
   historia clínica y recetas fuera de la primera fase.
 - **Registro canónico**: [`docs/adr/0001-plataforma-multi-vertical.md`](./adr/0001-plataforma-multi-vertical.md)
+- **Nota (ADR-0059)**: el alcance activo de verticales se reduce a `retail` y
+  `flota`; se retiran los pilotos farmacia, belleza y dental y la creación
+  dinámica de verticales. Ver
+  [`docs/adr/0059-alcance-verticales-retail-flota.md`](./adr/0059-alcance-verticales-retail-flota.md).
 
 ---
 ---
