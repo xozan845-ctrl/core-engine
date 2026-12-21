@@ -141,3 +141,66 @@ test('debe exigir una region predeterminada por pack activo', () => {
     'pack pack_retail@1: sin region tributaria activa',
   ]);
 });
+
+test('debe detectar verticales activas no soportadas y packs fuera de alcance (ADR-0059)', () => {
+  const resultado = validarCierre({
+    ...base,
+    verticales: [
+      { codigo: 'retail', activo: true },
+      { codigo: 'flota', activo: true },
+      { codigo: 'farmacia', activo: true },
+    ],
+    packs: [
+      { codigo: 'pack_retail', version: 1, vertical_codigo: 'retail', activo: true },
+      { codigo: 'pack_farmacia', version: 1, vertical_codigo: 'farmacia', activo: true },
+    ],
+  });
+  assert.equal(resultado.ok, false);
+  assert.ok(resultado.problemas.includes('vertical farmacia: no soportada'));
+  assert.ok(
+    resultado.problemas.includes('pack pack_farmacia@1: vertical no soportada farmacia'),
+  );
+});
+
+test('debe detectar empresas y negocios con vertical no soportada o pack incompatible', () => {
+  const resultado = validarCierre({
+    ...base,
+    empresas: [
+      {
+        id: 'e-1',
+        vertical_id: 'retail',
+        pack_codigo: 'pack_flota',
+        pack_version: 1,
+        region_tributaria: 'NI',
+      },
+    ],
+    negocios: [
+      {
+        id: 'n-1',
+        vertical_id: 'farmacia',
+        pack_codigo: 'pack_farmacia',
+        pack_version: 1,
+      },
+    ],
+    packs: [
+      { codigo: 'pack_retail', version: 1, vertical_codigo: 'retail', activo: true },
+      { codigo: 'pack_flota', version: 1, vertical_codigo: 'flota', activo: true },
+    ],
+  });
+  assert.equal(resultado.ok, false);
+  assert.ok(
+    resultado.problemas.includes('empresa e-1: pack pack_flota@1 no corresponde a vertical retail'),
+  );
+  assert.ok(resultado.problemas.includes('negocio n-1: vertical no soportada farmacia'));
+  assert.ok(
+    resultado.problemas.includes('negocio n-1: pack inexistente o inactivo pack_farmacia@1'),
+  );
+});
+
+test('debe exigir retail y flota activas cuando se informan verticales', () => {
+  const resultado = validarCierre({
+    ...base,
+    verticales: [{ codigo: 'retail', activo: true }],
+  });
+  assert.deepEqual(resultado.problemas, ['vertical flota: no activa']);
+});
