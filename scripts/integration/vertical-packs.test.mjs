@@ -14,6 +14,8 @@ const MIGRACIONES = ['01_esquemas.sql', '01e_adr25_empresas.sql', '24_multi_vert
 const MIGRACIONES_SUPABASE = [
   '20261221_04_alcance_verticales_retail_flota.sql',
   '20261221_05_retiro_scheduling_reserva.sql',
+  '20261221_06_limpieza_catalogo_retirado.sql',
+  '20261221_07_limpieza_scheduling_reserva.sql',
 ];
 let client;
 
@@ -23,21 +25,15 @@ before(async () => {
   await client.query('SELECT pg_advisory_lock(38194201)');
   try {
     const { rows: [{ existe }] } = await client.query('SELECT to_regnamespace(\'identity\') IS NOT NULL AS existe');
-    const { rows: [{ catalogoFinal }] } = await client.query(
-      `SELECT to_regclass('item.items') IS NOT NULL
-              AND to_regnamespace('catalog') IS NULL AS "catalogoFinal"`,
-    );
-    // Si el esquema ya existe (otras suites crean catalog), 01e puede fallar
-    // porque la vista legacy ya no está; 24 y 29 son aditivas e idempotentes.
-    const migraciones = existe
-      ? MIGRACIONES.filter(
-          (name) =>
-            name !== '01_esquemas.sql' &&
-            !(catalogoFinal && name === '01e_adr25_empresas.sql'),
-        )
-      : MIGRACIONES;
-    for (const name of migraciones) {
-      await client.query(await readFile(new URL(`../../infra/db/init/${name}`, import.meta.url), 'utf8'));
+    // Las suites previas dejan el esquema final con la limpieza dura aplicada;
+    // re-ejecutar las semillas 24/29 sobre filas ya borradas choca con las
+    // guardas de allowlist. Solo se cargan si identity aún no existe.
+    if (!existe) {
+      for (const name of MIGRACIONES) {
+        await client.query(
+          await readFile(new URL(`../../infra/db/init/${name}`, import.meta.url), 'utf8'),
+        );
+      }
     }
     for (const name of MIGRACIONES_SUPABASE) {
       await client.query(
@@ -64,6 +60,11 @@ test('los packs activos solo cubren verticales soportadas', async () => {
     { codigo: 'pack_flota', version: 1, vertical_codigo: 'flota' },
     { codigo: 'pack_retail', version: 1, vertical_codigo: 'retail' },
   ]);
+  const { rows: retirados } = await client.query(
+    `SELECT codigo FROM identity.packs
+      WHERE codigo IN ('pack_farmacia', 'pack_belleza', 'pack_dental')`,
+  );
+  assert.deepEqual(retirados, []);
 });
 
 test('los packs soportados conservan sus capacidades nucleares', async () => {
