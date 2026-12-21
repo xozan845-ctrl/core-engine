@@ -58,8 +58,8 @@ pg_restore --exit-on-error --no-owner --no-privileges --dbname="$BASE" "$DUMP" >
 
 EMPRESAS="$(psql -At -d "$BASE" -c "SELECT COUNT(*) FROM identity.empresas" 2>/dev/null || echo "?")"
 ESQUEMAS="$(psql -At -d "$BASE" -c "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name IN ('identity','orders','finance','notifications','logistics')")"
-TABLAS="$(psql -At -d "$BASE" -c "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema IN ('identity','orders','finance','notifications','logistics','storage','item','inventory','pricing','stores','scheduling','commissions','field','analytics','intelligence')")"
-CON_RLS="$(psql -At -d "$BASE" -c "SELECT COUNT(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'r' AND c.relrowsecurity AND n.nspname IN ('identity','orders','finance','notifications','logistics','storage','item','inventory','pricing','stores','scheduling','commissions','field','analytics','intelligence')")"
+TABLAS="$(psql -At -d "$BASE" -c "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema IN ('identity','orders','finance','notifications','logistics','storage','item','inventory','pricing','stores','commissions','field','analytics','intelligence')")"
+CON_RLS="$(psql -At -d "$BASE" -c "SELECT COUNT(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'r' AND c.relrowsecurity AND n.nspname IN ('identity','orders','finance','notifications','logistics','storage','item','inventory','pricing','stores','commissions','field','analytics','intelligence')")"
 
 if [ "$ESQUEMAS" -lt 3 ]; then
   echo "restore incompleto: solo $ESQUEMAS esquemas esperados" >&2

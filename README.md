@@ -113,7 +113,9 @@ flota               pack_flota v1                  logistica_rutas     Flota / �
 
 \* `inventario_lotes` queda como add-on opcional de `retail`, inactivo por
 defecto (ADR-0059 D3). `historia_clinica`, `recetas` y `agenda_recursos` están
-retiradas del catálogo activo; los datos históricos se conservan.
+retiradas del catálogo activo. La limpieza dura (ADR-0061) elimina el catálogo
+de verticales/packs retirados, el esquema histórico `scheduling` y la fila
+`reserva`; los tenants de prueba se reubican en `retail` o quedan inactivos.
 
 ### Cómo se crea un negocio (sin desplegar código)
 
@@ -653,9 +655,8 @@ TC-02 oferta con margen, TC-03 checkout con descuento de stock, TC-04 stock insu
 TC-07 seguridad del gateway (401/403), TC-08 comision 12 % y liquidacion al vendedor,
 RN-05/RN-06/RN-07/RN-08, partida doble y regimen fiscal NIC. Las suites de
 integracion API+BD incluyen `00-inventory-stock`, `00-item-items`, `field-rls`,
-`orders-tipos-retiro`, `orders-types`, `scheduling` (esquema histórico),
-`vertical-packs` y `vertical-scope`; el alcance soportado se valida con
-`multi-vertical:check`.
+`orders-tipos-retiro`, `orders-types`, `vertical-packs` y `vertical-scope`; el
+alcance soportado se valida con `multi-vertical:check`.
 
 ```bash
 npm run test:engine     # unitarias del motor de reglas

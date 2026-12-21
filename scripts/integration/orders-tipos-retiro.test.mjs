@@ -24,14 +24,15 @@ before(async () => {
   await client.connect();
   await client.query('SELECT pg_advisory_lock(38194201)');
   try {
-    await client.query('CREATE SCHEMA IF NOT EXISTS orders');
+    await client.query('DROP SCHEMA IF EXISTS orders CASCADE');
+    await client.query('CREATE SCHEMA orders');
     const tipos = await readFile(
       new URL('../../infra/db/init/80_tipos_orden.sql', import.meta.url),
       'utf8',
     );
     await client.query(tipos);
-    const retiro = await migracion('20261221_05_retiro_scheduling_reserva.sql');
-    await client.query(retiro);
+    await client.query(await migracion('20261221_05_retiro_scheduling_reserva.sql'));
+    await client.query(await migracion('20261221_07_limpieza_scheduling_reserva.sql'));
   } finally {
     await client.query('SELECT pg_advisory_unlock(38194201)');
   }
@@ -41,7 +42,7 @@ after(async () => {
   await client?.end();
 });
 
-test('ADR-0060: reserva queda inactivo y los demás tipos siguen activos', async () => {
+test('ADR-0060/0061: reserva se elimina del catálogo y los demás tipos siguen activos', async () => {
   const { rows } = await client.query(
     `SELECT codigo, activo
        FROM orders.tipos_orden
@@ -51,25 +52,29 @@ test('ADR-0060: reserva queda inactivo y los demás tipos siguen activos', async
     { codigo: 'compra', activo: true },
     { codigo: 'cotizacion', activo: true },
     { codigo: 'orden_servicio', activo: true },
-    { codigo: 'reserva', activo: false },
   ]);
 });
 
-test('ADR-0060: se conservan las transiciones históricas de reserva', async () => {
+test('ADR-0061: se eliminan las transiciones históricas de reserva y el esquema scheduling', async () => {
   const { rows: [{ total }] } = await client.query(
     `SELECT COUNT(*)::int AS total
        FROM orders.transiciones_orden
       WHERE tipo_codigo = 'reserva'`,
   );
-  assert.equal(total, 6);
+  assert.equal(total, 0);
+  const { rows: [{ existe }] } = await client.query(
+    `SELECT to_regnamespace('scheduling') IS NOT NULL AS existe`,
+  );
+  assert.equal(existe, false);
 });
 
-test('ADR-0060: la guarda rechaza reactivar reserva y la migración es idempotente', async () => {
+test('ADR-0061: la guarda rechaza cualquier alta de reserva y la migración es idempotente', async () => {
   await client.query('BEGIN');
   try {
     await assert.rejects(
       client.query(
-        `UPDATE orders.tipos_orden SET activo = true WHERE codigo = 'reserva'`,
+        `INSERT INTO orders.tipos_orden (codigo, nombre, activo, config)
+         VALUES ('reserva', 'Reserva', false, '{}'::jsonb)`,
       ),
       /TIPO_ORDEN_NO_SOPORTADO/,
     );
@@ -77,12 +82,12 @@ test('ADR-0060: la guarda rechaza reactivar reserva y la migración es idempoten
     await client.query('ROLLBACK');
   }
 
-  const retiro = await migracion('20261221_05_retiro_scheduling_reserva.sql');
-  await client.query(retiro);
-  const { rows: [fila] } = await client.query(
-    `SELECT activo FROM orders.tipos_orden WHERE codigo = 'reserva'`,
+  const limpieza = await migracion('20261221_07_limpieza_scheduling_reserva.sql');
+  await client.query(limpieza);
+  const { rows: [{ total }] } = await client.query(
+    `SELECT COUNT(*)::int AS total FROM orders.tipos_orden WHERE codigo = 'reserva'`,
   );
-  assert.equal(fila.activo, false);
+  assert.equal(total, 0);
 });
 
 test('ADR-0060: fulfillment onsite se conserva activo', async () => {

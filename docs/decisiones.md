@@ -25,6 +25,10 @@ Este archivo registra decisiones técnicas deliberadas que se apartan del texto 
   `reserva` del catálogo activo, conservando datos históricos y el fulfillment
   `onsite` sin agenda. Ver
   [`docs/adr/0060-retiro-scheduling-service-y-reserva.md`](./adr/0060-retiro-scheduling-service-y-reserva.md).
+- **Nota (ADR-0061)**: con datos de prueba y sin proyecto en producción, se
+  ejecuta la limpieza dura del catálogo retirado, el esquema `scheduling` y la
+  fila `reserva`. Ver
+  [`docs/adr/0061-limpieza-dura-catalogo-y-scheduling.md`](./adr/0061-limpieza-dura-catalogo-y-scheduling.md).
 
 ---
 ---

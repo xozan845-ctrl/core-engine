@@ -48,6 +48,8 @@ const MIGRACIONES = [
 const MIGRACIONES_SUPABASE = [
   '20261221_04_alcance_verticales_retail_flota.sql',
   '20261221_05_retiro_scheduling_reserva.sql',
+  '20261221_06_limpieza_catalogo_retirado.sql',
+  '20261221_07_limpieza_scheduling_reserva.sql',
 ];
 
 const PRELUDIO = `

@@ -68,6 +68,7 @@ este índice evita mezclar las decisiones nuevas con las ADR históricas.
 | [0058](./0058-precio-reventa-y-participacion-empresarial.md) | Aceptado | Precio mínimo de reventa, participación empresarial del 7 % y límite de dos almacenes en plan gratuito |
 | [0059](./0059-alcance-verticales-retail-flota.md) | Aceptado | Alcance exclusivo para `retail` y `flota`; retiro de la creación dinámica de verticales y política de datos para verticales retiradas |
 | [0060](./0060-retiro-scheduling-service-y-reserva.md) | Aceptado | Retiro de `scheduling-service`, del tipo de orden `reserva` y conservación histórica; `fulfillment='onsite'` se mantiene sin agenda |
+| [0061](./0061-limpieza-dura-catalogo-y-scheduling.md) | Aceptado | Limpieza dura del catálogo retirado, esquema `scheduling` y fila `reserva`; CHECK de allowlist; datos de prueba sin valor productivo |
 
 ## Convención
 
