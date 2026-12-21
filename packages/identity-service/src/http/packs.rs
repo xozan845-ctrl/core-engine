@@ -7,6 +7,7 @@ use crate::dominio::packs::{
     CrearPack, ModeloOperacion, Pack, PackCapacidadInput, PackModeloInput, PackRegionInput,
     VerticalOperacion,
 };
+use crate::dominio::verticales::validar_vertical_soportada;
 use crate::errors::ApiError;
 use crate::state::AppState;
 use axum::extract::{Path, Query, State};
@@ -25,17 +26,6 @@ const MODELO: &[ReglaCampo] = &[
         &[Regla::Texto, Regla::MaxLongitud(500)],
     ),
     campo("config", false, &[Regla::Objeto]),
-    campo("activo", false, &[Regla::Booleano]),
-];
-
-const VERTICAL: &[ReglaCampo] = &[
-    campo("codigo", true, &[Regla::Texto, Regla::Coincide("segmento")]),
-    campo("nombre", true, &[Regla::Texto, Regla::Longitud(2, 120)]),
-    campo(
-        "modelo_operacion",
-        true,
-        &[Regla::Texto, Regla::Longitud(2, 160)],
-    ),
     campo("activo", false, &[Regla::Booleano]),
 ];
 
@@ -92,6 +82,7 @@ pub async fn listar(
         .filter(|valor| !valor.is_empty());
     if let Some(vertical) = vertical.as_deref() {
         validar(VERTICAL_QUERY, &json!({ "vertical_id": vertical }))?;
+        validar_vertical_soportada(vertical)?;
     }
     let packs = state.servicios()?.packs.listar(vertical.as_deref()).await?;
     ok(valores(packs)?)
@@ -141,33 +132,6 @@ pub async fn crear_modelo(
         )
         .await?;
     created(valores(modelo)?)
-}
-
-/// POST /api/v2/packs/verticales
-pub async fn crear_vertical(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Cuerpo(dto): Cuerpo,
-) -> Result<Response, ApiError> {
-    validar(VERTICAL, &dto)?;
-    actor(&headers)?.exigir_roles(&["super_admin", "admin"], &[])?;
-    let vertical = state
-        .servicios()?
-        .packs
-        .crear_vertical(
-            dto.get("codigo")
-                .and_then(Value::as_str)
-                .unwrap_or_default(),
-            dto.get("nombre")
-                .and_then(Value::as_str)
-                .unwrap_or_default(),
-            dto.get("modelo_operacion")
-                .and_then(Value::as_str)
-                .unwrap_or_default(),
-            dto.get("activo").and_then(Value::as_bool),
-        )
-        .await?;
-    created(valores(vertical)?)
 }
 
 /// POST /api/v2/packs

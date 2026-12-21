@@ -10,6 +10,7 @@ mod lectura;
 mod prelude {
     pub(crate) use crate::db::Db;
     pub(crate) use crate::dominio::regiones::{region_de_fila, RegionTributaria};
+    pub(crate) use crate::dominio::verticales::validar_vertical_soportada;
     pub(crate) use crate::errors::ApiError;
     pub(crate) use serde::Serialize;
     pub(crate) use serde_json::{json, Value};
@@ -219,10 +220,12 @@ mod tests {
         assert!(es_codigo("flota"));
         assert!(!es_codigo("Pack"));
         assert!(!es_codigo("pack retail"));
-        assert!(es_codigo_pack("pack_belleza"));
-        assert!(!es_codigo_pack("belleza"));
-        assert!(!es_codigo_pack("pack_1belleza"));
-        assert!(es_codigo_pack("pack_p1belleza"));
+        assert!(es_codigo_pack("pack_retail"));
+        assert!(es_codigo_pack("pack_retail_ecommerce"));
+        assert!(es_codigo_pack("pack_flota"));
+        assert!(!es_codigo_pack("retail"));
+        assert!(!es_codigo_pack("pack_1retail"));
+        assert!(es_codigo_pack("pack_p1retail"));
     }
 
     #[test]

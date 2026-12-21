@@ -45,57 +45,6 @@ impl Packs {
         })
     }
 
-    pub async fn crear_vertical(
-        &self,
-        codigo: &str,
-        nombre: &str,
-        modelo_operacion: &str,
-        activo: Option<bool>,
-    ) -> Result<VerticalOperacion, ApiError> {
-        let codigo = codigo_strict(codigo, "VERTICAL_INVALIDA")?;
-        let nombre = nombre.trim();
-        let modelo = modelo_operacion.trim();
-        if !(2..=120).contains(&nombre.chars().count())
-            || !(2..=160).contains(&modelo.chars().count())
-        {
-            return Err(ApiError::dominio(
-                "VERTICAL_INVALIDA",
-                "Los datos de la vertical no son válidos.",
-            ));
-        }
-        let mut tx = self.db.transaccion().await.map_err(interno)?;
-        let modelo_valido = sqlx::query(
-            "SELECT codigo FROM identity.modelos_operacion WHERE codigo = $1 AND activo = true",
-        )
-        .bind(modelo)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(interno)?;
-        if modelo_valido.is_none() {
-            return Err(ApiError::no_encontrado("Modelo operativo", modelo));
-        }
-        let fila = sqlx::query(
-            "INSERT INTO identity.verticales (codigo, nombre, modelo_operacion, activo)
-             VALUES ($1, $2, $3, COALESCE($4, true))
-             RETURNING codigo, nombre, modelo_operacion, activo",
-        )
-        .bind(codigo)
-        .bind(nombre)
-        .bind(modelo)
-        .bind(activo)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(interno)?
-        .ok_or_else(|| ApiError::conflicto("No se pudo crear la vertical."))?;
-        tx.commit().await.map_err(interno)?;
-        Ok(VerticalOperacion {
-            codigo: fila.try_get("codigo").map_err(interno)?,
-            nombre: fila.try_get("nombre").map_err(interno)?,
-            modelo_operacion: fila.try_get("modelo_operacion").map_err(interno)?,
-            activo: fila.try_get("activo").map_err(interno)?,
-        })
-    }
-
     pub async fn reemplazar_regiones(
         &self,
         codigo: &str,
@@ -212,6 +161,7 @@ impl Packs {
     pub async fn crear(&self, input: CrearPack) -> Result<Pack, ApiError> {
         let codigo = input.codigo.trim().to_lowercase();
         let vertical = codigo_strict(&input.vertical_codigo, "VERTICAL_INVALIDA")?;
+        validar_vertical_soportada(&vertical)?;
         if !es_codigo_pack(&codigo) {
             return Err(ApiError::dominio(
                 "PACK_INVALIDO",

@@ -25,3 +25,4 @@ pub mod tema;
 pub mod totp;
 pub mod usuarios;
 pub mod verificacion;
+pub mod verticales;
