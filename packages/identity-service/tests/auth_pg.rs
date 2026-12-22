@@ -77,6 +77,25 @@ async fn provisionar(url: &str) {
                 panic!("migracion {}: {error}", archivo.display());
             });
     }
+    // Migraciones incrementales de Supabase en el mismo orden que `apply.sh`:
+    // los tests deben ver el estado final (allowlist, packs y capacidades).
+    let mut incrementales: Vec<std::path::PathBuf> = std::fs::read_dir(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../infra/db/supabase/migrations"
+    ))
+    .expect("infra/db/supabase/migrations")
+    .filter_map(|entrada| entrada.ok().map(|entrada| entrada.path()))
+    .filter(|ruta| ruta.extension().is_some_and(|extension| extension == "sql"))
+    .collect();
+    incrementales.sort();
+    for archivo in incrementales {
+        let sql = std::fs::read_to_string(&archivo).expect("leer migracion incremental");
+        let sql = sql.trim_start_matches('\u{feff}');
+        sqlx::raw_sql(sql)
+            .execute(&pool)
+            .await
+            .unwrap_or_else(|error| panic!("migracion incremental {}: {error}", archivo.display()));
+    }
     pool.close().await;
 }
 
