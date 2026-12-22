@@ -165,10 +165,12 @@ siguen separados de los packs. La vertical `flota` conserva `pack_flota`.
 
 1. `SELECT codigo FROM identity.verticales WHERE activo = true` devuelve
    exactamente `{retail, flota}`.
-2. Los packs activos tienen `vertical_codigo` en `{retail, flota}` y los packs
-   activos permitidos son `pack_retail_ecommerce`, `pack_retail_restaurante` y
-   `pack_flota`; `pack_farmacia`, `pack_belleza` y `pack_dental` están
-   inactivos.
+2. Los packs activos tienen `vertical_codigo` en `{retail, flota}`; los packs
+   ofrecidos permitidos son `pack_retail_ecommerce`, `pack_retail_restaurante`
+   y `pack_flota`. `pack_retail` v1 permanece `activo=true` solo como fila
+   histórica/deprecada y no se ofrece en onboarding (ADR-0057); `pack_farmacia`,
+   `pack_belleza` y `pack_dental` quedan retirados (inactivados y eliminados
+   por la limpieza dura de ADR-0061).
 3. Ninguna empresa ni negocio activo tiene `vertical_id` fuera de
    `{retail, flota}`; los tenants afectados tienen auditoría/remediación
    documentada en `identity.pack_migraciones`.

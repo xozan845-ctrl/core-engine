@@ -3,8 +3,8 @@
 //! Réplica de `items/tarifas.service.ts`. Cualquier item puede definir precios
 //! por temporada; la cotización agrupa los días consecutivos con el mismo
 //! precio y usa el precio base cuando no hay tarifa. Es la pieza de precio para
-//! hotel/alquiler; la disponibilidad sigue en scheduling (recursos + citas por
-//! rango).
+//! hotel/alquiler; la disponibilidad por fechas es una API independiente de
+//! pricing (`scheduling-service` y la agenda se retiraron en ADR-0060).
 
 use crate::db::{fila_a_json, interno, Db};
 use crate::errors::ApiError;
