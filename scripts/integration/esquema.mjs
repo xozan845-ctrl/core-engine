@@ -45,12 +45,38 @@ const MIGRACIONES = [
   '99z_regiones_fiscal_completo.sql',
 ];
 
+const MIGRACIONES_PACKS_RETAIL = [
+  '99z_retail_packs.sql',
+  '99z_retail_packs_servicios.sql',
+];
+
 const MIGRACIONES_SUPABASE = [
   '20261221_04_alcance_verticales_retail_flota.sql',
   '20261221_05_retiro_scheduling_reserva.sql',
   '20261221_06_limpieza_catalogo_retirado.sql',
   '20261221_07_limpieza_scheduling_reserva.sql',
 ];
+
+/**
+ * Capacidades creadas por migraciones posteriores que el fixture mínimo no
+ * carga (para no arrastrar sus tablas/dependencias) pero que los packs retail
+ * especializados referencian en `identity.pack_capacidades`.
+ */
+const CAPACIDADES_PACKS_RETAIL = `
+INSERT INTO identity.capacidades (codigo, nombre, modulo) VALUES
+  ('analitica_negocios', 'Analitica de negocios', 'analytics'),
+  ('contratos', 'Contratos y depositos', 'orders'),
+  ('facturacion_electronica', 'Facturación electrónica y PDF', 'finanzas'),
+  ('fidelizacion', 'Fidelización', 'loyalty'),
+  ('fulfillment_digital', 'Entrega digital', 'orders'),
+  ('inteligencia_mercado', 'Inteligencia de mercado', 'intelligence'),
+  ('mesas', 'Mesas y comandas', 'orders'),
+  ('registros', 'Registros operativos', 'records'),
+  ('resenas_verificadas', 'Reseñas con compra verificada', 'tienda'),
+  ('suscripciones', 'Suscripciones y recurrencia', 'orders'),
+  ('ventas_credito', 'Ventas a credito', 'finance')
+ON CONFLICT (codigo) DO NOTHING;
+`;
 
 const PRELUDIO = `
 CREATE SCHEMA IF NOT EXISTS auth;
@@ -85,6 +111,14 @@ export async function asegurarEsquemaFinal(client) {
   if (!listo) {
     await client.query(PRELUDIO);
     for (const nombre of MIGRACIONES) {
+      const sql = await readFile(
+        new URL(`../../infra/db/init/${nombre}`, import.meta.url),
+        'utf8',
+      );
+      await client.query(sql);
+    }
+    await client.query(CAPACIDADES_PACKS_RETAIL);
+    for (const nombre of MIGRACIONES_PACKS_RETAIL) {
       const sql = await readFile(
         new URL(`../../infra/db/init/${nombre}`, import.meta.url),
         'utf8',
