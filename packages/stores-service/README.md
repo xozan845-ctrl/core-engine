@@ -69,7 +69,7 @@ visible sincronizado por eventos.
 
 | Tabla | Contenido |
 |---|---|
-| `stores.tiendas` | Empresa, negocio, propietario, vendedor, participación, nombre, slug, logo, fondos, tema, hero, SEO, contenido |
+| `stores.tiendas` | Empresa, negocio, propietario, vendedor, participación, nombre, descripción, contacto público (correo, teléfono, dirección/ciudad/departamento/país y coordenadas), slug, logo, fondos, tema, hero, SEO, contenido |
 | `stores.tienda_slugs` | Historial de slugs para redirección `301` |
 | `stores.ofertas` | Item publicado: tipo, `item_id`, SKU, nombre, atributos, imagen, margen, precio base/venta, stock, estado, moneda |
 | `stores.historico_precios` | Precio anterior/nuevo y vigencia (RN-08) |
@@ -143,6 +143,7 @@ ofertas públicas. Es una ruta pública (sin JWT) y solo expone datos publicable
 
 | Ruta | Contenido |
 |---|---|
+| `PATCH /tiendas/{id}` | Nombre, descripción y contacto público: `correo_contacto`, `telefono`, `direccion`, `ciudad`, `departamento`, `pais`, `latitud`, `longitud` |
 | `PATCH /tiendas/{id}/logo` | Logo público (objeto de storage) |
 | `PATCH /tiendas/{id}/background` | Fondo desktop/móvil, póster, overlay 0–100, posición, alt, activo |
 | `PATCH /tiendas/{id}/personalizacion` | Plantilla (`clasica`, `minimal`, `boutique`, `mercado`), tema, hero, SEO |

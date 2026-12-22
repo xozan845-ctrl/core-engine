@@ -27,7 +27,7 @@ use std::sync::Arc;
 use tema::{plantilla_de, resolver_personalizacion, tema_parcial_de, TemaHerencia};
 use uuid::Uuid;
 
-pub const CAMPOS_TIENDA: &str = "id, empresa_id, negocio_id, propietario_usuario_id, participacion_porcentaje, vendedor_id, nombre, descripcion, slug, logo_objeto_id, background_objeto_id, background_media_type, background_poster_objeto_id, background_alt, background_overlay, background_position, background_activo, background_movil_objeto_id, background_movil_media_type, background_movil_poster_objeto_id, background_movil_alt, background_movil_activo, plantilla_override, tema_override, hero_titulo, hero_subtitulo, hero_cta_texto, hero_cta_url, seo_titulo, seo_descripcion, seo_imagen_objeto_id, personalizacion_actualizada_en, secciones, sobre_nosotros, politicas, redes, anuncio_texto, anuncio_enlace, anuncio_activo, contenido_actualizado_en, creado_en, actualizado_en";
+pub const CAMPOS_TIENDA: &str = "id, empresa_id, negocio_id, propietario_usuario_id, participacion_porcentaje, vendedor_id, nombre, descripcion, correo_contacto, telefono, direccion, ciudad, departamento, pais, latitud, longitud, slug, logo_objeto_id, background_objeto_id, background_media_type, background_poster_objeto_id, background_alt, background_overlay, background_position, background_activo, background_movil_objeto_id, background_movil_media_type, background_movil_poster_objeto_id, background_movil_alt, background_movil_activo, plantilla_override, tema_override, hero_titulo, hero_subtitulo, hero_cta_texto, hero_cta_url, seo_titulo, seo_descripcion, seo_imagen_objeto_id, personalizacion_actualizada_en, secciones, sobre_nosotros, politicas, redes, anuncio_texto, anuncio_enlace, anuncio_activo, contenido_actualizado_en, creado_en, actualizado_en";
 
 const MAX_INTENTOS_SLUG: i64 = 50;
 
@@ -91,6 +91,7 @@ mod asignacion;
 mod comunes;
 mod consultas;
 mod creacion;
+pub mod datos;
 mod edicion;
 
 impl Tiendas {
