@@ -1,5 +1,14 @@
 # Plan de refactorización — soporte exclusivo para las verticales `retail` y `flota`
 
+> **Estado de ejecución (2026-12-22)**: el refactor está implementado y
+> verificado; este documento se conserva como línea base histórica. Decisiones:
+> [ADR-0059](./adr/0059-alcance-verticales-retail-flota.md),
+> [ADR-0060](./adr/0060-retiro-scheduling-service-y-reserva.md) y
+> [ADR-0061](./adr/0061-limpieza-dura-catalogo-y-scheduling.md). Las
+> correcciones de cierre (fixture de integración, remediación de capacidades de
+> tenants, fixtures Rust, regla de agnosticismo y limpieza documental) se
+> detallan en la [guía de correcciones backend](./guia-correcciones-backend-retail-flota.md).
+
 - **Fecha**: 2026-12-21
 - **Estado**: aprobado (decisiones D1–D7 confirmadas con las recomendaciones por defecto)
 - **Ámbito**: `identity-service`, `api-gateway`, base de datos `identity`,

@@ -590,7 +590,7 @@ Resumen:
 | [`../README.md`](../README.md) | Visión de producto, multi-vertical y arranque |
 | [`../docs/architecture/`](../docs/architecture/) | Declaración arquitectónica: principios, contrato de servicio, fitness functions, catálogo y guía de servicio nuevo |
 | [`../docs/rules/`](../docs/rules/) | Reglas ejecutables de arquitectura, CI, datos, docs, git, gateway, microservicios, observabilidad y tests |
-| [`../docs/adr/`](../docs/adr/) | Decisiones de arquitectura (ADR-0001..0050) |
+| [`../docs/adr/`](../docs/adr/) | Decisiones de arquitectura (ADR-0001..0061) |
 | [`../docs/api/core-engine.openapi.json`](../docs/api/core-engine.openapi.json) | Contrato público agregado |
 | [`../docs/api/core-engine.internal.openapi.json`](../docs/api/core-engine.internal.openapi.json) | Contrato interno agregado |
 | [`../docs/openapi/<servicio>/`](../docs/openapi/) | Contratos por servicio (público + interno) |
