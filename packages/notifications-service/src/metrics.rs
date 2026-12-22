@@ -288,18 +288,16 @@ mod tests {
     #[test]
     fn debe_parametrizar_uuids_y_omitir_query() {
         assert_eq!(
-            parametrizar_ruta(
-                "/api/v2/scheduling/recursos/123e4567-e89b-12d3-a456-426614174000?x=1"
-            ),
-            "/api/v2/scheduling/recursos/:id"
+            parametrizar_ruta("/api/v2/orders/pedidos/123e4567-e89b-12d3-a456-426614174000?x=1"),
+            "/api/v2/orders/pedidos/:id"
         );
     }
 
     #[test]
     fn debe_conservar_los_parametros_declarados() {
         assert_eq!(
-            parametrizar_ruta("/api/v2/scheduling/citas/:citaId/cancelar"),
-            "/api/v2/scheduling/citas/:citaId/cancelar"
+            parametrizar_ruta("/api/v2/orders/pedidos/:pedidoId/cancelar"),
+            "/api/v2/orders/pedidos/:pedidoId/cancelar"
         );
     }
 
