@@ -197,6 +197,48 @@ test('debe detectar empresas y negocios con vertical no soportada o pack incompa
   );
 });
 
+test('debe detectar capacidades retiradas activas en empresa, negocio y add-ons (ADR-0059)', () => {
+  const resultado = validarCierre({
+    ...base,
+    empresaCapacidades: [
+      { empresa_id: 'e-1', capacidad_codigo: 'agenda_recursos', activo: true },
+    ],
+    negocioCapacidades: [
+      { negocio_id: 'n-1', capacidad_codigo: 'historia_clinica', activo: true },
+    ],
+    negocioAddons: [{ negocio_id: 'n-1', capacidad_codigo: 'recetas', activo: true }],
+  });
+  assert.equal(resultado.ok, false);
+  assert.ok(
+    resultado.problemas.includes(
+      'empresa_capacidades: capacidad retirada activa agenda_recursos (e-1)',
+    ),
+  );
+  assert.ok(
+    resultado.problemas.includes(
+      'negocio_capacidades: capacidad retirada activa historia_clinica (n-1)',
+    ),
+  );
+  assert.ok(
+    resultado.problemas.includes(
+      'negocio_addons: capacidad retirada activa recetas (n-1)',
+    ),
+  );
+
+  const inactivas = validarCierre({
+    ...base,
+    empresaCapacidades: [
+      { empresa_id: 'e-1', capacidad_codigo: 'catalogo_items', activo: true },
+      { empresa_id: 'e-1', capacidad_codigo: 'agenda_recursos', activo: false },
+    ],
+    negocioCapacidades: [
+      { negocio_id: 'n-1', capacidad_codigo: 'historia_clinica', activo: false },
+    ],
+    negocioAddons: [{ negocio_id: 'n-1', capacidad_codigo: 'recetas', activo: false }],
+  });
+  assert.deepEqual(inactivas.problemas, []);
+});
+
 test('debe exigir retail y flota activas cuando se informan verticales', () => {
   const resultado = validarCierre({
     ...base,
