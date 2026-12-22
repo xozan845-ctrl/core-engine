@@ -2,8 +2,9 @@
 //!
 //! Réplica de `response-envelope.interceptor.ts`: envuelve las respuestas
 //! públicas 2xx, deja intactas las rutas de infraestructura, los errores y las
-//! respuestas sin cuerpo. Un cuerpo no JSON (p. ej. `text/css`) se envuelve
-//! como string conservando su `Content-Type`, igual que Nest.
+//! respuestas sin cuerpo. El CSS del tema (`/api/v2/tiendas/{id}/tema.css`) se
+//! sirve tal cual para respetar el contrato `text/css` (ADR-0011); otros
+//! cuerpos no JSON se envuelven como string conservando su `Content-Type`.
 
 use crate::metrics::ahora_iso;
 use axum::body::Body;
@@ -25,9 +26,13 @@ const RUTAS_SIN_ENVELOPE: [&str; 6] = [
 ];
 
 pub fn ruta_lleva_envelope(ruta: &str) -> bool {
+    let path = ruta.split('?').next().unwrap_or(ruta);
+    if path.starts_with("/api/v2/tiendas/") && path.ends_with("/tema.css") {
+        return false;
+    }
     !RUTAS_SIN_ENVELOPE
         .iter()
-        .any(|prefijo| ruta.starts_with(prefijo))
+        .any(|prefijo| path.starts_with(prefijo))
 }
 
 /// `true` si el cuerpo ya es `{data, meta:{timestamp,path,method,statusCode}}`.
@@ -134,6 +139,10 @@ mod tests {
         assert!(!ruta_lleva_envelope("/ready"));
         assert!(!ruta_lleva_envelope("/metrics"));
         assert!(!ruta_lleva_envelope("/docs"));
+        assert!(!ruta_lleva_envelope("/api/v2/tiendas/tienda-qa/tema.css"));
+        assert!(!ruta_lleva_envelope(
+            "/api/v2/tiendas/tienda-qa/tema.css?v=1"
+        ));
         assert!(ruta_lleva_envelope("/api/v2/tiendas/tienda-qa"));
     }
 
@@ -158,16 +167,14 @@ mod tests {
     }
 
     #[test]
-    fn debe_envolver_un_cuerpo_no_json_como_string() {
-        let cuerpo = aplicar_envelope(
+    fn debe_dejar_pasar_el_css_del_tema_sin_envelope() {
+        assert!(aplicar_envelope(
             "/api/v2/tiendas/tienda-qa/tema.css",
             "GET",
             StatusCode::OK,
             b":root { --tienda-color-primario: #1F2937; }",
         )
-        .expect("envuelto");
-        let valor: Value = serde_json::from_slice(&cuerpo).expect("json");
-        assert_eq!(valor["data"], ":root { --tienda-color-primario: #1F2937; }");
+        .is_none());
     }
 
     #[test]

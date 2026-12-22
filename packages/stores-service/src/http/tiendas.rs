@@ -237,7 +237,9 @@ pub struct TiendaPublica {
     pub background_poster_url: Option<String>,
     pub background_movil_objeto_id: Option<String>,
     pub background_movil_media_type: Option<String>,
+    pub background_movil_url: Option<String>,
     pub background_movil_poster_objeto_id: Option<String>,
+    pub background_movil_poster_url: Option<String>,
     pub background_movil_alt: String,
     pub background_movil_activo: bool,
     pub plantilla: String,
@@ -302,7 +304,9 @@ pub fn a_tienda_publica(tienda: &Value) -> TiendaPublica {
         background_poster_url: opcional(tienda, "background_poster_url"),
         background_movil_objeto_id: opcional(tienda, "background_movil_objeto_id"),
         background_movil_media_type: opcional(tienda, "background_movil_media_type"),
+        background_movil_url: opcional(tienda, "background_movil_url"),
         background_movil_poster_objeto_id: opcional(tienda, "background_movil_poster_objeto_id"),
+        background_movil_poster_url: opcional(tienda, "background_movil_poster_url"),
         background_movil_alt: cadena_valor(tienda, "background_movil_alt"),
         background_movil_activo: tienda
             .get("background_movil_activo")
