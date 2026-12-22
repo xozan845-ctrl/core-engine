@@ -7,6 +7,7 @@ use axum::http::{Request, StatusCode};
 use common::*;
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::sync::Arc;
 use stores_service::auth::CapacidadActiva;
 use stores_service::clients::Suscripciones;
@@ -54,6 +55,38 @@ fn estado_completo_con(
         catalogo,
         Arc::new(stores_service::clients::OrdenesSinConexion),
         Arc::clone(&db),
+        tiendas,
+        ofertas,
+    )
+}
+
+fn estado_con_storage(
+    db: Arc<stores_service::db::Db>,
+    storage: Arc<dyn stores_service::clients::ObjetosStorage>,
+) -> AppState {
+    let config = Config::from_pairs([
+        ("SERVICIO", "stores-service"),
+        ("INTERNAL_API_KEY", "secreta"),
+    ])
+    .expect("config");
+    let temas = temas(None, json!({}), None, json!({}));
+    let catalogo = catalogo("1000.00", Some(5), true);
+    let tiendas = Arc::new(Tiendas::nueva(
+        Arc::clone(&db),
+        Arc::clone(&temas),
+        Arc::clone(&storage),
+        suscripciones_ok(),
+    ));
+    let ofertas = Arc::new(Ofertas::nueva(Arc::clone(&db), Arc::clone(&catalogo)));
+    AppState::con_dependencias(
+        config,
+        Arc::new(Metrics::nueva("stores-service")),
+        capacidades_ok(),
+        temas,
+        storage,
+        catalogo,
+        Arc::new(stores_service::clients::OrdenesSinConexion),
+        db,
         tiendas,
         ofertas,
     )
@@ -560,6 +593,115 @@ async fn debe_crear_moderar_resenas_y_gestionar_favoritos() {
     )
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn debe_publicar_urls_del_fondo_movil_y_css_sin_envelope() {
+    let Some(url) = url() else { return };
+    let _guard = DB_LOCK.lock().await;
+    provisionar(&url).await;
+
+    let movil = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1";
+    let poster = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee2";
+    let mut objetos = HashMap::new();
+    objetos.insert(
+        movil.to_string(),
+        stores_service::clients::ObjetoExterno {
+            id: movil.to_string(),
+            tenant_id: EMPRESA.to_string(),
+            estado: "activo".to_string(),
+            publico: true,
+            content_type: "video/mp4".to_string(),
+        },
+    );
+    objetos.insert(
+        poster.to_string(),
+        stores_service::clients::ObjetoExterno {
+            id: poster.to_string(),
+            tenant_id: EMPRESA.to_string(),
+            estado: "activo".to_string(),
+            publico: true,
+            content_type: "image/jpeg".to_string(),
+        },
+    );
+    let storage: Arc<dyn stores_service::clients::ObjetosStorage> = Arc::new(StorageFijo(objetos));
+    let app = build_router(estado_con_storage(db().await, storage));
+    let vendedor = [
+        ("x-user-id", USUARIO),
+        ("x-user-rol", "vendedor"),
+        ("x-tenant", EMPRESA),
+        ("x-user-participacion", "10"),
+    ];
+
+    let (status, valor, _) = enviar(
+        &app,
+        "POST",
+        "/api/v2/vendedores/tienda",
+        &vendedor,
+        Some(json!({"nombre": "Tienda Móvil", "slug": "tienda-movil"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let tienda_id = valor["data"]["id"].as_str().expect("id").to_string();
+
+    let (status, valor, _) = enviar(
+        &app,
+        "PATCH",
+        &format!("/api/v2/tiendas/{tienda_id}/background"),
+        &vendedor,
+        Some(json!({
+            "background_movil_objeto_id": movil,
+            "background_movil_poster_objeto_id": poster,
+            "background_movil_alt": "Fondo móvil",
+            "background_movil_activo": true
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(valor["data"]["background_movil_media_type"], "video");
+    assert_eq!(
+        valor["data"]["background_movil_url"],
+        json!(format!("/api/v2/storage/public/objetos/{movil}"))
+    );
+    assert_eq!(
+        valor["data"]["background_movil_poster_url"],
+        json!(format!("/api/v2/storage/public/objetos/{poster}"))
+    );
+
+    let (status, publica, _) = enviar(&app, "GET", "/api/v2/tiendas/tienda-movil", &[], None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        publica["data"]["tienda"]["background_movil_url"],
+        json!(format!("/api/v2/storage/public/objetos/{movil}"))
+    );
+    assert_eq!(
+        publica["data"]["tienda"]["background_movil_poster_url"],
+        json!(format!("/api/v2/storage/public/objetos/{poster}"))
+    );
+
+    let request = Request::builder()
+        .method("GET")
+        .uri(format!("/api/v2/tiendas/{tienda_id}/tema.css"))
+        .body(Body::empty())
+        .expect("request css");
+    let respuesta = app.clone().oneshot(request).await.expect("response css");
+    assert_eq!(respuesta.status(), StatusCode::OK);
+    assert_eq!(
+        respuesta
+            .headers()
+            .get("content-type")
+            .and_then(|valor| valor.to_str().ok()),
+        Some("text/css; charset=utf-8")
+    );
+    let bytes = respuesta
+        .into_body()
+        .collect()
+        .await
+        .expect("cuerpo css")
+        .to_bytes();
+    let css = String::from_utf8(bytes.to_vec()).expect("css utf8");
+    assert!(css.contains(":root"));
+    assert!(!css.trim_start().starts_with("{\"data\""));
 }
 
 #[tokio::test]
