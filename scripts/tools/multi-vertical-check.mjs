@@ -1,4 +1,5 @@
 const VERTICALES_SOPORTADAS = new Set(['retail', 'flota']);
+const CAPACIDADES_RETIRADAS = new Set(['historia_clinica', 'recetas', 'agenda_recursos']);
 
 export function validarCierre({
   empresas,
@@ -7,6 +8,8 @@ export function validarCierre({
   capacidades,
   packCapacidades,
   empresaCapacidades,
+  negocioCapacidades = [],
+  negocioAddons = [],
   packRegiones = [],
   jurisdicciones = [],
   verticales = [],
@@ -147,6 +150,20 @@ export function validarCierre({
     }
   }
 
+  for (const [origen, filas] of [
+    ['empresa_capacidades', empresaCapacidades],
+    ['negocio_capacidades', negocioCapacidades],
+    ['negocio_addons', negocioAddons],
+  ]) {
+    for (const capacidad of filas) {
+      if (CAPACIDADES_RETIRADAS.has(capacidad.capacidad_codigo) && capacidad.activo === true) {
+        problemas.push(
+          `${origen}: capacidad retirada activa ${capacidad.capacidad_codigo} (${capacidad.empresa_id ?? capacidad.negocio_id})`,
+        );
+      }
+    }
+  }
+
   return {
     ok: problemas.length === 0,
     problemas,
@@ -182,7 +199,25 @@ async function ejecutar() {
     const packs = await client.query('SELECT codigo, version, activo FROM identity.packs');
     const capacidades = await client.query('SELECT codigo FROM identity.capacidades');
     const packCapacidades = await client.query('SELECT pack_codigo, pack_version, capacidad_codigo FROM identity.pack_capacidades');
-    const empresaCapacidades = await client.query('SELECT empresa_id, capacidad_codigo FROM identity.empresa_capacidades');
+    const empresaCapacidades = await client.query(
+      'SELECT empresa_id, capacidad_codigo, activo FROM identity.empresa_capacidades',
+    );
+    const { rows: [{ existeNegocioCapacidades }] } = await client.query(
+      'SELECT to_regclass(\'identity.negocio_capacidades\') IS NOT NULL AS "existeNegocioCapacidades"',
+    );
+    const negocioCapacidades = existeNegocioCapacidades
+      ? await client.query(
+          'SELECT negocio_id, capacidad_codigo, activo FROM identity.negocio_capacidades',
+        )
+      : { rows: [] };
+    const { rows: [{ existeNegocioAddons }] } = await client.query(
+      'SELECT to_regclass(\'identity.negocio_addons\') IS NOT NULL AS "existeNegocioAddons"',
+    );
+    const negocioAddons = existeNegocioAddons
+      ? await client.query(
+          'SELECT negocio_id, capacidad_codigo, activo FROM identity.negocio_addons',
+        )
+      : { rows: [] };
     const packRegiones = await client.query(
       'SELECT pack_codigo, pack_version, region_codigo, predeterminada, activo FROM identity.pack_regiones',
     );
@@ -196,6 +231,8 @@ async function ejecutar() {
       capacidades: capacidades.rows,
       packCapacidades: packCapacidades.rows,
       empresaCapacidades: empresaCapacidades.rows,
+      negocioCapacidades: negocioCapacidades.rows,
+      negocioAddons: negocioAddons.rows,
       packRegiones: packRegiones.rows,
       jurisdicciones: jurisdicciones.rows,
     });

@@ -19,6 +19,10 @@ const MIGRACIONES = [
   '29_vertical_packs.sql',
   '30_pack_backfill.sql',
   '32_pack_builder.sql',
+  '37_personal_empresa.sql',
+  '77_negocios_empresa.sql',
+  '78_negocios_capacidades.sql',
+  '99z_negocio_addons.sql',
   '11_catalogo_productos_servicios.sql',
   '12_catalogo_operaciones_avanzadas.sql',
   '25_catalog_items.sql',
@@ -55,6 +59,7 @@ const MIGRACIONES_SUPABASE = [
   '20261221_05_retiro_scheduling_reserva.sql',
   '20261221_06_limpieza_catalogo_retirado.sql',
   '20261221_07_limpieza_scheduling_reserva.sql',
+  '20261222_01_remediacion_capacidades_tenants.sql',
 ];
 
 /**
@@ -76,6 +81,26 @@ INSERT INTO identity.capacidades (codigo, nombre, modulo) VALUES
   ('suscripciones', 'Suscripciones y recurrencia', 'orders'),
   ('ventas_credito', 'Ventas a credito', 'finance')
 ON CONFLICT (codigo) DO NOTHING;
+
+INSERT INTO identity.vertical_capacidades
+  (vertical_codigo, capacidad_codigo, config, activo)
+SELECT v.codigo, c.codigo, '{}'::jsonb, c.activo
+  FROM identity.verticales v
+  JOIN (VALUES
+    ('analitica_negocios', true),
+    ('contratos', true),
+    ('facturacion_electronica', true),
+    ('fidelizacion', false),
+    ('fulfillment_digital', true),
+    ('inteligencia_mercado', true),
+    ('mesas', true),
+    ('registros', true),
+    ('resenas_verificadas', true),
+    ('suscripciones', true),
+    ('ventas_credito', true)
+  ) AS c(codigo, activo) ON true
+ WHERE v.codigo IN ('retail', 'flota')
+ON CONFLICT (vertical_codigo, capacidad_codigo) DO NOTHING;
 `;
 
 const PRELUDIO = `
