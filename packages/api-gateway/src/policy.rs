@@ -94,6 +94,7 @@ pub fn politicas() -> &'static [Politica] {
             p(r"^/api/v2/tiendas/[^/]+/contenido$", &["PATCH"], Some(vec![SUPER_ADMIN, ADMIN, VENDEDOR, EMPRESARIO])),
             p(r"^/api/v2/tiendas/[^/]+/tema\.css$", &["GET"], None),
             p(r"^/api/v2/tiendas/[^/]+$", &["GET"], None),
+            p(r"^/api/v2/tiendas/[^/]+$", &["PATCH"], Some(vec![SUPER_ADMIN, ADMIN, VENDEDOR, EMPRESARIO])),
             p(r"^/api/v2/usuarios/[^/]+/avatar$", &["PATCH"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO, VENDEDOR])),
             p(r"^/api/v2/usuarios/[^/]+$", &["GET"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO, VENDEDOR])),
             p(r"^/api/v2/usuarios(/|$)", &["*"], Some(vec![SUPER_ADMIN, ADMIN])),
@@ -378,5 +379,14 @@ mod tests {
         let alta_vertical =
             encontrar_politica("/api/v2/packs/verticales", "POST").expect("deny verticales");
         assert_eq!(alta_vertical.roles.as_ref().map(Vec::len), Some(0));
+        let datos_tienda =
+            encontrar_politica("/api/v2/tiendas/t-1", "PATCH").expect("datos tienda");
+        assert_eq!(
+            datos_tienda.roles,
+            Some(vec![SUPER_ADMIN, ADMIN, VENDEDOR, EMPRESARIO])
+        );
+        let tienda_publica =
+            encontrar_politica("/api/v2/tiendas/t-1", "GET").expect("tienda pública");
+        assert!(tienda_publica.roles.is_none());
     }
 }

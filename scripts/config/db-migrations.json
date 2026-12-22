@@ -184,5 +184,6 @@
   "20261221_05_retiro_scheduling_reserva.sql": "953e1c8930c946c8a86e8fe816339c394212e3ba1bd8e10cf6bdefcb5c19fec0",
   "20261221_06_limpieza_catalogo_retirado.sql": "aa4161ae86f71d576a664963ee53794f362ef907deb1bc2e57e323cfb037d624",
   "20261221_07_limpieza_scheduling_reserva.sql": "9e7736ded8af98f8fff53f2474f06cad8d7497b62798ecacc488d25faa718156",
-  "20261222_01_remediacion_capacidades_tenants.sql": "81d4d40df73e8f021a62b8c3af5eeaff9f52673bf770e3cb939ed42bf827b72d"
+  "20261222_01_remediacion_capacidades_tenants.sql": "81d4d40df73e8f021a62b8c3af5eeaff9f52673bf770e3cb939ed42bf827b72d",
+  "20261222_02_tienda_datos_contacto.sql": "601b02750d0ffcc1ca97494306927a4fa9edff4e0c2169c50ef497fc925a1e0a"
 }

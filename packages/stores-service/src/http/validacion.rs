@@ -13,6 +13,7 @@ pub enum Regla {
     Texto,
     En(&'static [&'static str]),
     Entero,
+    Numero,
     Min(f64),
     Max(f64),
     Booleano,
@@ -29,6 +30,7 @@ impl Regla {
             Regla::Texto => "isString",
             Regla::En(_) => "isIn",
             Regla::Entero => "isInt",
+            Regla::Numero => "isNumber",
             Regla::Min(_) => "min",
             Regla::Max(_) => "max",
             Regla::Booleano => "isBoolean",
@@ -49,6 +51,7 @@ impl Regla {
             Regla::Entero => valor
                 .as_f64()
                 .is_some_and(|numero| numero.is_finite() && numero.fract() == 0.0),
+            Regla::Numero => valor.is_number(),
             Regla::Min(minimo) => valor.as_f64().is_some_and(|numero| numero >= minimo),
             Regla::Max(maximo) => valor.as_f64().is_some_and(|numero| numero <= maximo),
             Regla::Booleano => valor.is_boolean(),
@@ -80,8 +83,25 @@ fn coincide(texto: &str, patron: &str) -> bool {
             matches!(resto.len(), 3 | 6 | 8)
                 && resto.chars().all(|caracter| caracter.is_ascii_hexdigit())
         }
+        "correo" => correo_valido(texto.trim()),
         _ => false,
     }
+}
+
+fn correo_valido(texto: &str) -> bool {
+    if texto.is_empty() {
+        return true;
+    }
+    let Some((local, dominio)) = texto.split_once('@') else {
+        return false;
+    };
+    !local.is_empty()
+        && !dominio.is_empty()
+        && !dominio.contains('@')
+        && !texto.chars().any(char::is_whitespace)
+        && !dominio.starts_with('.')
+        && !dominio.ends_with('.')
+        && !dominio.contains("..")
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -154,6 +174,43 @@ pub const CREAR_TIENDA: &[ReglaCampo] = &[
 ];
 
 pub const ACTUALIZAR_LOGO: &[ReglaCampo] = &[campo("logo_objeto_id", false, &[Regla::Uuid])];
+
+pub const ACTUALIZAR_DATOS: &[ReglaCampo] = &[
+    campo("nombre", false, &[Regla::Texto, Regla::Longitud(2, 100)]),
+    campo(
+        "descripcion",
+        false,
+        &[Regla::Texto, Regla::Longitud(0, 2000)],
+    ),
+    campo(
+        "correo_contacto",
+        false,
+        &[
+            Regla::Texto,
+            Regla::Longitud(0, 254),
+            Regla::Coincide("correo"),
+        ],
+    ),
+    campo("telefono", false, &[Regla::Texto, Regla::Longitud(0, 40)]),
+    campo("direccion", false, &[Regla::Texto, Regla::Longitud(0, 300)]),
+    campo("ciudad", false, &[Regla::Texto, Regla::Longitud(0, 100)]),
+    campo(
+        "departamento",
+        false,
+        &[Regla::Texto, Regla::Longitud(0, 100)],
+    ),
+    campo("pais", false, &[Regla::Texto, Regla::Longitud(0, 100)]),
+    campo(
+        "latitud",
+        false,
+        &[Regla::Numero, Regla::Min(-90.0), Regla::Max(90.0)],
+    ),
+    campo(
+        "longitud",
+        false,
+        &[Regla::Numero, Regla::Min(-180.0), Regla::Max(180.0)],
+    ),
+];
 
 pub const ACTUALIZAR_BACKGROUND: &[ReglaCampo] = &[
     campo("background_objeto_id", false, &[Regla::Uuid]),

@@ -6,6 +6,7 @@ use crate::auth::{ROLES_EMPRESARIO, ROLES_SOLO_VENDEDOR, ROLES_TIENDA_GESTION, R
 use crate::errors::ApiError;
 use crate::state::AppState;
 use crate::tiendas::contenido::ContenidoInput;
+use crate::tiendas::datos::DatosTiendaInput;
 use crate::tiendas::media::BackgroundInput;
 use crate::tiendas::personalizacion::PersonalizacionInput;
 use crate::tiendas::tema::generar_tema_css;
@@ -131,6 +132,22 @@ pub async fn tema_css(
         .into_response())
 }
 
+/// `PATCH /api/v2/tiendas/:id` (datos comerciales y contacto público).
+pub async fn actualizar_datos(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Cuerpo(cuerpo): Cuerpo,
+) -> Result<Response, ApiError> {
+    let usuario = autorizar(&state, &headers, ROLES_TIENDA_GESTION, &[], &[]).await?;
+    validar(validacion::ACTUALIZAR_DATOS, &cuerpo)?;
+    let datos = DatosTiendaInput::desde_json(&cuerpo);
+    ok(state
+        .tiendas()?
+        .actualizar_datos(&usuario, &id, &datos)
+        .await?)
+}
+
 /// `PATCH /api/v2/tiendas/:id/logo`.
 pub async fn actualizar_logo(
     State(state): State<AppState>,
@@ -224,6 +241,14 @@ pub struct TiendaPublica {
     pub nombre: String,
     pub slug: String,
     pub descripcion: String,
+    pub correo_contacto: String,
+    pub telefono: String,
+    pub direccion: String,
+    pub ciudad: String,
+    pub departamento: String,
+    pub pais: String,
+    pub latitud: Option<f64>,
+    pub longitud: Option<f64>,
     pub logo_objeto_id: Option<String>,
     pub logo_url: Option<String>,
     pub background_objeto_id: Option<String>,
@@ -278,6 +303,10 @@ fn opcional(valor: &Value, clave: &str) -> Option<String> {
     valor.get(clave).and_then(Value::as_str).map(str::to_string)
 }
 
+fn opcional_numero(valor: &Value, clave: &str) -> Option<f64> {
+    valor.get(clave).and_then(Value::as_f64)
+}
+
 /// Lista blanca explícita: un campo nuevo no se publica por accidente.
 pub fn a_tienda_publica(tienda: &Value) -> TiendaPublica {
     TiendaPublica {
@@ -285,6 +314,14 @@ pub fn a_tienda_publica(tienda: &Value) -> TiendaPublica {
         nombre: cadena_valor(tienda, "nombre"),
         slug: cadena_valor(tienda, "slug"),
         descripcion: cadena_valor(tienda, "descripcion"),
+        correo_contacto: cadena_valor(tienda, "correo_contacto"),
+        telefono: cadena_valor(tienda, "telefono"),
+        direccion: cadena_valor(tienda, "direccion"),
+        ciudad: cadena_valor(tienda, "ciudad"),
+        departamento: cadena_valor(tienda, "departamento"),
+        pais: cadena_valor(tienda, "pais"),
+        latitud: opcional_numero(tienda, "latitud"),
+        longitud: opcional_numero(tienda, "longitud"),
         logo_objeto_id: opcional(tienda, "logo_objeto_id"),
         logo_url: opcional(tienda, "logo_url"),
         background_objeto_id: opcional(tienda, "background_objeto_id"),
