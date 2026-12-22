@@ -711,6 +711,72 @@
         "tags": [
           "Tiendas"
         ]
+      },
+      "patch": {
+        "operationId": "TiendasController_actualizarDatos",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "UUID de la tienda o su slug actual",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActualizarDatosTiendaRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Datos de la tienda actualizados",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TiendaResponseDto"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/MetaRespuesta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Datos inválidos (VALIDACION)"
+          },
+          "403": {
+            "description": "El usuario no puede gestionar esta tienda"
+          },
+          "404": {
+            "description": "Tienda inexistente (NO_ENCONTRADO)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Actualizar nombre, descripción y contacto público de la tienda",
+        "tags": [
+          "Tiendas"
+        ]
       }
     },
     "/api/v2/tienda/items/{item_id}/resenas": {
@@ -1501,6 +1567,67 @@
           }
         }
       },
+      "ActualizarDatosTiendaRequestDto": {
+        "type": "object",
+        "properties": {
+          "nombre": {
+            "type": "string",
+            "description": "Nombre de la tienda",
+            "minLength": 2,
+            "maxLength": 100
+          },
+          "descripcion": {
+            "type": "string",
+            "description": "Descripción pública de la tienda",
+            "maxLength": 2000
+          },
+          "correo_contacto": {
+            "type": "string",
+            "description": "Correo de contacto público; vacío lo limpia",
+            "maxLength": 254,
+            "format": "email"
+          },
+          "telefono": {
+            "type": "string",
+            "description": "Teléfono o WhatsApp público; vacío lo limpia",
+            "maxLength": 40
+          },
+          "direccion": {
+            "type": "string",
+            "description": "Dirección física; vacío la limpia",
+            "maxLength": 300
+          },
+          "ciudad": {
+            "type": "string",
+            "description": "Ciudad de la tienda",
+            "maxLength": 100
+          },
+          "departamento": {
+            "type": "string",
+            "description": "Departamento o provincia de la tienda",
+            "maxLength": 100
+          },
+          "pais": {
+            "type": "string",
+            "description": "País de la tienda",
+            "maxLength": 100
+          },
+          "latitud": {
+            "type": "number",
+            "description": "Latitud de la tienda; null la limpia",
+            "nullable": true,
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitud": {
+            "type": "number",
+            "description": "Longitud de la tienda; null la limpia",
+            "nullable": true,
+            "minimum": -180,
+            "maximum": 180
+          }
+        }
+      },
       "ActualizarLogoTiendaRequestDto": {
         "type": "object",
         "properties": {
@@ -2286,6 +2413,44 @@
             "type": "string",
             "description": "Descripción de la tienda"
           },
+          "correo_contacto": {
+            "type": "string",
+            "description": "Correo de contacto público de la tienda"
+          },
+          "telefono": {
+            "type": "string",
+            "description": "Teléfono público de la tienda"
+          },
+          "direccion": {
+            "type": "string",
+            "description": "Dirección pública de la tienda"
+          },
+          "ciudad": {
+            "type": "string",
+            "description": "Ciudad de la tienda"
+          },
+          "departamento": {
+            "type": "string",
+            "description": "Departamento de la tienda"
+          },
+          "pais": {
+            "type": "string",
+            "description": "País de la tienda"
+          },
+          "latitud": {
+            "type": "number",
+            "description": "Latitud de la tienda",
+            "nullable": true,
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitud": {
+            "type": "number",
+            "description": "Longitud de la tienda",
+            "nullable": true,
+            "minimum": -180,
+            "maximum": 180
+          },
           "logo_objeto_id": {
             "type": "object",
             "description": "Objeto de storage del logo",
@@ -2595,6 +2760,44 @@
           "descripcion": {
             "type": "string",
             "description": "Descripción de la tienda"
+          },
+          "correo_contacto": {
+            "type": "string",
+            "description": "Correo de contacto público de la tienda"
+          },
+          "telefono": {
+            "type": "string",
+            "description": "Teléfono público de la tienda"
+          },
+          "direccion": {
+            "type": "string",
+            "description": "Dirección pública de la tienda"
+          },
+          "ciudad": {
+            "type": "string",
+            "description": "Ciudad de la tienda"
+          },
+          "departamento": {
+            "type": "string",
+            "description": "Departamento de la tienda"
+          },
+          "pais": {
+            "type": "string",
+            "description": "País de la tienda"
+          },
+          "latitud": {
+            "type": "number",
+            "description": "Latitud de la tienda",
+            "nullable": true,
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitud": {
+            "type": "number",
+            "description": "Longitud de la tienda",
+            "nullable": true,
+            "minimum": -180,
+            "maximum": 180
           },
           "logo_objeto_id": {
             "type": "object",
