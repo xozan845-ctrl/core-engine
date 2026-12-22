@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { defineSuite } from '../../engine/suite.mjs';
 import { repoRoot } from '../../engine/lib/paths.mjs';
-import { readText, walkFiles } from '../../engine/lib/fs.mjs';
+import { readJson, readText, walkFiles } from '../../engine/lib/fs.mjs';
 
 /**
  * Agnosticismo de rubro (ADR-0001, R-AR-5).
@@ -28,18 +28,6 @@ const SERVICIOS_SIEMPRE_ACTIVOS = [
   'packages/api-gateway/',
   'packages/storage-service/',
   'packages/notifications-service/',
-];
-
-/**
- * Controladores transversales que no exponen una capacidad de negocio:
- * superficie interna (ClaveInternaGuard), carrito del comprador, tienda
- * publica y perfil fiscal del vendedor.
- */
-const CONTROLADORES_TRANSVERSALES = [
-  'packages/orders-service/src/pedidos/carrito/carrito.controller.ts',
-  'packages/orders-service/src/pedidos/interno.controller.ts',
-  'packages/stores-service/src/internal/internal.controller.ts',
-  'packages/stores-service/src/tiendas/tiendas.controller.ts',
 ];
 
 const RE_BRANCH = /(?:vertical_id|verticalId|vertical|pack_codigo|packCodigo)\s*(?:===|!==|==|!=)\s*['"`]/;
@@ -75,6 +63,44 @@ function codigoActivoRust(texto) {
   }
   return salida;
 }
+
+/** Quita comentarios Rust para que un ejemplo comentado no cuente como gating. */
+function sinComentariosRust(codigo) {
+  return codigo
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .split('\n')
+    .filter((linea) => !/^\s*\/\//.test(linea))
+    .join('\n');
+}
+
+function manifiestosDeServicios() {
+  return walkFiles(
+    join(repoRoot, 'packages'),
+    (nombre) => nombre === 'service.json',
+  )
+    .map((archivo) => {
+      const rel = archivo.replace(`${repoRoot}/`, '');
+      const prefijo = `${rel.split('/').slice(0, 2).join('/')}/`;
+      return { rel, prefijo, manifiesto: readJson(archivo) };
+    })
+    .sort((a, b) => a.rel.localeCompare(b.rel));
+}
+
+function serviciosDeFeature() {
+  return manifiestosDeServicios().filter(
+    ({ prefijo }) => !SERVICIOS_SIEMPRE_ACTIVOS.some((excluido) => prefijo === excluido),
+  );
+}
+
+function codigoActivoDeServicio(prefijo) {
+  return walkFiles(join(repoRoot, prefijo, 'src'), (nombre) => nombre.endsWith('.rs'))
+    .map((archivo) => sinComentariosRust(codigoActivoRust(readText(archivo)).join('\n')))
+    .join('\n');
+}
+
+const LLAMA_EXIGIR_CAPACIDAD = /\bexigir_capacidad(?:es)?\s*\(/;
+const LLAMA_AUTORIZAR = /\bautorizar\s*\(/;
+const REFERENCIA_CAPACIDAD = /\b(?:CAPACIDAD[A-Z0-9_]*|CAP_[A-Z0-9_]+)\b/;
 
 export default defineSuite({
   id: 'architecture-agnosticismo',
@@ -123,21 +149,35 @@ export default defineSuite({
     });
 
     test('R-AR-5: los servicios de feature exigen capacidades, no rubro', () => {
-      const faltantes = walkFiles(
-        join(repoRoot, 'packages'),
-        (nombre) => nombre.endsWith('.controller.ts') && !nombre.endsWith('.spec.ts'),
-      )
-        .map((archivo) => archivo.replace(`${repoRoot}/`, ''))
-        .filter(
-          (rel) =>
-            !SERVICIOS_SIEMPRE_ACTIVOS.some((prefijo) => rel.startsWith(prefijo)) &&
-            !CONTROLADORES_TRANSVERSALES.includes(rel),
-        )
-        .filter((rel) => !readText(join(repoRoot, rel)).includes('@RequiereCapacidades('));
+      const faltantes = [];
+      for (const { rel, prefijo, manifiesto } of serviciosDeFeature()) {
+        const capacidades = manifiesto?.spec?.capabilities;
+        if (
+          !Array.isArray(capacidades) ||
+          capacidades.length === 0 ||
+          capacidades.some((codigo) => typeof codigo !== 'string' || codigo.trim() === '')
+        ) {
+          faltantes.push(`${rel}: spec.capabilities vacío o inválido`);
+          continue;
+        }
+        const codigo = codigoActivoDeServicio(prefijo);
+        const exigeCapacidad =
+          LLAMA_EXIGIR_CAPACIDAD.test(codigo) ||
+          (LLAMA_AUTORIZAR.test(codigo) && REFERENCIA_CAPACIDAD.test(codigo));
+        if (!exigeCapacidad) {
+          faltantes.push(`${rel}: sin llamada de autorización por capacidad en Rust activo`);
+          continue;
+        }
+        if (!capacidades.some((codigoCapacidad) => codigo.includes(`"${codigoCapacidad}"`))) {
+          faltantes.push(
+            `${rel}: ninguna capacidad declarada en service.json aparece en el código Rust activo`,
+          );
+        }
+      }
       assert.deepEqual(
         faltantes,
         [],
-        `Controladores sin @RequiereCapacidades (R-AR-5):\n${faltantes.join('\n')}`,
+        `Servicios de feature sin gating por capacidades (R-AR-5):\n${faltantes.join('\n')}`,
       );
     });
 
