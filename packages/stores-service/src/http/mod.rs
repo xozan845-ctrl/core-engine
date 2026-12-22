@@ -74,7 +74,10 @@ pub fn build_router(state: AppState) -> Router {
             patch(tiendas::actualizar_contenido),
         )
         .route("/api/v2/tiendas/{id}/slug", patch(tiendas::actualizar_slug))
-        .route("/api/v2/tiendas/{id}", get(tiendas::tienda_publica))
+        .route(
+            "/api/v2/tiendas/{id}",
+            get(tiendas::tienda_publica).patch(tiendas::actualizar_datos),
+        )
         // ofertas
         .route("/api/v2/vendedores/productos", post(ofertas::publicar))
         .route(

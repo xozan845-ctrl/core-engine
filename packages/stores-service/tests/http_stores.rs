@@ -354,6 +354,132 @@ async fn debe_recorrer_el_flujo_de_tienda_y_oferta_por_http() {
     assert_eq!(valor["ok"], true);
 }
 
+#[tokio::test]
+async fn debe_actualizar_datos_y_contacto_publico_de_la_tienda() {
+    let Some(url) = url() else { return };
+    let _guard = DB_LOCK.lock().await;
+    provisionar(&url).await;
+    let app = build_router(estado_completo(db().await));
+    let vendedor = [
+        ("x-user-id", USUARIO),
+        ("x-user-rol", "vendedor"),
+        ("x-tenant", EMPRESA),
+        ("x-user-participacion", "10"),
+    ];
+
+    let (status, creada, _) = enviar(
+        &app,
+        "POST",
+        "/api/v2/vendedores/tienda",
+        &vendedor,
+        Some(json!({"nombre": "Mi Tienda", "slug": "mi-tienda", "descripcion": "Inicial"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let tienda_id = creada["data"]["id"].as_str().expect("id").to_string();
+
+    let (status, actualizada, _) = enviar(
+        &app,
+        "PATCH",
+        &format!("/api/v2/tiendas/{tienda_id}"),
+        &vendedor,
+        Some(json!({
+            "nombre": "  Mi Tienda Nueva  ",
+            "descripcion": "  Descripción pública  ",
+            "correo_contacto": "  hola@tienda.test  ",
+            "telefono": "  +505 8888-0000  ",
+            "direccion": "  Calle 1 #100  ",
+            "ciudad": "  Managua  ",
+            "departamento": "  Managua  ",
+            "pais": "  Nicaragua  ",
+            "latitud": 12.1364,
+            "longitud": -86.2514
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(actualizada["data"]["nombre"], "Mi Tienda Nueva");
+    assert_eq!(actualizada["data"]["descripcion"], "Descripción pública");
+    assert_eq!(actualizada["data"]["correo_contacto"], "hola@tienda.test");
+    assert_eq!(actualizada["data"]["telefono"], "+505 8888-0000");
+    assert_eq!(actualizada["data"]["direccion"], "Calle 1 #100");
+    assert_eq!(actualizada["data"]["ciudad"], "Managua");
+    assert_eq!(actualizada["data"]["departamento"], "Managua");
+    assert_eq!(actualizada["data"]["pais"], "Nicaragua");
+    assert_eq!(actualizada["data"]["latitud"], 12.1364);
+    assert_eq!(actualizada["data"]["longitud"], -86.2514);
+
+    let (status, publica, _) = enviar(&app, "GET", "/api/v2/tiendas/mi-tienda", &[], None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(publica["data"]["tienda"]["nombre"], "Mi Tienda Nueva");
+    assert_eq!(
+        publica["data"]["tienda"]["descripcion"],
+        "Descripción pública"
+    );
+    assert_eq!(
+        publica["data"]["tienda"]["correo_contacto"],
+        "hola@tienda.test"
+    );
+    assert_eq!(publica["data"]["tienda"]["telefono"], "+505 8888-0000");
+    assert_eq!(publica["data"]["tienda"]["direccion"], "Calle 1 #100");
+    assert_eq!(publica["data"]["tienda"]["ciudad"], "Managua");
+    assert_eq!(publica["data"]["tienda"]["departamento"], "Managua");
+    assert_eq!(publica["data"]["tienda"]["pais"], "Nicaragua");
+    assert_eq!(publica["data"]["tienda"]["latitud"], 12.1364);
+    assert_eq!(publica["data"]["tienda"]["longitud"], -86.2514);
+
+    let (status, limpiada, _) = enviar(
+        &app,
+        "PATCH",
+        &format!("/api/v2/tiendas/{tienda_id}"),
+        &vendedor,
+        Some(json!({
+            "telefono": "",
+            "latitud": null,
+            "longitud": null
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(limpiada["data"]["telefono"], "");
+    assert!(limpiada["data"]["latitud"].is_null());
+    assert!(limpiada["data"]["longitud"].is_null());
+    assert_eq!(limpiada["data"]["correo_contacto"], "hola@tienda.test");
+
+    let (status, invalida, _) = enviar(
+        &app,
+        "PATCH",
+        &format!("/api/v2/tiendas/{tienda_id}"),
+        &vendedor,
+        Some(json!({"correo_contacto": "no-es-correo"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(invalida["codigo"], "VALIDACION");
+    assert_eq!(invalida["detalles"][0]["campo"], "correo_contacto");
+
+    let (status, invalida, _) = enviar(
+        &app,
+        "PATCH",
+        &format!("/api/v2/tiendas/{tienda_id}"),
+        &vendedor,
+        Some(json!({"latitud": 91})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(invalida["detalles"][0]["campo"], "latitud");
+
+    let (status, _, _) = enviar(
+        &app,
+        "PATCH",
+        &format!("/api/v2/tiendas/{tienda_id}"),
+        &[("x-user-id", OTRO_USUARIO), ("x-user-rol", "comprador")],
+        Some(json!({"nombre": "No autorizado"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
 fn headers_comprador() -> [(&'static str, &'static str); 3] {
     [
         ("x-user-id", "99999999-9999-4999-8999-999999999999"),
