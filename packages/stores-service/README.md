@@ -129,7 +129,10 @@ visible sincronizado por eventos.
 `GET /api/v2/tiendas/{id}` acepta **UUID o slug** y devuelve la tienda con sus
 ofertas públicas. Es una ruta pública (sin JWT) y solo expone datos publicables.
 
-- `GET /api/v2/tiendas/{id}/tema.css` devuelve variables CSS:
+- La proyección pública incluye las URLs derivadas del fondo móvil:
+  `background_movil_url` y `background_movil_poster_url` (además de los
+  `background_*_url` de escritorio).
+- `GET /api/v2/tiendas/{id}/tema.css` devuelve variables CSS sin envelope:
   `--tienda-color-primario`, `--tienda-color-secundario`,
   `--tienda-color-acento`, `--tienda-color-fondo`, `--tienda-color-texto`,
   `--tienda-fuente`, `--tienda-radio-bordes`, `--tienda-modo`,
