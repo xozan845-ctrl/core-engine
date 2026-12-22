@@ -311,7 +311,7 @@ impl Rabbit {
             let mut consumidor = match canal
                 .basic_consume(
                     cola.as_str().into(),
-                    format!("scheduling-service-{cola}").into(),
+                    format!("orders-service-{cola}").into(),
                     BasicConsumeOptions::default(),
                     FieldTable::default(),
                 )

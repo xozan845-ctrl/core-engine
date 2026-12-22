@@ -122,18 +122,18 @@ mod tests {
 
     #[test]
     fn debe_excluir_las_rutas_de_infraestructura() {
-        assert!(!ruta_lleva_envelope("/internal/scheduling/disponibilidad"));
+        assert!(!ruta_lleva_envelope("/internal/orders/disponibilidad"));
         assert!(!ruta_lleva_envelope("/health"));
         assert!(!ruta_lleva_envelope("/ready"));
         assert!(!ruta_lleva_envelope("/metrics"));
         assert!(!ruta_lleva_envelope("/docs"));
-        assert!(ruta_lleva_envelope("/api/v2/scheduling/citas"));
+        assert!(ruta_lleva_envelope("/api/v2/orders/pedidos"));
     }
 
     #[test]
     fn debe_envolver_un_cuerpo_json_nuevo() {
         let cuerpo = aplicar_envelope(
-            "/api/v2/scheduling/citas",
+            "/api/v2/orders/pedidos",
             "GET",
             StatusCode::OK,
             br#"{"items":[]}"#,
@@ -141,7 +141,7 @@ mod tests {
         .expect("envuelto");
         let valor: Value = serde_json::from_slice(&cuerpo).expect("json");
         assert_eq!(valor["data"]["items"], json!([]));
-        assert_eq!(valor["meta"]["path"], "/api/v2/scheduling/citas");
+        assert_eq!(valor["meta"]["path"], "/api/v2/orders/pedidos");
         assert_eq!(valor["meta"]["method"], "GET");
         assert_eq!(valor["meta"]["statusCode"], 200);
         assert!(valor["meta"]["timestamp"]
@@ -157,7 +157,7 @@ mod tests {
             "meta": {"timestamp": "2026-11-11T00:00:00.000Z", "path": "/x", "method": "GET", "statusCode": 200}
         });
         assert!(aplicar_envelope(
-            "/api/v2/scheduling/citas",
+            "/api/v2/orders/pedidos",
             "GET",
             StatusCode::OK,
             ya.to_string().as_bytes()
@@ -168,14 +168,14 @@ mod tests {
     #[test]
     fn debe_dejar_pasar_errores_y_respuestas_sin_cuerpo() {
         assert!(aplicar_envelope(
-            "/api/v2/scheduling/citas",
+            "/api/v2/orders/pedidos",
             "GET",
             StatusCode::BAD_REQUEST,
             br#"{"codigo":"VALIDACION"}"#
         )
         .is_none());
         assert!(aplicar_envelope(
-            "/api/v2/scheduling/citas",
+            "/api/v2/orders/pedidos",
             "DELETE",
             StatusCode::NO_CONTENT,
             b""
