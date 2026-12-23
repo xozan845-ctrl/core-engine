@@ -54,6 +54,8 @@ reescritura y sus invariantes están en
 | `PROXY_UPSTREAM_TIMEOUT_MS` | No | `30000` | Timeout por defecto de la llamada al servicio destino |
 | `PROXY_UPSTREAM_TIMEOUTS_MS` | No | — | JSON `{destino: ms}` con overrides de timeout; un destino desconocido o un valor cero falla al arrancar |
 | `PROXY_RETRIES` | No | `1` | Reintentos para métodos idempotentes ante fallo de conexión (`0`–`3`) |
+| `BODY_TIMEOUT_MS` | No | `15000` | Timeout para leer el cuerpo de la petición antes de responder `408 SOLICITUD_TIMEOUT` (`1`–`600000`) |
+| `MAX_BODY_BYTES` | No | `2097152` | Tamaño máximo del cuerpo en bytes, validado por `Content-Length` y por tamaño real (`1`–`104857600`); excederlo responde `413 HTTP_413` |
 | `CIRCUIT_BREAKER_ENABLED` | No | `true` | `false` desactiva el circuit breaker (interruptor de emergencia) |
 | `CIRCUIT_BREAKER_FAILURES` | No | `5` | Fallos de transporte consecutivos para abrir un destino (`1`–`100`) |
 | `CIRCUIT_BREAKER_COOLDOWN_MS` | No | `30000` | Ventana abierta antes de permitir una sonda semiabierta |
@@ -127,6 +129,22 @@ Microservicio destino
 4. Correlación: `x-request-id` se propaga o se crea.
 5. Proxy y autenticación.
 6. Métricas, correlación, CORS y cabeceras de seguridad en la respuesta.
+
+### Validación de entrada en el borde
+
+- La ruta se valida antes de evaluar política, autenticación o destino. Se
+  rechazan con `400 RUTA_INVALIDA` los segmentos `..` (incluido `%2e%2e`),
+  `%2f`/`%2F`, `%5c`/`%5C`, `//` y `\`. El percent-encoding legítimo (`%20`,
+  `%C3%A9`, `%2D`, etc.) se conserva sin decodificar.
+- `x-request-id` entrante solo se acepta si es ASCII imprimible (`0x20`–`0x7E`)
+  de hasta 128 bytes; si falta o es inválido se genera un UUID v4.
+- Para métodos con cuerpo, la lectura tiene timeout `BODY_TIMEOUT_MS`
+  (`408 SOLICITUD_TIMEOUT` si se agota) y un error de lectura responde
+  `400 SOLICITUD_INVALIDA`. El límite `MAX_BODY_BYTES` se comprueba primero
+  contra `Content-Length` y luego contra el tamaño real (`413 HTTP_413`).
+- Los claims de identidad no ASCII o de control se codifican en
+  percent-encoding al construir las cabeceras internas hacia el upstream; no
+  se omiten en silencio.
 
 ---
 
@@ -380,11 +398,14 @@ Con detalles opcionales:
 
 | Código | HTTP | Cuándo |
 |---|---|---|
+| `SOLICITUD_INVALIDA` | 400 | Error al leer el cuerpo de la petición |
+| `RUTA_INVALIDA` | 400 | Ruta con `..`, separadores codificados (`%2f`/`%5c`), `//` o `\` |
 | `NO_AUTORIZADO` | 401 | Sin token, token inválido/expirado o refresh usado como acceso |
 | `ACCESO_DENEGADO` | 403 | Rol sin permiso o ruta deny-by-default |
 | `NO_ENCONTRADO` | 404 | Ruta fuera de `/api/v2`, sin destino o diagnóstico oculto |
+| `SOLICITUD_TIMEOUT` | 408 | La lectura del cuerpo superó `BODY_TIMEOUT_MS` |
 | `DEMASIADAS_PETICIONES` | 429 | Rate limit |
-| `HTTP_413` | 413 | Cuerpo demasiado grande al bufferizar |
+| `HTTP_413` | 413 | Cuerpo demasiado grande al bufferizar (`MAX_BODY_BYTES`) |
 | `CIRCUITO_ABIERTO` | 503 | Circuit breaker abierto; incluye `Retry-After` |
 | `DESTINO_TIMEOUT` | 504 | Upstream sin respuesta en el timeout del destino |
 | `DESTINO_NO_DISPONIBLE` | 502 | Error de conexión con upstream |
