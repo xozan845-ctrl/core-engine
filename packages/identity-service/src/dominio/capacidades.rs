@@ -16,6 +16,7 @@ use serde_json::Value;
 use sqlx::Row;
 use std::sync::Arc;
 
+mod acceso;
 mod addons;
 use addons::negocio_entitulado;
 pub(crate) use addons::recalcular_empresa_capacidades;
@@ -127,7 +128,7 @@ impl Capacidades {
         actor: &UsuarioContexto,
     ) -> Result<Manifiesto, ApiError> {
         validar_empresa(empresa_id)?;
-        self.validar_acceso(empresa_id, actor).await?;
+        self.validar_miembro_empresa(empresa_id, actor).await?;
         self.manifiesto_de(empresa_id, None).await
     }
 
@@ -141,7 +142,7 @@ impl Capacidades {
     ) -> Result<Manifiesto, ApiError> {
         validar_empresa(empresa_id)?;
         validar_negocio(negocio_id)?;
-        self.validar_acceso_negocio(empresa_id, negocio_id, actor, "capacidades.leer")
+        self.validar_miembro_negocio(empresa_id, negocio_id, actor)
             .await?;
         self.manifiesto_de(empresa_id, Some(negocio_id)).await
     }

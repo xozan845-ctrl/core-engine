@@ -112,6 +112,10 @@ pub fn politicas() -> &'static [Politica] {
             p(r"^/api/v2/empresas/[^/]+/eliminacion$", &["GET", "POST", "DELETE"], Some(vec![SUPER_ADMIN, ADMIN])),
             p(r"^/api/v2/empresas/[^/]+/tipo$", &["PATCH"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
             p(r"^/api/v2/empresas/[^/]+/vendedores$", &["POST", "GET"], Some(vec![EMPRESARIO])),
+            // El manifiesto de features es necesario para la navegación del
+            // personal invitado; identity-service valida la membresía activa.
+            p(r"^/api/v2/empresas/[^/]+/features$", &["GET"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
+            p(r"^/api/v2/empresas/[^/]+/negocios/[^/]+/features$", &["GET"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
             // La capacidad fina por negocio se valida en identity-service.
             p(r"^/api/v2/empresas/[^/]+/negocios/[^/]+/capacidades(/|$)", &["GET", "PATCH"], Some(todos.clone())),
             p(r"^/api/v2/empresas/[^/]+/negocios(/|$)", &["GET", "POST"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
@@ -395,6 +399,21 @@ mod tests {
             encontrar_politica("/api/v2/empresas/e-1/negocios/n-1/capacidades", "PATCH")
                 .expect("capacidades negocio");
         assert_eq!(capacidades.roles.as_ref().map(Vec::len), Some(ROLES.len()));
+        let features_empresa =
+            encontrar_politica("/api/v2/empresas/e-1/features", "GET").expect("features empresa");
+        assert!(features_empresa
+            .roles
+            .as_deref()
+            .unwrap_or(&[])
+            .contains(&OPERATIVO));
+        let features_negocio =
+            encontrar_politica("/api/v2/empresas/e-1/negocios/n-1/features", "GET")
+                .expect("features negocio");
+        assert!(features_negocio
+            .roles
+            .as_deref()
+            .unwrap_or(&[])
+            .contains(&OPERATIVO));
         let plan =
             encontrar_politica("/api/v2/plataforma/suscripciones", "POST").expect("plataforma");
         assert_eq!(plan.roles, Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO]));
