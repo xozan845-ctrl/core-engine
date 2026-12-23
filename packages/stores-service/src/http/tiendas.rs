@@ -83,7 +83,14 @@ pub async fn mi_tienda(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    let usuario = autorizar(&state, &headers, ROLES_SOLO_VENDEDOR, &[], &[]).await?;
+    let usuario = autorizar(
+        &state,
+        &headers,
+        ROLES_SOLO_VENDEDOR,
+        &["tiendas.leer"],
+        &[],
+    )
+    .await?;
     let tienda = state
         .tiendas()?
         .de_vendedor(&usuario.user_id)
