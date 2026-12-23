@@ -74,19 +74,35 @@ async fn metrics(State(state): State<AppState>) -> impl IntoResponse {
     )
 }
 
+fn readiness_cacheado(state: &AppState) -> Option<readiness::EstadoReadiness> {
+    let cache = state.ready_cache.lock().expect("ready cache");
+    cache
+        .as_ref()
+        .filter(|(expira, _)| *expira > Instant::now())
+        .map(|(_, estado)| estado.clone())
+}
+
 async fn ready(State(state): State<AppState>) -> Response {
-    let ahora = Instant::now();
-    let cacheado = {
-        let cache = state.ready_cache.lock().expect("ready cache");
-        cache
-            .as_ref()
-            .filter(|(expira, _)| *expira > ahora)
-            .map(|(_, estado)| estado.clone())
-    };
-    let estado = match cacheado {
-        Some(estado) => estado,
-        None => {
-            let estado = readiness::evaluar(&state.config, 1500).await;
+    let estado = if let Some(cacheado) = readiness_cacheado(&state) {
+        cacheado
+    } else {
+        let _vuelo = state.ready_lock.lock().await;
+        if let Some(cacheado) = readiness_cacheado(&state) {
+            cacheado
+        } else {
+            let inicio = Instant::now();
+            let estado = readiness::evaluar(&state.config, &state.http, 1500).await;
+            let duracion_ms = inicio.elapsed().as_millis() as u64;
+            logs::info(
+                &state.config.servicio,
+                crate::campos! {
+                    "msg": "readiness evaluada",
+                    "evento": "READINESS",
+                    "status": estado.status.clone(),
+                    "duracion_ms": duracion_ms,
+                    "servicios": estado.servicios.len(),
+                },
+            );
             *state.ready_cache.lock().expect("ready cache") = Some((
                 Instant::now() + Duration::from_millis(state.config.ready_cache_ms),
                 estado.clone(),

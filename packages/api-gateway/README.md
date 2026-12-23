@@ -429,9 +429,14 @@ cuerpo y status), de modo que el contrato de dominio se mantiene.
 ## 11. Readiness agregada
 
 `GET /ready` consulta **en paralelo** (`futures_util::future::join_all`) el
-`GET http://<servicio>-service:<puerto>/ready` de los servicios downstream, con
-timeout de **1500 ms** por servicio, y cachea el resultado `READY_CACHE_MS`. La
-lista viva es `readiness.rs` (`SERVICIOS_PRODUCCION` / `SERVICIOS_STAGE`).
+`GET <url-del-destino>/ready` de los servicios downstream, reutilizando el
+`reqwest::Client` de `AppState`, con timeout de **1500 ms** por servicio. La
+lista y las URLs se derivan de `proxy::destinos(config)` (sin una segunda lista
+hardcodeada) y el resultado se cachea `READY_CACHE_MS`. Las peticiones
+concurrentes que llegan con la caché vencida se serializan con un lock
+*single-flight*: solo una ejecuta el fan-out y las demás esperan y reutilizan el
+resultado cacheado. Cada evaluación registra un log JSON `READINESS` con
+`status`, `duracion_ms` y cantidad de servicios.
 
 - La plataforma tiene **15 servicios desplegables**: el `api-gateway` y 14
   servicios downstream (`identity`, `item`, `inventory`, `pricing`, `stores`,
@@ -520,7 +525,8 @@ Cobertura de los casos de borde:
   sin `kid`.
 - `rate_limit`: ventana, agotamiento, aislamiento por IP y clasificación de
   login/media.
-- `readiness`: selección de lista por entorno y mapeo a HTTP.
+- `readiness`: derivación de servicios desde `proxy::destinos`, misma lista en
+  stage/producción, sondeos a `/ready`, single-flight/caché y mapeo a HTTP.
 - `diagnostics`: cierre de `/ready`, `/metrics`, `/docs`; `health` siempre
   abierto.
 - `proxy`: enrutado por servicio y método, prioridad de `logistics` sobre
@@ -595,8 +601,9 @@ hay que reconstruir la imagen**; en CI lo verifica el gate G-8.
 - **Reintentos solo de transporte idempotente**: no cubren `5xx` de aplicación
   ni `POST`/`PATCH`; la idempotencia de negocio sigue viviendo en cada
   servicio (`Idempotency-Key`).
-- **Readiness con lista hardcodeada** (aunque ya se evalúa en paralelo); un
-  servicio nuevo exige tocar `readiness.rs`.
+- **Readiness derivada de destinos**: un servicio nuevo se incorpora al
+  configurar su `Destino` y URL en `proxy`/entorno; la lista se actualiza sin
+  duplicarla en `readiness.rs`.
 - La autenticación solo entiende HS256 y el payload de `identity`; la rotación
   de claves usa `kid` + `JWT_KEYS`/`JWT_ACTIVE_KID`, sin JWKS ni algoritmos
   asimétricos.

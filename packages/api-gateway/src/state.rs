@@ -18,6 +18,9 @@ pub struct AppState {
     pub http: reqwest::Client,
     pub destinos: Arc<Vec<Destino>>,
     pub ready_cache: Arc<Mutex<Option<(Instant, EstadoReadiness)>>>,
+    /// Serializa la evaluación de readiness para que varias peticiones
+    /// concurrentes compartan un único fan-out (single-flight).
+    pub ready_lock: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl AppState {
@@ -45,6 +48,7 @@ impl AppState {
             http,
             destinos,
             ready_cache: Arc::new(Mutex::new(None)),
+            ready_lock: Arc::new(tokio::sync::Mutex::new(())),
         }
     }
 }
