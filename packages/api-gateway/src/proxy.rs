@@ -4,6 +4,7 @@ use crate::auth::aplicar_auth;
 use crate::circuit_breaker::Permiso;
 use crate::config::Config;
 use crate::errors::ApiError;
+use crate::logs;
 use crate::policy::encontrar_politica;
 use crate::rate_limit::{es_media_publica, ip_cliente};
 use crate::state::AppState;
@@ -358,10 +359,34 @@ pub async fn reenviar(State(state): State<AppState>, request: Request) -> Respon
         politica,
         &state.config.jwt_claves,
     ) {
-        Ok(auth) => auth,
-        Err(error) => return error.into_response(),
+        Ok(auth) => {
+            logs::registrar_identidad(
+                auth.get("x-user-id").map(String::as_str),
+                auth.get("x-user-rol").map(String::as_str),
+                auth.get(crate::auth::TENANT_HEADER).map(String::as_str),
+            );
+            auth
+        }
+        Err(error) => {
+            logs::warn(
+                &state.config.servicio,
+                crate::campos! {
+                    "msg": "autenticacion rechazada",
+                    "evento": "AUTENTICACION_RECHAZADA",
+                    "codigo": error.codigo.clone(),
+                },
+            );
+            return error.into_response();
+        }
     };
     let Some(destino) = encontrar_destino(&state.destinos, &ruta, metodo.as_str()) else {
+        logs::warn(
+            &state.config.servicio,
+            crate::campos! {
+                "msg": "ruta sin destino",
+                "evento": "DESTINO_NO_ENCONTRADO",
+            },
+        );
         return ApiError::nueva(
             "NO_ENCONTRADO",
             format!("No existe ruta {} {}.", metodo, ruta),
@@ -369,6 +394,7 @@ pub async fn reenviar(State(state): State<AppState>, request: Request) -> Respon
         )
         .into_response();
     };
+    logs::registrar_destino(destino.nombre);
     let es_media = es_media_publica(metodo.as_str(), &ruta);
     let ip_cliente = ip_cliente(request.headers(), state.config.confiar_en_forwarded);
     let cuerpo = if matches!(metodo, Method::GET | Method::HEAD | Method::OPTIONS) {
@@ -427,6 +453,15 @@ pub async fn reenviar(State(state): State<AppState>, request: Request) -> Respon
     let timeout_ms = state.config.timeout_para(destino.nombre);
     let timeout = Duration::from_millis(timeout_ms);
     if let Permiso::Rechazado { reintento_en_seg } = state.circuito.permitir(destino.nombre) {
+        logs::warn(
+            &state.config.servicio,
+            crate::campos! {
+                "msg": "circuito abierto; peticion rechazada",
+                "evento": "CIRCUITO_ABIERTO",
+                "destino": destino.nombre,
+                "reintente_en_seg": reintento_en_seg,
+            },
+        );
         let mut response = ApiError::nueva(
             "CIRCUITO_ABIERTO",
             "El servicio de destino esta temporalmente fuera de servicio; intente de nuevo en unos segundos.",
@@ -459,6 +494,16 @@ pub async fn reenviar(State(state): State<AppState>, request: Request) -> Respon
                 state
                     .metrics
                     .incrementar_contador("core_engine_gateway_upstream_retries_total");
+                logs::warn(
+                    &state.config.servicio,
+                    crate::campos! {
+                        "msg": "reintento de peticion idempotente",
+                        "evento": "REINTENTO",
+                        "destino": destino.nombre,
+                        "intento": intento,
+                        "max_reintentos": reintentos,
+                    },
+                );
                 tokio::time::sleep(RETRY_BACKOFF).await;
             }
             Err(error) => break Err(error),
@@ -492,6 +537,15 @@ pub async fn reenviar(State(state): State<AppState>, request: Request) -> Respon
         }
         Err(error) if error.is_timeout() => {
             state.circuito.registrar_fallo(destino.nombre);
+            logs::error(
+                &state.config.servicio,
+                crate::campos! {
+                    "msg": "timeout del servicio destino",
+                    "evento": "DESTINO_TIMEOUT",
+                    "destino": destino.nombre,
+                    "timeout_ms": timeout_ms,
+                },
+            );
             ApiError::nueva(
                 "DESTINO_TIMEOUT",
                 format!("El servicio de destino no respondio en {timeout_ms} ms."),
@@ -505,6 +559,15 @@ pub async fn reenviar(State(state): State<AppState>, request: Request) -> Respon
         }
         Err(_) => {
             state.circuito.registrar_fallo(destino.nombre);
+            logs::error(
+                &state.config.servicio,
+                crate::campos! {
+                    "msg": "servicio destino no disponible",
+                    "evento": "DESTINO_NO_DISPONIBLE",
+                    "destino": destino.nombre,
+                    "motivo": "transporte",
+                },
+            );
             ApiError::nueva(
                 "DESTINO_NO_DISPONIBLE",
                 "El servicio de destino no esta disponible.",
