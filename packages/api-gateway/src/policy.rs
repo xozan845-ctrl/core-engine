@@ -222,6 +222,39 @@ pub fn encontrar_politica(ruta: &str, metodo: &str) -> Option<&'static Politica>
     })
 }
 
+fn regex_a_etiqueta(patron: &str) -> String {
+    static GRUPO: OnceLock<Regex> = OnceLock::new();
+    let mut etiqueta = patron.trim_start_matches('^').to_string();
+    etiqueta = etiqueta.replace("(/|$)", "/*");
+    if let Some(sin_fin) = etiqueta.strip_suffix('$') {
+        etiqueta = sin_fin.to_string();
+    }
+    etiqueta = etiqueta.replace("[^/]+", ":id");
+    let grupo = GRUPO.get_or_init(|| Regex::new(r"\([^()]*\)").expect("regex de grupo"));
+    etiqueta = grupo.replace_all(&etiqueta, ":param").to_string();
+    etiqueta = etiqueta.replace("\\.", ".");
+    if etiqueta.ends_with('/') {
+        etiqueta.push('*');
+    }
+    etiqueta
+}
+
+/// Etiqueta canónica de una política explícita. El catch-all deny-by-default
+/// devuelve `None` para que el borde use un label fijo.
+pub fn etiqueta_de_politica(politica: &Politica) -> Option<String> {
+    if politica.patron.as_str() == "^/api/v2/" {
+        return None;
+    }
+    Some(regex_a_etiqueta(politica.patron.as_str()))
+}
+
+/// Etiqueta estable de una ruta `/api/v2/**` que coincide con una política
+/// explícita; `None` si cae en el catch-all o no pertenece a `/api/v2`.
+pub fn etiqueta_ruta(ruta: &str, metodo: &str) -> Option<String> {
+    let politica = encontrar_politica(ruta, metodo)?;
+    etiqueta_de_politica(politica)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -252,6 +285,52 @@ mod tests {
                 .map(Vec::len),
             Some(0)
         );
+    }
+
+    #[test]
+    fn debe_generar_etiquetas_de_ruta_estables_y_acotadas() {
+        let uuid = "123e4567-e89b-12d3-a456-426614174000";
+        for ruta in [
+            "/api/v2/orders/123/estado".to_string(),
+            "/api/v2/orders/abc/estado".to_string(),
+            format!("/api/v2/orders/{uuid}/estado"),
+        ] {
+            assert_eq!(
+                etiqueta_ruta(&ruta, "PATCH").as_deref(),
+                Some("/api/v2/orders/:id/estado")
+            );
+        }
+        assert_eq!(
+            etiqueta_ruta("/api/v2/tiendas/mi-tienda", "GET").as_deref(),
+            Some("/api/v2/tiendas/:id")
+        );
+        assert_eq!(
+            etiqueta_ruta("/api/v2/tiendas/mi-tienda/tema.css", "GET").as_deref(),
+            Some("/api/v2/tiendas/:id/tema.css")
+        );
+        assert_eq!(
+            etiqueta_ruta("/api/v2/catalog/items/abc", "GET").as_deref(),
+            Some("/api/v2/catalog/items/*")
+        );
+        assert_eq!(
+            etiqueta_ruta("/api/v2/empresas/e-1/negocios", "GET").as_deref(),
+            Some("/api/v2/empresas/:id/negocios/*")
+        );
+        assert_eq!(etiqueta_ruta("/api/v2/ruta-inexistente", "GET"), None);
+        for indice in 0..10_000 {
+            let ruta = format!("/api/v2/desconocido-{indice}/{:x}", indice * 7919);
+            assert_eq!(etiqueta_ruta(&ruta, "GET"), None);
+        }
+        for politica in politicas() {
+            if let Some(etiqueta) = etiqueta_de_politica(politica) {
+                for prohibido in ["[^/]", "(", ")", "^", "$", "\\"] {
+                    assert!(
+                        !etiqueta.contains(prohibido),
+                        "etiqueta con sintaxis regex: {etiqueta}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
