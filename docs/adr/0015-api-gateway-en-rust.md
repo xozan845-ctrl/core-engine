@@ -27,14 +27,18 @@ seguridad:
 - Inyecta la identidad (`x-user-*`, `x-tenant`, `x-user-personal`,
   `x-user-participacion`, `x-user-rol-empresa`) y no reenvía cabeceras internas
   del cliente (R-GW-3 / R-DS-5).
-- Enruta a once destinos por patrón y método, con timeout de 30 s y streaming
-  binario para media pública.
-- Aplica CORS por whitelist, cabeceras de hardening, rate limit por IP
-  (300/min global, 10/min login y `/ready`) y correlación `x-request-id`.
-- Cierra `/ready`, `/docs`, `/docs-json`, `/docs-yaml` y `/metrics` con
+- Enruta a los 14 servicios downstream (15 servicios desplegables con el
+  gateway, incluidos `analytics-service` y `notifications-service`) por patrón
+  y método, con timeout de 30 s y streaming binario para media pública.
+- Aplica CORS por whitelist, cabeceras de hardening, rate limit por IP y cubo
+  (`global`, `login`, `onboarding`, `ready`, cubos de registro/recuperación/
+  verificación de correo) con límites y ventana configurables, además de un
+  límite post-auth por `x-user-id`, y correlación `x-request-id`.
+- Cierra `/ready`, `/docs` (página embebida con assets locales y CSP propia),
+  `/docs/assets/*`, `/docs-json`, `/docs-yaml` y `/metrics` con
   `x-internal-key` salvo que el entorno los declare públicos (ADR-0005).
-- Agrega readiness de los servicios desplegados por entorno (R-CD-12) y expone
-  `/health` y `/metrics`.
+- Agrega readiness de los servicios desplegados consultando su `/ready` en
+  paralelo (R-CD-12) y expone `/health` y `/metrics`.
 
 El contrato HTTP agregado vive en `docs/api/core-engine.openapi.json` y no
 cambia con esta decisión.
@@ -49,17 +53,17 @@ cambia con esta decisión.
 | Autenticación | HS256 con `JWT_SECRET`; `tipo=access`; 401 sin token o token inválido; 403 por rol insuficiente |
 | Políticas | misma tabla y orden de primera coincidencia; deny-by-default en `/api/v2/`; rutas públicas explícitas |
 | Identidad | mismas cabeceras inyectadas; el cliente no puede colar `x-user-*`, `x-tenant`, `x-user-personal`, `x-user-participacion`, `x-user-rol-empresa` ni `x-internal-key` |
-| Enrutado | mismos destinos, patrones y métodos (Tabla 21); `logistics` antes del catch-all de `orders` |
+| Enrutado | mismos 14 destinos downstream (15 servicios desplegables con el gateway), patrones y métodos (Tabla 21); `logistics` antes del catch-all de `orders` |
 | Proxy | query conservada, redirects manuales (301 de slug con `Location`), timeout configurable, 504 `DESTINO_TIMEOUT` y 502 `DESTINO_NO_DISPONIBLE` |
 | Media pública | solo `GET`/`HEAD` sobre `/api/v2/storage/public/objetos/<uuid>`; `Range` y streaming sin decodificar |
-| Borde | CORS por whitelist sin credenciales; cabeceras de hardening A05; rate limit por IP y cubo |
+| Borde | CORS por whitelist sin credenciales; cabeceras de hardening A05; rate limit por IP/cubo configurable y límite post-auth por usuario |
 | Diagnóstico | `/health` y `/version` públicos; `/ready`, `/docs*` y `/metrics` con clave interna salvo `READY_PUBLIC`/`DIAGNOSTICOS_PUBLICOS` |
-| Readiness | lista por `ENTORNO` (`stage`/`staging` añade `commissions`); `200` solo si todos responden `ok`; caché `READY_CACHE_MS` |
-| Runtime | puerto 3000; mismas variables de entorno; fail-fast sin `JWT_SECRET` en producción |
+| Readiness | 15 servicios desplegables (gateway + 14 downstream); consulta en paralelo el `/ready` de los 14 downstream (misma lista en `stage`/`staging` y producción); `200` solo si todos responden `ok`; caché `READY_CACHE_MS` |
+| Runtime | puerto real 8080 en imagen/compose (`PORT=8080`, `EXPOSE 8080`, `service.json`); `PUERTO_GATEWAY=3000` queda como fallback si falta `PORT`; fail-fast sin `JWT_SECRET` en producción |
 
 ### 2. Implementación destino
 
-- Crate `packages/api-gateway/rust/` con binario `api-gateway`.
+- Crate `packages/api-gateway/` con binario `api-gateway`.
 - `axum` + `tokio`, `reqwest` (rustls, streaming), `jsonwebtoken`, `regex`,
   `serde`, `uuid`, `thiserror`.
 - Capas: `config.rs` (entorno), `auth.rs` (JWT y contexto), `policy.rs`
@@ -67,9 +71,11 @@ cambia con esta decisión.
   `diagnostics.rs`, `readiness.rs`, `metrics.rs`, `state.rs` y `http/mod.rs`
   (router y middleware de borde).
 - Estado explícito con `Arc` (equivalente a la DI de NestJS, R-MS-3).
-- `/docs` y `/docs-json` sirven el OpenAPI agregado versionado; `/docs-yaml`
-  responde el mismo documento con `content-type` YAML (YAML 1.2 es superconjunto
-  de JSON) para conservar la ruta protegida de ADR-0005.
+- `/docs` sirve una página embebida con assets locales (`include_str!` /
+  `include_bytes!`) y una CSP propia que no relaja la CSP global; `/docs-json`
+  sirve el OpenAPI agregado versionado y `/docs-yaml` responde el mismo
+  documento con `content-type` YAML (YAML 1.2 es superconjunto de JSON) para
+  conservar la ruta protegida de ADR-0005.
 
 ### 3. Verificación de paridad
 
