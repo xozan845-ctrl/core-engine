@@ -3,6 +3,7 @@
 use crate::config::Config;
 use crate::diagnostics;
 use crate::errors::ApiError;
+use crate::logs;
 use crate::metrics::Metrics;
 use crate::rate_limit::{es_login, es_media_publica, es_onboarding, ip_de, ResultadoLimite};
 use crate::readiness;
@@ -136,6 +137,67 @@ async fn pasarela(State(state): State<AppState>, request: Request) -> Response {
     .into_response()
 }
 
+fn request_id_de(headers: &HeaderMap) -> String {
+    headers
+        .get("x-request-id")
+        .and_then(|valor| valor.to_str().ok())
+        .filter(|valor| !valor.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| Uuid::new_v4().to_string())
+}
+
+fn registrar_acceso(
+    state: &AppState,
+    metodo: &Method,
+    ruta: &str,
+    status: u16,
+    duracion_ms: u64,
+    request_id: &str,
+) {
+    let campos = crate::campos! {
+        "msg": "peticion",
+        "request_id": request_id,
+        "metodo": metodo.as_str(),
+        "ruta": ruta,
+        "status": status,
+        "duration_ms": duracion_ms,
+    };
+    if status >= 500 {
+        logs::error(&state.config.servicio, campos);
+    } else if status >= 400 {
+        logs::warn(&state.config.servicio, campos);
+    } else {
+        logs::info(&state.config.servicio, campos);
+    }
+}
+
+/// Cierre único de toda respuesta del gateway: x-request-id, métrica RED,
+/// CORS, hardening y access log. También cubre OPTIONS, diagnósticos ocultos
+/// y 429.
+#[allow(clippy::too_many_arguments)]
+fn finalizar_respuesta(
+    state: &AppState,
+    mut response: Response,
+    metodo: &Method,
+    ruta: &str,
+    origen: Option<&str>,
+    request_id: &str,
+    inicio: Instant,
+) -> Response {
+    let status = response.status().as_u16();
+    let duracion_ms = inicio.elapsed().as_millis() as u64;
+    state
+        .metrics
+        .registrar_peticion(metodo.as_str(), ruta, status, duracion_ms);
+    if let Ok(valor) = HeaderValue::from_str(request_id) {
+        response.headers_mut().insert("x-request-id", valor);
+    }
+    aplicar_cors(response.headers_mut(), &state.config, origen);
+    aplicar_seguridad(response.headers_mut());
+    registrar_acceso(state, metodo, ruta, status, duracion_ms, request_id);
+    response
+}
+
 /// Middleware de borde: CORS, seguridad, diagnóstico, rate limit, correlación y
 /// métricas. No modifica el cuerpo de las respuestas proxificadas.
 async fn borde(State(state): State<AppState>, mut request: Request, next: Next) -> Response {
@@ -146,25 +208,42 @@ async fn borde(State(state): State<AppState>, mut request: Request, next: Next) 
         .get(header::ORIGIN)
         .and_then(|valor| valor.to_str().ok())
         .map(str::to_string);
+    let inicio = Instant::now();
+    let request_id = request_id_de(request.headers());
+    if let Ok(valor) = HeaderValue::from_str(&request_id) {
+        request.headers_mut().insert("x-request-id", valor);
+    }
 
     if metodo == Method::OPTIONS {
         let mut response = Response::new(Body::empty());
         *response.status_mut() = StatusCode::NO_CONTENT;
-        aplicar_cors(response.headers_mut(), &state.config, origen.as_deref());
-        aplicar_seguridad(response.headers_mut());
-        return response;
+        return finalizar_respuesta(
+            &state,
+            response,
+            &metodo,
+            &ruta,
+            origen.as_deref(),
+            &request_id,
+            inicio,
+        );
     }
 
     if !diagnostics::autorizado(request.headers(), &ruta, &state.config) {
-        let mut response = ApiError::nueva(
+        let response = ApiError::nueva(
             "NO_ENCONTRADO",
             format!("No existe ruta {} {}.", metodo, ruta),
             StatusCode::NOT_FOUND,
         )
         .into_response();
-        aplicar_cors(response.headers_mut(), &state.config, origen.as_deref());
-        aplicar_seguridad(response.headers_mut());
-        return response;
+        return finalizar_respuesta(
+            &state,
+            response,
+            &metodo,
+            &ruta,
+            origen.as_deref(),
+            &request_id,
+            inicio,
+        );
     }
 
     if !es_media_publica(metodo.as_str(), &ruta) {
@@ -213,36 +292,29 @@ async fn borde(State(state): State<AppState>, mut request: Request, next: Next) 
                 response
                     .headers_mut()
                     .insert("x-ratelimit-remaining", HeaderValue::from_static("0"));
-                aplicar_cors(response.headers_mut(), &state.config, origen.as_deref());
-                aplicar_seguridad(response.headers_mut());
-                return response;
+                return finalizar_respuesta(
+                    &state,
+                    response,
+                    &metodo,
+                    &ruta,
+                    origen.as_deref(),
+                    &request_id,
+                    inicio,
+                );
             }
         }
     }
 
-    let request_id = request
-        .headers()
-        .get("x-request-id")
-        .and_then(|valor| valor.to_str().ok())
-        .map(str::to_string)
-        .unwrap_or_else(|| Uuid::new_v4().to_string());
-    if let Ok(valor) = HeaderValue::from_str(&request_id) {
-        request.headers_mut().insert("x-request-id", valor);
-    }
-    let inicio = Instant::now();
-    let mut response = next.run(request).await;
-    state.metrics.registrar_peticion(
-        metodo.as_str(),
+    let response = next.run(request).await;
+    finalizar_respuesta(
+        &state,
+        response,
+        &metodo,
         &ruta,
-        response.status().as_u16(),
-        inicio.elapsed().as_millis() as u64,
-    );
-    if let Ok(valor) = HeaderValue::from_str(&request_id) {
-        response.headers_mut().insert("x-request-id", valor);
-    }
-    aplicar_cors(response.headers_mut(), &state.config, origen.as_deref());
-    aplicar_seguridad(response.headers_mut());
-    response
+        origen.as_deref(),
+        &request_id,
+        inicio,
+    )
 }
 
 fn aplicar_seguridad(headers: &mut HeaderMap) {
@@ -444,5 +516,125 @@ mod tests {
             con_clave.status(),
             StatusCode::OK | StatusCode::SERVICE_UNAVAILABLE
         ));
+    }
+
+    #[tokio::test]
+    async fn debe_finalizar_429_404_y_options_con_request_id_y_metrica() {
+        let mut config = config();
+        config.cors_origins = vec!["https://a.test".into()];
+        config.identity_url = "http://127.0.0.1:9".into();
+        config.proxy_timeout_ms = 200;
+        config.proxy_reintentos = 0;
+        let app = build_router(estado_de_prueba(config));
+
+        let options = app
+            .clone()
+            .oneshot(
+                HttpRequest::builder()
+                    .method("OPTIONS")
+                    .uri("/api/v2/auth/login")
+                    .header("origin", "https://a.test")
+                    .header("x-request-id", "req-options")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(options.status(), StatusCode::NO_CONTENT);
+        assert_eq!(
+            options
+                .headers()
+                .get("x-request-id")
+                .and_then(|valor| valor.to_str().ok()),
+            Some("req-options")
+        );
+        assert_eq!(
+            options
+                .headers()
+                .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                .and_then(|valor| valor.to_str().ok()),
+            Some("https://a.test")
+        );
+        assert_eq!(
+            options
+                .headers()
+                .get("content-security-policy")
+                .and_then(|valor| valor.to_str().ok()),
+            Some("default-src 'none'; frame-ancestors 'none'")
+        );
+
+        let oculto = app
+            .clone()
+            .oneshot(
+                HttpRequest::get("/docs")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(oculto.status(), StatusCode::NOT_FOUND);
+        let request_id_404 = oculto
+            .headers()
+            .get("x-request-id")
+            .and_then(|valor| valor.to_str().ok())
+            .expect("request id generado")
+            .to_string();
+        assert_eq!(request_id_404.len(), 36);
+        assert!(cuerpo(oculto).await.contains("NO_ENCONTRADO"));
+
+        let mut ultima = None;
+        for intento in 0..11 {
+            let response = app
+                .clone()
+                .oneshot(
+                    HttpRequest::builder()
+                        .method("POST")
+                        .uri("/api/v2/auth/login")
+                        .header("content-type", "application/json")
+                        .header("x-request-id", format!("req-{intento}"))
+                        .body(Body::empty())
+                        .expect("request"),
+                )
+                .await
+                .expect("response");
+            if intento == 10 {
+                ultima = Some(response);
+            }
+        }
+        let ultima = ultima.expect("respuesta 429");
+        assert_eq!(ultima.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(
+            ultima
+                .headers()
+                .get("x-request-id")
+                .and_then(|valor| valor.to_str().ok()),
+            Some("req-10")
+        );
+        assert!(ultima.headers().contains_key(header::RETRY_AFTER));
+        assert_eq!(
+            ultima
+                .headers()
+                .get("x-ratelimit-remaining")
+                .and_then(|valor| valor.to_str().ok()),
+            Some("0")
+        );
+        assert!(cuerpo(ultima).await.contains("DEMASIADAS_PETICIONES"));
+
+        let metrics = app
+            .oneshot(
+                HttpRequest::get("/metrics")
+                    .header("x-internal-key", "k")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(metrics.status(), StatusCode::OK);
+        let texto = cuerpo(metrics).await;
+        assert!(texto.contains("estado=\"204\""), "{texto}");
+        assert!(texto.contains("ruta=\"/api/v2/auth/login\""), "{texto}");
+        assert!(texto.contains("estado=\"404\""), "{texto}");
+        assert!(texto.contains("ruta=\"/docs\""), "{texto}");
+        assert!(texto.contains("estado=\"429\""), "{texto}");
     }
 }
