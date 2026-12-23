@@ -61,6 +61,67 @@ fn codificar_valor_cabecera(valor: &str) -> String {
     salida
 }
 
+fn es_hexadecimal(valor: &str) -> bool {
+    !valor.is_empty() && valor.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+/// Valida el formato W3C `version-trace_id-parent_id-flags` (versión 00).
+fn traceparent_valido(valor: &str) -> bool {
+    let partes: Vec<&str> = valor.split('-').collect();
+    if partes.len() != 4 {
+        return false;
+    }
+    partes[0].len() == 2
+        && es_hexadecimal(partes[0])
+        && partes[0].eq_ignore_ascii_case("00")
+        && partes[1].len() == 32
+        && es_hexadecimal(partes[1])
+        && !partes[1].bytes().all(|byte| byte == b'0')
+        && partes[2].len() == 16
+        && es_hexadecimal(partes[2])
+        && !partes[2].bytes().all(|byte| byte == b'0')
+        && partes[3].len() == 2
+        && es_hexadecimal(partes[3])
+}
+
+/// Propaga un `traceparent` válido o genera uno W3C nuevo.
+pub fn traceparent_de(headers: &HeaderMap) -> String {
+    if let Some(valor) = headers
+        .get("traceparent")
+        .and_then(|valor| valor.to_str().ok())
+        .map(str::trim)
+    {
+        if traceparent_valido(valor) {
+            return valor.to_ascii_lowercase();
+        }
+    }
+    let traza = Uuid::new_v4().simple().to_string();
+    let padre = Uuid::new_v4().simple().to_string();
+    format!("00-{traza}-{}-01", &padre[..16])
+}
+
+fn tracestate_valido(valor: &str) -> bool {
+    if valor.is_empty() || valor.len() > 512 {
+        return false;
+    }
+    if !valor.bytes().all(|byte| (0x20..=0x7E).contains(&byte)) {
+        return false;
+    }
+    valor.split(',').all(|entrada| {
+        let entrada = entrada.trim();
+        match entrada.split_once('=') {
+            Some((clave, valor)) => !clave.trim().is_empty() && !valor.trim().is_empty(),
+            None => false,
+        }
+    })
+}
+
+/// Propaga `tracestate` solo si es un valor ASCII imprimible y bien formado.
+pub fn tracestate_de(headers: &HeaderMap) -> Option<String> {
+    let valor = headers.get("tracestate")?.to_str().ok()?.trim();
+    tracestate_valido(valor).then(|| valor.to_string())
+}
+
 fn metodo_idempotente(metodo: &Method) -> bool {
     matches!(
         metodo.as_str(),
@@ -374,6 +435,8 @@ pub async fn reenviar(State(state): State<AppState>, request: Request) -> Respon
         .and_then(|valor| valor.to_str().ok())
         .map(str::to_string)
         .unwrap_or_else(|| format!("gw-{}", Uuid::new_v4()));
+    let traceparent = traceparent_de(request.headers());
+    let tracestate = tracestate_de(request.headers());
     let rango = request
         .headers()
         .get(header::RANGE)
@@ -530,7 +593,7 @@ pub async fn reenviar(State(state): State<AppState>, request: Request) -> Respon
         }
     };
 
-    let headers = match construir_cabeceras(
+    let mut headers = match construir_cabeceras(
         &request_id,
         es_media,
         &auth,
@@ -542,6 +605,14 @@ pub async fn reenviar(State(state): State<AppState>, request: Request) -> Respon
         Ok(headers) => headers,
         Err(error) => return error.into_response(),
     };
+    if let Ok(valor) = HeaderValue::from_str(&traceparent) {
+        headers.insert("traceparent", valor);
+    }
+    if let Some(tracestate) = tracestate.as_deref() {
+        if let Ok(valor) = HeaderValue::from_str(tracestate) {
+            headers.insert("tracestate", valor);
+        }
+    }
 
     let url = format!("{}{}", destino.url, ruta_query);
     let timeout_ms = state.config.timeout_para(destino.nombre);
@@ -783,6 +854,46 @@ mod tests {
             .expect_err("cabecera invalida");
         assert_eq!(error.codigo, "ERROR_INTERNO");
         assert_eq!(error.status, StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    #[test]
+    fn debe_propagar_o_generar_traceparent_y_tracestate_validos() {
+        let mut headers = HeaderMap::new();
+        let generado = traceparent_de(&headers);
+        assert!(traceparent_valido(&generado), "{generado}");
+        assert!(generado.starts_with("00-"), "{generado}");
+        assert!(generado.ends_with("-01"), "{generado}");
+        assert!(tracestate_de(&headers).is_none());
+
+        let valido = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+        let tracestate = "rojo=00f067aa0ba902b7,congo=t61rcWkgMzE";
+        headers.insert("traceparent", valido.parse().expect("traceparent"));
+        headers.insert("tracestate", tracestate.parse().expect("tracestate"));
+        assert_eq!(traceparent_de(&headers), valido);
+        assert_eq!(tracestate_de(&headers).as_deref(), Some(tracestate));
+
+        for invalido in [
+            "invalido",
+            "00-00000000000000000000000000000000-00f067aa0ba902b7-01",
+            "00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01",
+            "ff-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+            "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-1",
+        ] {
+            assert!(!traceparent_valido(invalido), "{invalido}");
+            let mut cabeceras = HeaderMap::new();
+            cabeceras.insert("traceparent", invalido.parse().expect("header"));
+            let nuevo = traceparent_de(&cabeceras);
+            assert!(traceparent_valido(&nuevo), "{nuevo}");
+            assert_ne!(nuevo, invalido);
+        }
+
+        let estado_largo = format!("a={}", "x".repeat(600));
+        for invalido in ["sin-igual", "clave=", "=valor", estado_largo.as_str()] {
+            assert!(!tracestate_valido(invalido), "{invalido}");
+            let mut cabeceras = HeaderMap::new();
+            cabeceras.insert("tracestate", invalido.parse().expect("header"));
+            assert!(tracestate_de(&cabeceras).is_none(), "{invalido}");
+        }
     }
 
     #[test]
