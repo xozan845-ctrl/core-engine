@@ -25,20 +25,10 @@ use uuid::Uuid;
 
 const OPENAPI: &str = include_str!("../../../../docs/api/core-engine.openapi.json");
 
-const DOCS_HTML: &str = r#"<!doctype html>
-<html lang="es">
-  <head>
-    <meta charset="utf-8" />
-    <title>Core Engine · API</title>
-    <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css" />
-  </head>
-  <body>
-    <div id="swagger-ui"></div>
-    <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
-    <script>window.ui = SwaggerUIBundle({ url: '/docs-json', dom_id: '#swagger-ui' });</script>
-  </body>
-</html>
-"#;
+const DOCS_HTML: &str = include_str!("assets/docs.html");
+const DOCS_CSS: &[u8] = include_bytes!("assets/docs.css");
+const DOCS_JS: &[u8] = include_bytes!("assets/docs.js");
+const CSP_DOCS: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'";
 
 pub fn build_router(state: AppState) -> Router {
     let router = Router::new()
@@ -47,6 +37,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/metrics", get(metrics))
         .route("/ready", get(ready))
         .route("/docs", get(docs))
+        .route("/docs/assets/docs.css", get(docs_css))
+        .route("/docs/assets/docs.js", get(docs_js))
         .route("/docs-json", get(docs_json))
         .route("/docs-yaml", get(docs_yaml))
         .fallback(pasarela)
@@ -111,6 +103,24 @@ async fn docs() -> Html<&'static str> {
     Html(DOCS_HTML)
 }
 
+async fn docs_css() -> Response {
+    let mut response = Response::new(Body::from(DOCS_CSS));
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/css; charset=utf-8"),
+    );
+    response
+}
+
+async fn docs_js() -> Response {
+    let mut response = Response::new(Body::from(DOCS_JS));
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/javascript; charset=utf-8"),
+    );
+    response
+}
+
 async fn docs_json() -> impl IntoResponse {
     (
         [(header::CONTENT_TYPE, "application/json; charset=utf-8")],
@@ -146,9 +156,15 @@ async fn pasarela(State(state): State<AppState>, request: Request) -> Response {
 /// explícita, se distingue entre ruta sin destino y ruta denegada por defecto.
 fn etiqueta_peticion(state: &AppState, ruta: &str, metodo: &str) -> String {
     match ruta {
-        "/health" | "/version" | "/ready" | "/metrics" | "/docs" | "/docs-json" | "/docs-yaml" => {
-            ruta.to_string()
-        }
+        "/health"
+        | "/version"
+        | "/ready"
+        | "/metrics"
+        | "/docs"
+        | "/docs/assets/docs.css"
+        | "/docs/assets/docs.js"
+        | "/docs-json"
+        | "/docs-yaml" => ruta.to_string(),
         _ if !ruta.starts_with("/api/v2/") => "/no-encontrado".to_string(),
         _ => match etiqueta_ruta(ruta, metodo) {
             Some(etiqueta) => etiqueta,
@@ -199,6 +215,15 @@ fn finalizar_respuesta(
     }
     aplicar_cors(response.headers_mut(), &state.config, origen);
     aplicar_seguridad(response.headers_mut());
+    if matches!(
+        ruta,
+        "/docs" | "/docs/assets/docs.css" | "/docs/assets/docs.js"
+    ) {
+        response.headers_mut().insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(CSP_DOCS),
+        );
+    }
     logs::acceso(
         &state.config.servicio,
         metodo.as_str(),
@@ -528,6 +553,118 @@ mod tests {
             .await
             .expect("response");
         assert_eq!(abierto.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn debe_servir_docs_embebidos_con_csp_propia_sin_relajar_csp_global() {
+        let app = build_router(estado_de_prueba(config()));
+
+        let oculto = app
+            .clone()
+            .oneshot(
+                HttpRequest::get("/docs/assets/docs.js")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(oculto.status(), StatusCode::NOT_FOUND);
+
+        let docs = app
+            .clone()
+            .oneshot(
+                HttpRequest::get("/docs")
+                    .header("x-internal-key", "k")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(docs.status(), StatusCode::OK);
+        let csp_docs = docs
+            .headers()
+            .get(header::CONTENT_SECURITY_POLICY)
+            .and_then(|valor| valor.to_str().ok())
+            .expect("csp docs")
+            .to_string();
+        assert!(csp_docs.contains("script-src 'self'"), "{csp_docs}");
+        assert!(csp_docs.contains("style-src 'self'"), "{csp_docs}");
+        assert!(csp_docs.contains("connect-src 'self'"), "{csp_docs}");
+        let html = cuerpo(docs).await;
+        assert!(html.contains("/docs/assets/docs.css"), "{html}");
+        assert!(html.contains("/docs/assets/docs.js"), "{html}");
+        assert!(html.contains("/docs-json"), "{html}");
+        assert!(!html.contains("unpkg.com"), "{html}");
+
+        let css = app
+            .clone()
+            .oneshot(
+                HttpRequest::get("/docs/assets/docs.css")
+                    .header("x-internal-key", "k")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(css.status(), StatusCode::OK);
+        assert!(css
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|valor| valor.to_str().ok())
+            .unwrap_or("")
+            .starts_with("text/css"));
+        assert_eq!(
+            css.headers()
+                .get(header::CONTENT_SECURITY_POLICY)
+                .and_then(|valor| valor.to_str().ok()),
+            Some(csp_docs.as_str())
+        );
+        let css_texto = cuerpo(css).await;
+        assert!(css_texto.contains(".operacion"), "{css_texto}");
+
+        let js = app
+            .clone()
+            .oneshot(
+                HttpRequest::get("/docs/assets/docs.js")
+                    .header("x-internal-key", "k")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(js.status(), StatusCode::OK);
+        assert!(js
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|valor| valor.to_str().ok())
+            .unwrap_or("")
+            .contains("javascript"));
+        assert_eq!(
+            js.headers()
+                .get(header::CONTENT_SECURITY_POLICY)
+                .and_then(|valor| valor.to_str().ok()),
+            Some(csp_docs.as_str())
+        );
+        let js_texto = cuerpo(js).await;
+        assert!(js_texto.contains("/docs-json"), "{js_texto}");
+        assert!(!js_texto.contains("eval("), "{js_texto}");
+
+        let health = app
+            .oneshot(
+                HttpRequest::get("/health")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(health.status(), StatusCode::OK);
+        assert_eq!(
+            health
+                .headers()
+                .get(header::CONTENT_SECURITY_POLICY)
+                .and_then(|valor| valor.to_str().ok()),
+            Some("default-src 'none'; frame-ancestors 'none'")
+        );
     }
 
     #[tokio::test]
