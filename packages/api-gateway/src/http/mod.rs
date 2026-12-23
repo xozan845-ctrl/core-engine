@@ -5,6 +5,8 @@ use crate::diagnostics;
 use crate::errors::ApiError;
 use crate::logs;
 use crate::metrics::Metrics;
+use crate::policy::etiqueta_ruta;
+use crate::proxy::encontrar_destino;
 use crate::rate_limit::{es_login, es_media_publica, es_onboarding, ip_de, ResultadoLimite};
 use crate::readiness;
 use crate::state::AppState;
@@ -137,6 +139,25 @@ async fn pasarela(State(state): State<AppState>, request: Request) -> Response {
     .into_response()
 }
 
+/// Etiqueta estable de métrica/log para una petición. Nunca usa la URL cruda:
+/// las rutas conocidas se derivan del patrón de política y, si no hay política
+/// explícita, se distingue entre ruta sin destino y ruta denegada por defecto.
+fn etiqueta_peticion(state: &AppState, ruta: &str, metodo: &str) -> String {
+    match ruta {
+        "/health" | "/version" | "/ready" | "/metrics" | "/docs" | "/docs-json" | "/docs-yaml" => {
+            ruta.to_string()
+        }
+        _ if !ruta.starts_with("/api/v2/") => "/no-encontrado".to_string(),
+        _ => match etiqueta_ruta(ruta, metodo) {
+            Some(etiqueta) => etiqueta,
+            None if encontrar_destino(&state.destinos, ruta, metodo).is_some() => {
+                "/no-autorizado".to_string()
+            }
+            None => "/no-encontrado".to_string(),
+        },
+    }
+}
+
 fn request_id_de(headers: &HeaderMap) -> String {
     headers
         .get("x-request-id")
@@ -180,6 +201,7 @@ fn finalizar_respuesta(
     mut response: Response,
     metodo: &Method,
     ruta: &str,
+    etiqueta: &str,
     origen: Option<&str>,
     request_id: &str,
     inicio: Instant,
@@ -188,7 +210,7 @@ fn finalizar_respuesta(
     let duracion_ms = inicio.elapsed().as_millis() as u64;
     state
         .metrics
-        .registrar_peticion(metodo.as_str(), ruta, status, duracion_ms);
+        .registrar_peticion(metodo.as_str(), etiqueta, status, duracion_ms);
     if let Ok(valor) = HeaderValue::from_str(request_id) {
         response.headers_mut().insert("x-request-id", valor);
     }
@@ -213,6 +235,7 @@ async fn borde(State(state): State<AppState>, mut request: Request, next: Next) 
     if let Ok(valor) = HeaderValue::from_str(&request_id) {
         request.headers_mut().insert("x-request-id", valor);
     }
+    let etiqueta = etiqueta_peticion(&state, &ruta, metodo.as_str());
 
     if metodo == Method::OPTIONS {
         let mut response = Response::new(Body::empty());
@@ -222,6 +245,7 @@ async fn borde(State(state): State<AppState>, mut request: Request, next: Next) 
             response,
             &metodo,
             &ruta,
+            &etiqueta,
             origen.as_deref(),
             &request_id,
             inicio,
@@ -240,6 +264,7 @@ async fn borde(State(state): State<AppState>, mut request: Request, next: Next) 
             response,
             &metodo,
             &ruta,
+            &etiqueta,
             origen.as_deref(),
             &request_id,
             inicio,
@@ -297,6 +322,7 @@ async fn borde(State(state): State<AppState>, mut request: Request, next: Next) 
                     response,
                     &metodo,
                     &ruta,
+                    &etiqueta,
                     origen.as_deref(),
                     &request_id,
                     inicio,
@@ -311,6 +337,7 @@ async fn borde(State(state): State<AppState>, mut request: Request, next: Next) 
         response,
         &metodo,
         &ruta,
+        &etiqueta,
         origen.as_deref(),
         &request_id,
         inicio,
@@ -516,6 +543,158 @@ mod tests {
             con_clave.status(),
             StatusCode::OK | StatusCode::SERVICE_UNAVAILABLE
         ));
+    }
+
+    #[test]
+    fn debe_etiquetar_rutas_sin_destino_o_denegadas_sin_usar_url_cruda() {
+        let state = estado_de_prueba(config());
+        assert_eq!(
+            etiqueta_peticion(&state, "/api/v2/ruta-inexistente/123", "GET"),
+            "/no-encontrado"
+        );
+        assert_eq!(
+            etiqueta_peticion(&state, "/api/v2/configuracion/otra-cosa", "GET"),
+            "/no-autorizado"
+        );
+        assert_eq!(
+            etiqueta_peticion(&state, "/api/v2/orders/123/estado", "PATCH"),
+            "/api/v2/orders/:id/estado"
+        );
+        assert_eq!(etiqueta_peticion(&state, "/salud", "GET"), "/no-encontrado");
+    }
+
+    #[tokio::test]
+    async fn debe_agrupar_variantes_de_orders_estado_en_una_sola_serie_metrica() {
+        let app = build_router(estado_de_prueba(config()));
+        let uuid = "123e4567-e89b-12d3-a456-426614174000";
+        for ruta in [
+            "/api/v2/orders/123/estado".to_string(),
+            "/api/v2/orders/abc/estado".to_string(),
+            format!("/api/v2/orders/{uuid}/estado"),
+        ] {
+            let response = app
+                .clone()
+                .oneshot(
+                    HttpRequest::builder()
+                        .method("PATCH")
+                        .uri(&ruta)
+                        .body(Body::empty())
+                        .expect("request"),
+                )
+                .await
+                .expect("response");
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        }
+        let metrics = app
+            .oneshot(
+                HttpRequest::get("/metrics")
+                    .header("x-internal-key", "k")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        let texto = cuerpo(metrics).await;
+        let lineas: Vec<_> = texto
+            .lines()
+            .filter(|linea| linea.starts_with("core_engine_http_requests_total{"))
+            .collect();
+        assert_eq!(lineas.len(), 1, "{texto}");
+        assert!(
+            lineas[0].contains("ruta=\"/api/v2/orders/:id/estado\""),
+            "{texto}"
+        );
+        assert!(lineas[0].ends_with(" 3"), "{texto}");
+        assert!(!texto.contains("orders/123"), "{texto}");
+        assert!(!texto.contains("orders/abc"), "{texto}");
+        assert!(!texto.contains(uuid), "{texto}");
+    }
+
+    #[tokio::test]
+    async fn debe_mantener_estable_metrics_con_diez_mil_rutas_aleatorias() {
+        let app = build_router(estado_de_prueba(config()));
+        let baseline = app
+            .clone()
+            .oneshot(
+                HttpRequest::get("/metrics")
+                    .header("x-internal-key", "k")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(baseline.status(), StatusCode::OK);
+        for indice in 0..10_000u64 {
+            let ruta = format!(
+                "/api/v2/rutas-aleatorias/{indice}/{:x}",
+                indice.wrapping_mul(2_654_435_761)
+            );
+            let response = app
+                .clone()
+                .oneshot(
+                    HttpRequest::builder()
+                        .method("OPTIONS")
+                        .uri(&ruta)
+                        .body(Body::empty())
+                        .expect("request"),
+                )
+                .await
+                .expect("response");
+            assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        }
+        let metrics = app
+            .clone()
+            .oneshot(
+                HttpRequest::get("/metrics")
+                    .header("x-internal-key", "k")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        let texto = cuerpo(metrics).await;
+        let lineas: Vec<_> = texto
+            .lines()
+            .filter(|linea| linea.starts_with("core_engine_http_requests_total{"))
+            .collect();
+        assert_eq!(lineas.len(), 2, "{texto}");
+        assert!(texto.contains("ruta=\"/no-encontrado\""), "{texto}");
+        assert!(texto.contains("ruta=\"/metrics\""), "{texto}");
+        assert!(!texto.contains("rutas-aleatorias"), "{texto}");
+
+        for indice in 10_000..10_100u64 {
+            let ruta = format!(
+                "/api/v2/rutas-aleatorias/{indice}/{:x}",
+                indice.wrapping_mul(2_654_435_761)
+            );
+            let response = app
+                .clone()
+                .oneshot(
+                    HttpRequest::builder()
+                        .method("OPTIONS")
+                        .uri(&ruta)
+                        .body(Body::empty())
+                        .expect("request"),
+                )
+                .await
+                .expect("response");
+            assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        }
+        let metrics = app
+            .oneshot(
+                HttpRequest::get("/metrics")
+                    .header("x-internal-key", "k")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        let texto = cuerpo(metrics).await;
+        let lineas_tras = texto
+            .lines()
+            .filter(|linea| linea.starts_with("core_engine_http_requests_total{"))
+            .count();
+        assert_eq!(lineas_tras, lineas.len(), "{texto}");
     }
 
     #[tokio::test]

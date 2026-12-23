@@ -5,11 +5,15 @@
 //! son los del contrato de observabilidad.
 
 use chrono::{SecondsFormat, Utc};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Mutex;
 use std::time::Instant;
 
 const BUCKETS: [f64; 7] = [0.05, 0.1, 0.2, 0.4, 0.8, 1.6, 3.2];
+/// Cota defensiva de etiquetas `ruta` distintas en el registro. Si un bug o
+/// una ruta nueva supera este límite, las series desconocidas se agrupan en
+/// `/otro` en vez de crecer sin cota.
+const MAX_RUTAS_METRICAS: usize = 256;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Etiquetas {
@@ -40,6 +44,7 @@ struct Inner {
     contadores: BTreeMap<String, u64>,
     gauges: BTreeMap<String, f64>,
     gauges_etiquetados: BTreeMap<EtiquetasGauge, f64>,
+    rutas: HashSet<String>,
 }
 
 pub struct Metrics {
@@ -66,17 +71,26 @@ impl Metrics {
     /// Registra una petición HTTP. `ruta` debe ser el patrón declarado (no la
     /// URL cruda) para mantener la cardinalidad acotada.
     pub fn registrar_peticion(&self, metodo: &str, ruta: &str, status: u16, duracion_ms: u64) {
+        let ruta_normalizada = parametrizar_ruta(ruta);
+        let metodo = metodo.to_uppercase();
+        let mut inner = self.inner.lock().expect("metricas");
+        let (ruta_final, desbordada) =
+            if inner.rutas.contains(&ruta_normalizada) || inner.rutas.len() < MAX_RUTAS_METRICAS {
+                inner.rutas.insert(ruta_normalizada.clone());
+                (ruta_normalizada, false)
+            } else {
+                ("/otro".to_string(), true)
+            };
         let etiquetas = Etiquetas {
             estado: if (100..=599).contains(&status) {
                 status.to_string()
             } else {
                 "desconocido".to_string()
             },
-            metodo: metodo.to_uppercase(),
-            ruta: parametrizar_ruta(ruta),
+            metodo: metodo.clone(),
+            ruta: ruta_final,
         };
         let segundos = duracion_ms as f64 / 1000.0;
-        let mut inner = self.inner.lock().expect("metricas");
         *inner.peticiones.entry(etiquetas.clone()).or_insert(0) += 1;
         if (500..=599).contains(&status) {
             *inner.errores_servidor.entry(etiquetas.clone()).or_insert(0) += 1;
@@ -92,6 +106,17 @@ impl Metrics {
         }
         histograma.suma += segundos;
         histograma.total += 1;
+        drop(inner);
+        if desbordada {
+            crate::logs::warn(
+                &self.servicio,
+                crate::campos! {
+                    "msg": "cardinalidad de metricas excedida; ruta agrupada en /otro",
+                    "metodo": metodo,
+                    "ruta": "/otro",
+                },
+            );
+        }
     }
 
     /// Contador de negocio acumulativo (`core_engine_<subsistema>_<nombre>_total`).
@@ -403,6 +428,45 @@ mod tests {
         let metrics = Metrics::nueva("orders-service");
         metrics.registrar_peticion("GET", "/x", 42, 1);
         assert!(metrics.texto().contains("estado=\"desconocido\""));
+    }
+
+    #[test]
+    fn debe_cotar_las_rutas_distintas_en_el_registro() {
+        let metrics = Metrics::nueva("api-gateway");
+        for indice in 0..(MAX_RUTAS_METRICAS + 20) {
+            metrics.registrar_peticion("GET", &format!("/rutas/alfa_{indice}"), 200, 1);
+        }
+        let texto = metrics.texto();
+        assert!(texto.contains("ruta=\"/otro\""));
+        assert!(!texto.contains(&format!("/rutas/alfa_{}", MAX_RUTAS_METRICAS + 10)));
+        let rutas: std::collections::BTreeSet<&str> = texto
+            .lines()
+            .filter(|linea| linea.starts_with("core_engine_http_requests_total{"))
+            .filter_map(|linea| {
+                let inicio = linea.find("ruta=\"")? + 6;
+                let resto = &linea[inicio..];
+                let fin = resto.find('"')?;
+                Some(&resto[..fin])
+            })
+            .collect();
+        assert!(rutas.len() <= MAX_RUTAS_METRICAS + 1);
+    }
+
+    #[test]
+    fn debe_agrupar_las_variantes_de_una_ruta_canonica() {
+        let metrics = Metrics::nueva("gateway");
+        let ruta = "/api/v2/orders/:id/estado";
+        for _ in 0..3 {
+            metrics.registrar_peticion("PATCH", ruta, 200, 10);
+        }
+        let texto = metrics.texto();
+        let lineas: Vec<_> = texto
+            .lines()
+            .filter(|linea| linea.starts_with("core_engine_http_requests_total{"))
+            .collect();
+        assert_eq!(lineas.len(), 1);
+        assert!(lineas[0].contains("ruta=\"/api/v2/orders/:id/estado\""));
+        assert!(lineas[0].ends_with(" 3"));
     }
 
     #[test]
