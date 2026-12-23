@@ -167,31 +167,6 @@ fn request_id_de(headers: &HeaderMap) -> String {
         .unwrap_or_else(|| Uuid::new_v4().to_string())
 }
 
-fn registrar_acceso(
-    state: &AppState,
-    metodo: &Method,
-    ruta: &str,
-    status: u16,
-    duracion_ms: u64,
-    request_id: &str,
-) {
-    let campos = crate::campos! {
-        "msg": "peticion",
-        "request_id": request_id,
-        "metodo": metodo.as_str(),
-        "ruta": ruta,
-        "status": status,
-        "duration_ms": duracion_ms,
-    };
-    if status >= 500 {
-        logs::error(&state.config.servicio, campos);
-    } else if status >= 400 {
-        logs::warn(&state.config.servicio, campos);
-    } else {
-        logs::info(&state.config.servicio, campos);
-    }
-}
-
 /// Cierre único de toda respuesta del gateway: x-request-id, métrica RED,
 /// CORS, hardening y access log. También cubre OPTIONS, diagnósticos ocultos
 /// y 429.
@@ -216,7 +191,14 @@ fn finalizar_respuesta(
     }
     aplicar_cors(response.headers_mut(), &state.config, origen);
     aplicar_seguridad(response.headers_mut());
-    registrar_acceso(state, metodo, ruta, status, duracion_ms, request_id);
+    logs::acceso(
+        &state.config.servicio,
+        metodo.as_str(),
+        ruta,
+        etiqueta,
+        status,
+        duracion_ms,
+    );
     response
 }
 
@@ -236,112 +218,119 @@ async fn borde(State(state): State<AppState>, mut request: Request, next: Next) 
         request.headers_mut().insert("x-request-id", valor);
     }
     let etiqueta = etiqueta_peticion(&state, &ruta, metodo.as_str());
+    let contexto = logs::ContextoCorrelacion {
+        request_id: request_id.clone(),
+        servicio: state.config.servicio.clone(),
+        ..Default::default()
+    };
+    logs::ejecutar_con_contexto(contexto, async move {
+        if metodo == Method::OPTIONS {
+            let mut response = Response::new(Body::empty());
+            *response.status_mut() = StatusCode::NO_CONTENT;
+            return finalizar_respuesta(
+                &state,
+                response,
+                &metodo,
+                &ruta,
+                &etiqueta,
+                origen.as_deref(),
+                &request_id,
+                inicio,
+            );
+        }
 
-    if metodo == Method::OPTIONS {
-        let mut response = Response::new(Body::empty());
-        *response.status_mut() = StatusCode::NO_CONTENT;
-        return finalizar_respuesta(
-            &state,
-            response,
-            &metodo,
-            &ruta,
-            &etiqueta,
-            origen.as_deref(),
-            &request_id,
-            inicio,
-        );
-    }
+        if !diagnostics::autorizado(request.headers(), &ruta, &state.config) {
+            let response = ApiError::nueva(
+                "NO_ENCONTRADO",
+                format!("No existe ruta {} {}.", metodo, ruta),
+                StatusCode::NOT_FOUND,
+            )
+            .into_response();
+            return finalizar_respuesta(
+                &state,
+                response,
+                &metodo,
+                &ruta,
+                &etiqueta,
+                origen.as_deref(),
+                &request_id,
+                inicio,
+            );
+        }
 
-    if !diagnostics::autorizado(request.headers(), &ruta, &state.config) {
-        let response = ApiError::nueva(
-            "NO_ENCONTRADO",
-            format!("No existe ruta {} {}.", metodo, ruta),
-            StatusCode::NOT_FOUND,
-        )
-        .into_response();
-        return finalizar_respuesta(
-            &state,
-            response,
-            &metodo,
-            &ruta,
-            &etiqueta,
-            origen.as_deref(),
-            &request_id,
-            inicio,
-        );
-    }
-
-    if !es_media_publica(metodo.as_str(), &ruta) {
-        let ip = ip_de(request.headers(), state.config.confiar_en_forwarded);
-        let (clave, limite) = if ruta == "/ready" {
-            ("ready", 10)
-        } else if es_login(metodo.as_str(), &ruta) {
-            ("login", 10)
-        } else if es_onboarding(metodo.as_str(), &ruta) {
-            ("onboarding", 10)
-        } else {
-            ("global", 300)
-        };
-        match state
-            .rate
-            .consumir(&ip, clave, limite, Duration::from_secs(60))
-        {
-            ResultadoLimite::Permitido { restantes } => {
-                if let Ok(valor) = HeaderValue::from_str(&limite.to_string()) {
-                    request.headers_mut().insert("x-ratelimit-limit", valor);
+        if !es_media_publica(metodo.as_str(), &ruta) {
+            let ip = ip_de(request.headers(), state.config.confiar_en_forwarded);
+            let (clave, limite) = if ruta == "/ready" {
+                ("ready", 10)
+            } else if es_login(metodo.as_str(), &ruta) {
+                ("login", 10)
+            } else if es_onboarding(metodo.as_str(), &ruta) {
+                ("onboarding", 10)
+            } else {
+                ("global", 300)
+            };
+            match state
+                .rate
+                .consumir(&ip, clave, limite, Duration::from_secs(60))
+            {
+                ResultadoLimite::Permitido { restantes } => {
+                    if let Ok(valor) = HeaderValue::from_str(&limite.to_string()) {
+                        request.headers_mut().insert("x-ratelimit-limit", valor);
+                    }
+                    if let Ok(valor) = HeaderValue::from_str(&restantes.to_string()) {
+                        request.headers_mut().insert("x-ratelimit-remaining", valor);
+                    }
                 }
-                if let Ok(valor) = HeaderValue::from_str(&restantes.to_string()) {
-                    request.headers_mut().insert("x-ratelimit-remaining", valor);
+                ResultadoLimite::Excedido {
+                    reintento_seg,
+                    limite,
+                } => {
+                    let mut response = ApiError::nueva(
+                        "DEMASIADAS_PETICIONES",
+                        "Se excedio el limite de peticiones; intente de nuevo en unos segundos.",
+                        StatusCode::TOO_MANY_REQUESTS,
+                    )
+                    .con_detalles(json!({
+                        "limite": limite,
+                        "ventana_seg": 60,
+                        "reintente_en_seg": reintento_seg,
+                    }))
+                    .into_response();
+                    response.headers_mut().insert(
+                        header::RETRY_AFTER,
+                        HeaderValue::from_str(&reintento_seg.to_string())
+                            .unwrap_or_else(|_| HeaderValue::from_static("1")),
+                    );
+                    response
+                        .headers_mut()
+                        .insert("x-ratelimit-remaining", HeaderValue::from_static("0"));
+                    return finalizar_respuesta(
+                        &state,
+                        response,
+                        &metodo,
+                        &ruta,
+                        &etiqueta,
+                        origen.as_deref(),
+                        &request_id,
+                        inicio,
+                    );
                 }
-            }
-            ResultadoLimite::Excedido {
-                reintento_seg,
-                limite,
-            } => {
-                let mut response = ApiError::nueva(
-                    "DEMASIADAS_PETICIONES",
-                    "Se excedio el limite de peticiones; intente de nuevo en unos segundos.",
-                    StatusCode::TOO_MANY_REQUESTS,
-                )
-                .con_detalles(json!({
-                    "limite": limite,
-                    "ventana_seg": 60,
-                    "reintente_en_seg": reintento_seg,
-                }))
-                .into_response();
-                response.headers_mut().insert(
-                    header::RETRY_AFTER,
-                    HeaderValue::from_str(&reintento_seg.to_string())
-                        .unwrap_or_else(|_| HeaderValue::from_static("1")),
-                );
-                response
-                    .headers_mut()
-                    .insert("x-ratelimit-remaining", HeaderValue::from_static("0"));
-                return finalizar_respuesta(
-                    &state,
-                    response,
-                    &metodo,
-                    &ruta,
-                    &etiqueta,
-                    origen.as_deref(),
-                    &request_id,
-                    inicio,
-                );
             }
         }
-    }
 
-    let response = next.run(request).await;
-    finalizar_respuesta(
-        &state,
-        response,
-        &metodo,
-        &ruta,
-        &etiqueta,
-        origen.as_deref(),
-        &request_id,
-        inicio,
-    )
+        let response = next.run(request).await;
+        finalizar_respuesta(
+            &state,
+            response,
+            &metodo,
+            &ruta,
+            &etiqueta,
+            origen.as_deref(),
+            &request_id,
+            inicio,
+        )
+    })
+    .await
 }
 
 fn aplicar_seguridad(headers: &mut HeaderMap) {
