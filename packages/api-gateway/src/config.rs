@@ -46,6 +46,10 @@ pub struct Config {
     pub proxy_timeouts_ms: HashMap<String, u64>,
     /// Reintentos para métodos idempotentes ante fallo de conexión.
     pub proxy_reintentos: u32,
+    /// Timeout para leer el cuerpo de la petición antes de responder 408.
+    pub body_timeout_ms: u64,
+    /// Tamaño máximo del cuerpo materializado en memoria antes de responder 413.
+    pub max_body_bytes: usize,
     pub circuito_habilitado: bool,
     pub circuito_umbral_fallos: u32,
     pub circuito_enfriamiento_ms: u64,
@@ -128,6 +132,20 @@ impl Config {
         let proxy_timeouts_ms = timeouts_por_destino(leer("PROXY_UPSTREAM_TIMEOUTS_MS"))?;
         let proxy_reintentos =
             entero_en_rango(leer("PROXY_RETRIES"), 1, 0, 3, "PROXY_RETRIES")? as u32;
+        let body_timeout_ms = entero_en_rango(
+            leer("BODY_TIMEOUT_MS"),
+            15_000,
+            1,
+            600_000,
+            "BODY_TIMEOUT_MS",
+        )?;
+        let max_body_bytes = entero_en_rango(
+            leer("MAX_BODY_BYTES"),
+            2_097_152,
+            1,
+            104_857_600,
+            "MAX_BODY_BYTES",
+        )? as usize;
         let circuito_habilitado = booleano(
             leer("CIRCUIT_BREAKER_ENABLED"),
             true,
@@ -195,6 +213,8 @@ impl Config {
             proxy_timeout_ms,
             proxy_timeouts_ms,
             proxy_reintentos,
+            body_timeout_ms,
+            max_body_bytes,
             circuito_habilitado,
             circuito_umbral_fallos,
             circuito_enfriamiento_ms,
@@ -354,6 +374,8 @@ mod tests {
         assert_eq!(config.proxy_timeout_ms, 30_000);
         assert!(config.proxy_timeouts_ms.is_empty());
         assert_eq!(config.proxy_reintentos, 1);
+        assert_eq!(config.body_timeout_ms, 15_000);
+        assert_eq!(config.max_body_bytes, 2_097_152);
         assert!(config.circuito_habilitado);
         assert_eq!(config.circuito_umbral_fallos, 5);
         assert_eq!(config.circuito_enfriamiento_ms, 30_000);
@@ -499,6 +521,33 @@ mod tests {
         assert_eq!(config.rate_limit_verificar_correo, 9);
         assert_eq!(config.rate_limit_reenviar_verificacion, 1);
         assert_eq!(config.rate_limit_usuario, 90);
+    }
+
+    #[test]
+    fn debe_parsear_timeout_y_limite_de_cuerpo() {
+        let config =
+            Config::from_pairs([("BODY_TIMEOUT_MS", "2500"), ("MAX_BODY_BYTES", "1048576")])
+                .expect("config");
+        assert_eq!(config.body_timeout_ms, 2_500);
+        assert_eq!(config.max_body_bytes, 1_048_576);
+    }
+
+    #[test]
+    fn debe_rechazar_timeout_y_limite_de_cuerpo_invalidos() {
+        for (variable, valor) in [
+            ("BODY_TIMEOUT_MS", "0"),
+            ("BODY_TIMEOUT_MS", "600001"),
+            ("BODY_TIMEOUT_MS", "pronto"),
+            ("MAX_BODY_BYTES", "0"),
+            ("MAX_BODY_BYTES", "104857601"),
+            ("MAX_BODY_BYTES", "mucho"),
+        ] {
+            let error = Config::from_pairs([(variable, valor)]).expect_err("cuerpo invalido");
+            match &error {
+                ConfigError::Invalida(nombre, _) if *nombre == variable => {}
+                otro => panic!("{variable}={valor}: {otro:?}"),
+            }
+        }
     }
 
     #[test]

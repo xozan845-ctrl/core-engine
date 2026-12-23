@@ -10,26 +10,55 @@ use crate::rate_limit::{es_media_publica, ip_cliente, respuesta_excedida, Cubo, 
 use crate::state::AppState;
 use axum::body::Body;
 use axum::extract::{Request, State};
-use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
+use axum::http::{header, HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use http_body_util::BodyExt;
 use regex::Regex;
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::time::Duration;
 use uuid::Uuid;
-
-/// Límite de cuerpo que el gateway materializa en memoria antes de reenviar.
-/// Los servicios tienen su propio límite de 100 KiB para JSON; este margen
-/// cubre uploads pequeños y evita que un POST grande tumbe el perímetro.
-const MAX_CUERPO_BYTES: usize = 2 * 1024 * 1024;
 
 /// Espera antes del único reintento permitido. El fallo típico
 /// (`connection refused`/reset) no mejora con más espera y un backoff largo
 /// solo alarga la respuesta al cliente.
 const RETRY_BACKOFF: Duration = Duration::from_millis(25);
 
-fn cuerpo_excede(longitud: usize) -> bool {
-    longitud > MAX_CUERPO_BYTES
+fn cuerpo_excede(longitud: usize, maximo: usize) -> bool {
+    longitud > maximo
+}
+
+/// Rechaza rutas con intentos de normalización/escape antes de evaluar
+/// política, autenticación o destino. No decodifica percent-encoding legítimo:
+/// solo bloquea separadores codificados y segmentos `..` (incluso `%2e%2e`).
+pub fn ruta_valida(ruta: &str) -> bool {
+    if ruta.contains("//") || ruta.contains('\\') {
+        return false;
+    }
+    let minuscula = ruta.to_ascii_lowercase();
+    if minuscula.contains("%2f") || minuscula.contains("%5c") {
+        return false;
+    }
+    let con_puntos = minuscula.replace("%2e", ".");
+    !con_puntos.split('/').any(|segmento| segmento == "..")
+}
+
+/// Garantiza que un valor de identidad pueda viajar como cabecera HTTP ASCII.
+/// Los valores ya válidos se conservan; los que contienen caracteres no ASCII
+/// o de control se codifican en percent-encoding en vez de omitirse.
+fn codificar_valor_cabecera(valor: &str) -> String {
+    if valor.bytes().all(|byte| (0x20..=0x7E).contains(&byte)) {
+        return valor.to_string();
+    }
+    let mut salida = String::new();
+    for byte in valor.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            salida.push(byte as char);
+        } else {
+            let _ = write!(&mut salida, "%{byte:02X}");
+        }
+    }
+    salida
 }
 
 fn metodo_idempotente(metodo: &Method) -> bool {
@@ -268,7 +297,7 @@ fn construir_cabeceras(
     idempotency_key: Option<&str>,
     user_agent: Option<&str>,
     ip_cliente: Option<&str>,
-) -> HeaderMap {
+) -> Result<HeaderMap, ApiError> {
     let mut headers = HeaderMap::new();
     if let Ok(valor) = HeaderValue::from_str(request_id) {
         headers.insert("x-request-id", valor);
@@ -290,12 +319,10 @@ fn construir_cabeceras(
         }),
     );
     for (clave, valor) in auth {
-        if let (Ok(nombre), Ok(valor)) = (
-            axum::http::header::HeaderName::from_bytes(clave.as_bytes()),
-            HeaderValue::from_str(valor),
-        ) {
-            headers.insert(nombre, valor);
-        }
+        let nombre = HeaderName::from_bytes(clave.as_bytes()).map_err(|_| ApiError::interno())?;
+        let valor_codificado = codificar_valor_cabecera(valor);
+        let valor = HeaderValue::from_str(&valor_codificado).map_err(|_| ApiError::interno())?;
+        headers.insert(nombre, valor);
     }
     if es_media {
         if let Some(rango) = rango {
@@ -319,12 +346,28 @@ fn construir_cabeceras(
             headers.insert("x-client-ip", valor);
         }
     }
-    headers
+    Ok(headers)
 }
 
 pub async fn reenviar(State(state): State<AppState>, request: Request) -> Response {
     let metodo = request.method().clone();
     let ruta = request.uri().path().to_string();
+    if !ruta_valida(&ruta) {
+        logs::warn(
+            &state.config.servicio,
+            crate::campos! {
+                "msg": "ruta invalida rechazada",
+                "evento": "RUTA_INVALIDA",
+                "metodo": metodo.as_str(),
+            },
+        );
+        return ApiError::nueva(
+            "RUTA_INVALIDA",
+            "La ruta contiene una secuencia no permitida.",
+            StatusCode::BAD_REQUEST,
+        )
+        .into_response();
+    }
     let request_id = request
         .headers()
         .get("x-request-id")
@@ -441,7 +484,7 @@ pub async fn reenviar(State(state): State<AppState>, request: Request) -> Respon
             .and_then(|valor| valor.to_str().ok())
             .and_then(|valor| valor.parse::<usize>().ok())
         {
-            if cuerpo_excede(longitud) {
+            if cuerpo_excede(longitud, state.config.max_body_bytes) {
                 return ApiError::nueva(
                     "HTTP_413",
                     "El cuerpo de la peticion excede el limite permitido.",
@@ -450,10 +493,31 @@ pub async fn reenviar(State(state): State<AppState>, request: Request) -> Respon
                 .into_response();
             }
         }
-        match request.into_body().collect().await {
-            Ok(bytes) => {
+        let lectura = tokio::time::timeout(
+            Duration::from_millis(state.config.body_timeout_ms),
+            request.into_body().collect(),
+        )
+        .await;
+        match lectura {
+            Err(_) => {
+                return ApiError::nueva(
+                    "SOLICITUD_TIMEOUT",
+                    "El cuerpo de la peticion tardo demasiado en recibirse.",
+                    StatusCode::REQUEST_TIMEOUT,
+                )
+                .into_response()
+            }
+            Ok(Err(_)) => {
+                return ApiError::nueva(
+                    "SOLICITUD_INVALIDA",
+                    "No se pudo leer el cuerpo de la peticion.",
+                    StatusCode::BAD_REQUEST,
+                )
+                .into_response()
+            }
+            Ok(Ok(bytes)) => {
                 let bytes = bytes.to_bytes();
-                if cuerpo_excede(bytes.len()) {
+                if cuerpo_excede(bytes.len(), state.config.max_body_bytes) {
                     return ApiError::nueva(
                         "HTTP_413",
                         "El cuerpo de la peticion excede el limite permitido.",
@@ -463,18 +527,10 @@ pub async fn reenviar(State(state): State<AppState>, request: Request) -> Respon
                 }
                 bytes.to_vec()
             }
-            Err(_) => {
-                return ApiError::nueva(
-                    "HTTP_413",
-                    "El cuerpo de la peticion excede el limite permitido.",
-                    StatusCode::PAYLOAD_TOO_LARGE,
-                )
-                .into_response()
-            }
         }
     };
 
-    let headers = construir_cabeceras(
+    let headers = match construir_cabeceras(
         &request_id,
         es_media,
         &auth,
@@ -482,7 +538,10 @@ pub async fn reenviar(State(state): State<AppState>, request: Request) -> Respon
         idempotency_key.as_deref(),
         user_agent.as_deref(),
         ip_cliente.as_deref(),
-    );
+    ) {
+        Ok(headers) => headers,
+        Err(error) => return error.into_response(),
+    };
 
     let url = format!("{}{}", destino.url, ruta_query);
     let timeout_ms = state.config.timeout_para(destino.nombre);
@@ -634,7 +693,8 @@ mod tests {
             Some("clave-idempotente-1"),
             Some("agente-test"),
             Some("1.2.3.4"),
-        );
+        )
+        .expect("cabeceras");
         assert_eq!(
             headers
                 .get(header::USER_AGENT)
@@ -663,10 +723,100 @@ mod tests {
     }
 
     #[test]
+    fn debe_codificar_claims_no_ascii_en_cabeceras_de_identidad() {
+        let mut auth = HashMap::new();
+        auth.insert("x-user-id".to_string(), "u-1".to_string());
+        auth.insert("x-user-nombre".to_string(), "José Pérez".to_string());
+        auth.insert("x-user-rol".to_string(), "admin\nsuper".to_string());
+        let headers =
+            construir_cabeceras("req-1", false, &auth, None, None, None, None).expect("cabeceras");
+        assert_eq!(
+            headers
+                .get("x-user-nombre")
+                .and_then(|valor| valor.to_str().ok()),
+            Some("Jos%C3%A9%20P%C3%A9rez")
+        );
+        assert_eq!(
+            headers
+                .get("x-user-rol")
+                .and_then(|valor| valor.to_str().ok()),
+            Some("admin%0Asuper")
+        );
+        assert_eq!(
+            headers
+                .get("x-user-id")
+                .and_then(|valor| valor.to_str().ok()),
+            Some("u-1")
+        );
+    }
+
+    #[tokio::test]
+    async fn debe_rechazar_ruta_invalida_antes_de_politica_y_destino() {
+        use axum::body::Body;
+        use axum::extract::State;
+        use axum::http::Request as HttpRequest;
+        use http_body_util::BodyExt;
+
+        let state = crate::http::estado_de_prueba(config());
+        let peticion = HttpRequest::builder()
+            .method("POST")
+            .uri("/api/v2/orders/%2fadmin")
+            .body(Body::empty())
+            .expect("request");
+        let respuesta = reenviar(State(state), peticion).await;
+        assert_eq!(respuesta.status(), StatusCode::BAD_REQUEST);
+        let bytes = respuesta
+            .into_body()
+            .collect()
+            .await
+            .expect("cuerpo")
+            .to_bytes();
+        let cuerpo = String::from_utf8_lossy(&bytes);
+        assert!(cuerpo.contains("RUTA_INVALIDA"), "{cuerpo}");
+    }
+
+    #[test]
+    fn debe_devolver_error_controlado_si_una_cabecera_de_identidad_es_invalida() {
+        let mut auth = HashMap::new();
+        auth.insert("x-user-mal nombre".to_string(), "valor".to_string());
+        let error = construir_cabeceras("req-1", false, &auth, None, None, None, None)
+            .expect_err("cabecera invalida");
+        assert_eq!(error.codigo, "ERROR_INTERNO");
+        assert_eq!(error.status, StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    #[test]
+    fn debe_validar_rutas_sin_romper_percent_encoding_legitimo() {
+        for valida in [
+            "/api/v2/orders/123/estado",
+            "/api/v2/tiendas/mi%20tienda",
+            "/api/v2/tiendas/caf%C3%A9",
+            "/api/v2/orders/a%2Db",
+            "/api/v2/tiendas/archivo%2Ehtml",
+        ] {
+            assert!(ruta_valida(valida), "{valida}");
+        }
+        for invalida in [
+            "/api/v2/orders/../admin",
+            "/api/v2/orders/%2e%2e/admin",
+            "/api/v2/orders/%2E%2E/admin",
+            "/api/v2/orders%2fadmin",
+            "/api/v2/orders%2Fadmin",
+            "/api/v2/orders%5cadmin",
+            "/api/v2/orders%5Cadmin",
+            "/api/v2//orders",
+            "//api/v2/orders",
+            "/api/v2/orders\\admin",
+        ] {
+            assert!(!ruta_valida(invalida), "{invalida}");
+        }
+    }
+
+    #[test]
     fn debe_rechazar_cuerpos_sobre_el_limite() {
-        assert!(!cuerpo_excede(0));
-        assert!(!cuerpo_excede(MAX_CUERPO_BYTES));
-        assert!(cuerpo_excede(MAX_CUERPO_BYTES + 1));
+        assert!(!cuerpo_excede(0, 10));
+        assert!(!cuerpo_excede(10, 10));
+        assert!(cuerpo_excede(11, 10));
     }
 
     #[test]
