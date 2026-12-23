@@ -169,7 +169,10 @@ Microservicio destino
 - Debe tener `tipo = "access"`; un refresh token se rechaza con `401`
   (`NO_AUTORIZADO`).
 - `exp` se valida siempre (`Validation::validate_exp = true`).
-- No se valida `aud` ni `iss`; el contrato es el payload de `identity`.
+- No se valida `aud` ni `iss` ni se endurece el `leeway`; el contrato es el
+  payload de `identity`. Incorporar esos controles exige coordinación previa
+  con `identity` (ADR-0055) para no rechazar tokens vigentes; JWKS/RS256/EdDSA
+  o scopes de API key solo entran cuando exista ese emisor/trigger acordado.
 
 ### Claims leídos (`TokenPayload`)
 
@@ -495,6 +498,10 @@ cuando aplica, `destino`, `usuario_id`, `rol` y `tenant_id`; nunca incluye
 tokens ni cabeceras sensibles. Los errores de proxy (timeout 504, transporte
 502, circuito abierto, reintentos y transiciones del breaker) también se
 registran.
+
+El proxy propaga `traceparent`/`tracestate` W3C válidos hacia el upstream; si
+`traceparent` falta o es inválido genera uno nuevo `00-<trace_id>-<parent_id>-01`
+y descarta un `tracestate` mal formado.
 
 ### Salud
 
