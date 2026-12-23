@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Core Engine · API</title>
+    <link rel="stylesheet" href="/docs/assets/docs.css" />
+    <script src="/docs/assets/docs.js" defer></script>
+  </head>
+  <body>
+    <header class="cabecera">
+      <div>
+        <p class="eyebrow">Core Engine</p>
+        <h1>API Gateway · Contrato público</h1>
+        <p class="descripcion">Explora las operaciones agregadas de los 15 servicios.</p>
+      </div>
+      <div class="acciones">
+        <a class="boton" href="/docs-json">Ver JSON</a>
+        <a class="boton" href="/docs-yaml">Ver YAML</a>
+      </div>
+    </header>
+    <main>
+      <section class="controles" aria-label="Filtros">
+        <label for="buscar">Filtrar por ruta, método o resumen</label>
+        <input
+          id="buscar"
+          type="search"
+          placeholder="/api/v2/orders, PATCH, cotizaciones…"
+          autocomplete="off"
+        />
+        <p id="estado" class="estado" role="status">Cargando contrato…</p>
+      </section>
+      <nav id="etiquetas" class="etiquetas" aria-label="Etiquetas"></nav>
+      <section id="operaciones" class="operaciones" aria-live="polite"></section>
+    </main>
+  </body>
+</html>
