@@ -26,13 +26,13 @@ reescritura y sus invariantes están en
 | Runtime | Rust 1.89+ (imagen base `rust:1.94.1-bookworm`) |
 | Framework HTTP | `axum` 0.8 |
 | Cliente upstream | `reqwest` 0.12 (rustls, streaming) |
-| JWT | `jsonwebtoken` 9, HS256 |
-| Puerto por defecto | `8080` (`PORT`) |
-| Único puerto publicado al host | Sí (`8080:8080`) |
+| JWT | `jsonwebtoken` 12, HS256 |
+| Puerto real en despliegue | `8080` (`PORT=8080` en compose/stage/prod, `EXPOSE 8080`, `service.json`); si `PORT` no se define, el binario cae a la constante `PUERTO_GATEWAY=3000` |
+| Único puerto publicado al host | Sí (`8080:8080`; en stage/prod solo loopback `127.0.0.1:8080:8080`) |
 | Esquema de BD | Ninguno: el gateway es *stateless* |
 | Outbox / RabbitMQ | No participa |
-| Readiness | Agrega `/ready` de 14 servicios en producción y stage |
-| Documentación | `/docs`, `/docs-json`, `/docs-yaml` (privadas fuera de dev) |
+| Readiness | Agrega en paralelo `GET /ready` de los 14 servicios downstream (15 servicios desplegables incluyendo el gateway) en producción y stage |
+| Documentación | `/docs` con página embebida (assets locales, sin CDN), `/docs/assets/docs.css`, `/docs/assets/docs.js`, `/docs-json`, `/docs-yaml` (privadas fuera de dev) |
 | Métricas | `/metrics` (formato Prometheus) |
 | Apagado | Ordenado ante `SIGINT` / `SIGTERM` |
 
@@ -40,14 +40,14 @@ reescritura y sus invariantes están en
 
 | Variable | Obligatoria | Default | Uso |
 |---|---|---|---|
-| `PORT` | No | `8080` | Puerto de escucha |
+| `PORT` | No | `8080` en compose/stage/prod; `3000` (`PUERTO_GATEWAY`) si falta | Puerto de escucha |
 | `SERVICIO` | No | `api-gateway` | Etiqueta `servicio` en métricas y logs |
 | `JWT_SECRET` | **Sí en producción** (`NODE_ENV=production`) | `dev_secret` en dev | Firma/validación HS256 y clave heredada para tokens sin `kid` |
 | `JWT_KEYS` | No | — | JSON `{kid: secreto}` con las claves aceptadas para rotación |
 | `JWT_ACTIVE_KID` | Sí si hay `JWT_KEYS` | — | `kid` de la clave activa; debe existir en `JWT_KEYS` |
 | `NODE_ENV` | No | — | `production` activa el *fail-fast* de `JWT_SECRET` |
-| `ENTORNO` | No | vacío | `stage`/`staging` selecciona la lista de readiness de stage; cualquier otro valor usa la de producción (14 servicios desde ADR-0060) |
-| `INTERNAL_API_KEY` | Recomendada | — | Habilita `/ready`, `/metrics`, `/docs*` cuando el diagnóstico no es público |
+| `ENTORNO` | No | vacío | `stage`/`staging` o producción seleccionan la lista de readiness; hoy ambas son la misma lista de 14 servicios downstream (15 servicios desplegables con el gateway, ADR-0060) |
+| `INTERNAL_API_KEY` | Recomendada | — | Habilita `/ready`, `/metrics`, `/docs*` (incluidos los assets `/docs/assets/*`) cuando el diagnóstico no es público |
 | `CORS_ORIGINS` | No | vacío | Lista separada por comas; sin coincidencia no se emite CORS |
 | `DIAGNOSTICOS_PUBLICOS` | No | `false` | `true` abre `/docs`, `/docs-json`, `/docs-yaml`, `/metrics` sin clave (solo dev) |
 | `READY_PUBLIC` | No | `false` | `true` abre `/ready` sin clave (solo dev/CI) |
@@ -81,13 +81,16 @@ reescritura y sus invariantes están en
 | `COMMISSIONS_SERVICE_URL` | No | `http://commissions-service:3006` | Destino |
 | `FINANCE_SERVICE_URL` | No | `http://finance-service:3007` | Destino |
 | `FIELD_SERVICE_URL` | No | `http://field-service:3008` | Destino |
-| `INTELLIGENCE_SERVICE_URL` | No | `http://market-intelligence-service:3009` | Destino (dev) |
+| `INTELLIGENCE_SERVICE_URL` | No | `http://market-intelligence-service:3009` | Destino |
 | `STORAGE_SERVICE_URL` | No | `http://storage-service:3010` | Destino |
+| `ANALYTICS_SERVICE_URL` | No | `http://analytics-service:3016` | Destino de `/api/v2/analytics/*` |
+| `NOTIFICATIONS_SERVICE_URL` | No | `http://notifications-service:3012` | Destino de `/api/v2/notifications/*` y `/api/v2/admin/notifications/*` |
 
-El gateway **no** habla con `notifications-service` ni `analytics-service` por
-HTTP: el primero es consumidor de eventos y el segundo expone rutas que hoy se
-enrutan por prefijo de analytics (ver §5). Las URLs sin esquema o con `/` final
-se normalizan (`trim_end_matches('/')`).
+La plataforma tiene **15 servicios desplegables**: el `api-gateway` y 14
+servicios downstream. El gateway enruta a los 14 servicios downstream,
+incluidos `analytics-service` y `notifications-service` (ver §5), y la
+readiness agregada consulta el `/ready` de esos mismos 14 servicios. Las URLs
+sin esquema o con `/` final se normalizan (`trim_end_matches('/')`).
 
 ---
 
@@ -99,36 +102,43 @@ Cliente
   ▼
 axum (fallback → pasarela)
   │
+  ├─ 0. ruta_valida → 400 RUTA_INVALIDA (antes de política/destino)
   ├─ 1. OPTIONS → 204 + CORS + cabeceras de seguridad (sin tocar auth)
   ├─ 2. diagnostics::autorizado → /health siempre; /ready, /metrics y /docs*
   │      según flags/clave interna; el resto pasa
   ├─ 3. Rate limit por IP (excepto media pública)
-  │      global 300/min · login/token 10/min · /ready 10/min
-  ├─ 4. x-request-id (respeta el entrante o genera UUID v4)
+  │      global 300/min · login/token 10/min · onboarding 10/min ·
+  │      auth sensible 5/min · /ready 10/min
+  ├─ 4. x-request-id (valida ASCII imprimible ≤128 o genera UUID v4)
   ├─ 5. proxy::reenviar
   │      a. encontrar_politica(ruta, método)   ← deny-by-default
   │      b. aplicar_auth(JWT, roles)           → 401 / 403
-  │      c. encontrar_destino(ruta, método)    → 404 si no hay patrón
-  │      d. bufferiza el cuerpo (excepto GET/HEAD/OPTIONS)
-  │      e. construye cabeceras limpias (no reenvía las del cliente)
-  │      f. circuit breaker del destino → 503 si está abierto
-  │      g. reqwest con timeout por destino, retry idempotente y streaming
-  ├─ 6. métricas + x-request-id + CORS + hardening en la respuesta
+  │      c. límite post-auth por usuario       → 429 (no consume en 401/403)
+  │      d. encontrar_destino(ruta, método)    → 404 si no hay patrón
+  │      e. bufferiza el cuerpo con timeout y límite (excepto GET/HEAD/OPTIONS)
+  │      f. construye cabeceras limpias (no reenvía las del cliente)
+  │      g. circuit breaker del destino → 503 si está abierto
+  │      h. reqwest con timeout por destino, retry idempotente y streaming
+  ├─ 6. métricas + x-request-id + CORS + hardening + access log en la respuesta
   ▼
 Microservicio destino
 ```
 
 ### Orden exacto del middleware de borde (`http::borde`)
 
-1. `OPTIONS` responde `204` inmediatamente con CORS/hardening.
-2. `diagnostics::autorizado` puede ocultar rutas de diagnóstico con `404`
+1. Validación de ruta: `..` (incluido `%2e%2e`), `%2f`/`%2F`, `%5c`/`%5C`,
+   `//` y `\` responden `400 RUTA_INVALIDA` antes de política o destino.
+2. `OPTIONS` responde `204` inmediatamente con CORS/hardening.
+3. `diagnostics::autorizado` puede ocultar rutas de diagnóstico con `404`
    (no `403`) para no revelar su existencia.
-3. Rate limit en memoria; añade `x-ratelimit-limit` y
-   `x-ratelimit-remaining`; al exceder devuelve `429` +
-   `Retry-After` + `x-ratelimit-remaining: 0`.
-4. Correlación: `x-request-id` se propaga o se crea.
-5. Proxy y autenticación.
-6. Métricas, correlación, CORS y cabeceras de seguridad en la respuesta.
+4. Rate limit en memoria por IP y cubo (incluido `onboarding` y los cubos de
+   correo/registro); al exceder devuelve `429` + `Retry-After` +
+   `x-ratelimit-remaining: 0` y suma `core_engine_gateway_rate_limit_rejected_total{cubo}`.
+5. Correlación: `x-request-id` válido (ASCII imprimible ≤128) se propaga; si
+   falta o es inválido se genera UUID v4.
+6. Proxy, autenticación y límite post-auth por usuario.
+7. Cierre único con métricas, `x-request-id`, CORS, hardening, CSP específica
+   para `/docs` + assets y access log.
 
 ### Validación de entrada en el borde
 
@@ -232,20 +242,20 @@ método.
 | `finance` | `/api/v2/finanzas/*`, `/api/v2/comercio/*`, `/api/v2/vendedores/me/fiscal` | `*` |
 | `field` | `/api/v2/field/*` | `*` |
 | `intelligence` | `/api/v2/inteligencia/*` | `*` |
-
-> `analytics-service` todavía no tiene destino propio en la tabla; sus rutas
-> `/api/v2/analytics/**` no son alcanzables por el gateway actual. Si se
-> habilita, debe añadirse un `Destino` y su `*_SERVICE_URL`. Es una deuda
-> documentada, no un comportamiento accidental.
+| `analytics` | `/api/v2/analytics/*` | `*` |
+| `notifications` | `/api/v2/notifications/*`, `/api/v2/admin/notifications/*` | `*` |
 
 ### Rutas propias del gateway (no proxificadas)
 
 | Ruta | Método | Acceso |
 |---|---|---|
 | `/health` | GET | Siempre público |
+| `/version` | GET | Siempre público (solo tag de versión) |
 | `/ready` | GET | `READY_PUBLIC=true` o `x-internal-key` |
 | `/metrics` | GET | `DIAGNOSTICOS_PUBLICOS=true` o clave |
-| `/docs` | GET | idem |
+| `/docs` | GET | idem; página embebida con CSP propia |
+| `/docs/assets/docs.css` | GET | idem; asset CSS embebido (`include_bytes!`) |
+| `/docs/assets/docs.js` | GET | idem; asset JS embebido (`include_bytes!`) |
 | `/docs-json` | GET | idem (sirve `docs/api/core-engine.openapi.json`) |
 | `/docs-yaml` | GET | idem (mismo JSON con `application/yaml`) |
 
@@ -418,20 +428,26 @@ cuerpo y status), de modo que el contrato de dominio se mantiene.
 
 ## 11. Readiness agregada
 
-`GET /ready` consulta en paralelo secuencial `GET http://<servicio>-service:<puerto>/ready`
-con timeout de **1500 ms** por servicio y cachea el resultado `READY_CACHE_MS`.
+`GET /ready` consulta **en paralelo** (`futures_util::future::join_all`) el
+`GET http://<servicio>-service:<puerto>/ready` de los servicios downstream, con
+timeout de **1500 ms** por servicio, y cachea el resultado `READY_CACHE_MS`. La
+lista viva es `readiness.rs` (`SERVICIOS_PRODUCCION` / `SERVICIOS_STAGE`).
 
-- Producción y stage: 14 servicios
-  (`identity`, `item`, `inventory`, `pricing`, `stores`, `orders`, `logistics`,
-  `commissions`, `finance`, `field`, `storage`, `analytics`,
-  `market-intelligence`, `notifications`).
+- La plataforma tiene **15 servicios desplegables**: el `api-gateway` y 14
+  servicios downstream (`identity`, `item`, `inventory`, `pricing`, `stores`,
+  `orders`, `logistics`, `commissions`, `finance`, `field`, `storage`,
+  `analytics`, `market-intelligence`, `notifications`). La readiness consulta
+  esos 14 servicios downstream; nunca se consulta a sí misma ni usa `/health`
+  como readiness.
+- Producción y stage comparten hoy la misma lista de 14 servicios.
 - `commissions` se consulta desde ADR-0053, que lo incorpora a producción.
 - `scheduling-service` fue retirado en ADR-0060.
 - `200` si todos responden `2xx`; `503` + `status: "degraded"` si alguno falla.
 - El cuerpo es `{status, servicios: {nombre: "ok"|"error:500"|"caido"}}`.
 
-> La evaluación es secuencial; con un servicio caído puede tardar hasta
-> `n × 1500 ms` la primera vez. La caché evita repetirlo en cada sonda.
+> Al lanzarse en paralelo, la primera evaluación tarda como máximo ~1500 ms más
+> el overhead, no `n × 1500 ms`; la caché evita repetir el fan-out en cada
+> sonda mientras `READY_CACHE_MS` siga vigente.
 
 ---
 
@@ -448,6 +464,7 @@ con timeout de **1500 ms** por servicio y cachea el resultado `READY_CACHE_MS`.
 | `core_engine_gateway_circuit_breaker_state` | gauge | `destino` (`0` cerrado, `1` abierto, `2` semiabierto) |
 | `core_engine_gateway_circuit_breaker_open_total` | counter | — |
 | `core_engine_gateway_circuit_breaker_rejected_total` | counter | — |
+| `core_engine_gateway_rate_limit_rejected_total` | counter | `cubo` |
 | `core_engine_gateway_upstream_retries_total` | counter | — |
 
 Buckets: `0.05, 0.1, 0.2, 0.4, 0.8, 1.6, 3.2` segundos.
@@ -455,8 +472,11 @@ Buckets: `0.05, 0.1, 0.2, 0.4, 0.8, 1.6, 3.2` segundos.
 La alerta `GatewayCircuitoAbierto` (2 min) se dispara cuando el gauge de estado
 de cualquier destino vale `1`; el runbook es el de observabilidad.
 
-La ruta se **parametriza** (UUID/números → `:id`) para evitar cardinalidad
-infinita. Los contadores/gauges de negocio deben llamarse
+La etiqueta `ruta` se deriva del patrón de política/destino (`/api/v2/orders/:id/estado`)
+para mantener baja cardinalidad; los fallbacks fijos son `/no-encontrado` y
+`/no-autorizado`, y el registro agrupa en `/otro` cualquier excedente sobre 256
+rutas distintas. Las rutas propias (`/health`, `/ready`, `/docs`, etc.) conservan
+su nombre literal. Los contadores/gauges de negocio deben llamarse
 `core_engine_<subsistema>_<nombre>_total` o
 `core_engine_<subsistema>_<nombre>_<unidad>`; el registro lo valida con
 `assert!`.
@@ -465,7 +485,11 @@ infinita. Los contadores/gauges de negocio deben llamarse
 
 JSON por línea con `nivel`, `ts`, `servicio`, `request_id` y el contexto de
 correlación por tarea (`tokio::task_local`, equivalente a `AsyncLocalStorage`).
-El `x-request-id` entra y sale de la petición.
+El access log incluye `metodo`, `ruta`, `etiqueta`, `status`, `duration_ms` y,
+cuando aplica, `destino`, `usuario_id`, `rol` y `tenant_id`; nunca incluye
+tokens ni cabeceras sensibles. Los errores de proxy (timeout 504, transporte
+502, circuito abierto, reintentos y transiciones del breaker) también se
+registran.
 
 ### Salud
 
@@ -501,14 +525,21 @@ Cobertura de los casos de borde:
   abierto.
 - `proxy`: enrutado por servicio y método, prioridad de `logistics` sobre
   `orders` en `PATCH /orders/:id/estado`, 404 sin destino, timeout por destino
-  y clasificación de métodos idempotentes.
+  y clasificación de métodos idempotentes, validación de rutas y cabeceras de
+  identidad no ASCII.
 - `circuit_breaker`: apertura por umbral, rechazo en caliente, sonda
   semiabierta, cierre por éxito, reapertura por fallo, aislamiento por destino
   y métricas de estado.
+- `rate_limit`: cubos nuevos (registro, restablecimiento, verificación,
+  reenvío, onboarding), límite post-auth por usuario, evicción sin `clear()`,
+  configuración fail-fast y contador de rechazos.
 - `tests/resiliencia.rs`: upstream TCP real; el circuito se abre sin tocar el
-  upstream, se recupera con una sonda y un `GET` se reintenta una vez mientras
-  un `POST` no se reintenta.
-- `http`: `/health`, `/metrics` protegido, `/docs` con clave, `/ready`.
+  upstream, se recupera con una sonda, un `GET` se reintenta una vez mientras un
+  `POST` no se reintenta, y se cubren 504 por timeout y 502 de transporte con
+  propagación de `x-request-id`.
+- `http`: `/health`, `/metrics` protegido, `/docs` con clave y CSP propia,
+  assets embebidos `/docs/assets/*`, `/ready`, rate limit, 408/413 y
+  validación de `x-request-id`.
 
 Los tests no requieren PostgreSQL ni RabbitMQ.
 
@@ -564,9 +595,8 @@ hay que reconstruir la imagen**; en CI lo verifica el gate G-8.
 - **Reintentos solo de transporte idempotente**: no cubren `5xx` de aplicación
   ni `POST`/`PATCH`; la idempotencia de negocio sigue viviendo en cada
   servicio (`Idempotency-Key`).
-- **Sin destino para `analytics-service`** en `proxy::destinos`.
-- **Readiness secuencial** y con lista hardcodeada; un servicio nuevo exige
-  tocar `readiness.rs`.
+- **Readiness con lista hardcodeada** (aunque ya se evalúa en paralelo); un
+  servicio nuevo exige tocar `readiness.rs`.
 - La autenticación solo entiende HS256 y el payload de `identity`; la rotación
   de claves usa `kid` + `JWT_KEYS`/`JWT_ACTIVE_KID`, sin JWKS ni algoritmos
   asimétricos.
