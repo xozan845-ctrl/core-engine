@@ -18,6 +18,7 @@ struct Upstream {
     conexiones: Arc<AtomicUsize>,
     fallos_pendientes: Arc<AtomicIsize>,
     caido: Arc<AtomicBool>,
+    lento: Arc<AtomicBool>,
 }
 
 impl Upstream {
@@ -34,11 +35,13 @@ async fn iniciar_upstream() -> Upstream {
     let conexiones = Arc::new(AtomicUsize::new(0));
     let fallos_pendientes = Arc::new(AtomicIsize::new(0));
     let caido = Arc::new(AtomicBool::new(false));
+    let lento = Arc::new(AtomicBool::new(false));
     let estado = Upstream {
         puerto,
         conexiones: conexiones.clone(),
         fallos_pendientes: fallos_pendientes.clone(),
         caido: caido.clone(),
+        lento: lento.clone(),
     };
     tokio::spawn(async move {
         loop {
@@ -64,6 +67,9 @@ async fn iniciar_upstream() -> Upstream {
                 }
             })
             .await;
+            if lento.load(Ordering::SeqCst) {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
             let fallar = caido.load(Ordering::SeqCst)
                 || fallos_pendientes.fetch_sub(1, Ordering::SeqCst) > 0;
             if !fallar {
@@ -178,4 +184,70 @@ async fn debe_reintentar_un_get_una_vez_y_no_un_post() {
         3,
         "un POST no debe reintentarse"
     );
+}
+
+#[tokio::test]
+async fn debe_responder_504_cuando_el_upstream_supera_el_timeout() {
+    let upstream = iniciar_upstream().await;
+    upstream.lento.store(true, Ordering::SeqCst);
+    let app = build_router(estado_de_prueba(config(
+        &upstream.url(),
+        &[("PROXY_UPSTREAM_TIMEOUT_MS", "50")],
+    )));
+    let peticion = Request::builder()
+        .method("GET")
+        .uri("/api/v2/configuracion/sitio")
+        .header("x-request-id", "req-timeout")
+        .body(Body::empty())
+        .expect("request");
+    let respuesta = app.oneshot(peticion).await.expect("response");
+    let estado = respuesta.status();
+    assert_eq!(
+        respuesta
+            .headers()
+            .get("x-request-id")
+            .and_then(|valor| valor.to_str().ok()),
+        Some("req-timeout")
+    );
+    let bytes = respuesta
+        .into_body()
+        .collect()
+        .await
+        .expect("cuerpo")
+        .to_bytes();
+    let cuerpo = String::from_utf8_lossy(&bytes);
+    assert_eq!(estado, StatusCode::GATEWAY_TIMEOUT, "{cuerpo}");
+    assert!(cuerpo.contains("DESTINO_TIMEOUT"), "{cuerpo}");
+    assert!(cuerpo.contains("\"timeout_ms\":50"), "{cuerpo}");
+}
+
+#[tokio::test]
+async fn debe_responder_502_con_correlation_id_cuando_el_upstream_esta_caido() {
+    let upstream = iniciar_upstream().await;
+    upstream.caido.store(true, Ordering::SeqCst);
+    let app = build_router(estado_de_prueba(config(&upstream.url(), &[])));
+    let peticion = Request::builder()
+        .method("GET")
+        .uri("/api/v2/configuracion/sitio")
+        .header("x-request-id", "req-caido")
+        .body(Body::empty())
+        .expect("request");
+    let respuesta = app.oneshot(peticion).await.expect("response");
+    let estado = respuesta.status();
+    assert_eq!(
+        respuesta
+            .headers()
+            .get("x-request-id")
+            .and_then(|valor| valor.to_str().ok()),
+        Some("req-caido")
+    );
+    let bytes = respuesta
+        .into_body()
+        .collect()
+        .await
+        .expect("cuerpo")
+        .to_bytes();
+    let cuerpo = String::from_utf8_lossy(&bytes);
+    assert_eq!(estado, StatusCode::BAD_GATEWAY, "{cuerpo}");
+    assert!(cuerpo.contains("DESTINO_NO_DISPONIBLE"), "{cuerpo}");
 }
