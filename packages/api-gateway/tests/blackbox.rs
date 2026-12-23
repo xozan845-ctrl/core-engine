@@ -778,6 +778,61 @@ async fn debe_incluir_request_id_en_429_404_y_options() {
 }
 
 #[tokio::test]
+async fn debe_consultar_ready_en_paralelo_con_single_flight_y_cache() {
+    let upstream = iniciar_upstream().await;
+    upstream.configurar(Modo::Lento {
+        espera_ms: 120,
+        cuerpo: b"{}".to_vec(),
+    });
+    let app = build_router(estado_de_prueba(config(
+        &upstream.url(),
+        &[("READY_CACHE_MS", "5000")],
+    )));
+    let mut tareas = Vec::new();
+    for _ in 0..5 {
+        let app = app.clone();
+        tareas.push(async move {
+            pedir(
+                &app,
+                Request::get("/ready")
+                    .header("x-internal-key", "secreta")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+        });
+    }
+    let resultados = futures_util::future::join_all(tareas).await;
+    for (status, cabeceras, cuerpo) in &resultados {
+        assert_eq!(*status, StatusCode::OK, "{cuerpo}");
+        let json: serde_json::Value = serde_json::from_str(cuerpo).expect("json");
+        assert_eq!(json["status"], "ok");
+        assert_eq!(json["servicios"].as_object().expect("servicios").len(), 14);
+        assert!(cabeceras.contains_key("x-request-id"));
+    }
+    let peticiones = upstream.peticiones();
+    assert_eq!(peticiones.len(), 14, "single-flight del fan-out de /ready");
+    assert!(peticiones
+        .iter()
+        .all(|peticion| peticion.metodo == "GET" && peticion.ruta == "/ready"));
+
+    let (status, _, _) = pedir(
+        &app,
+        Request::get("/ready")
+            .header("x-internal-key", "secreta")
+            .body(Body::empty())
+            .expect("request"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        upstream.peticiones().len(),
+        14,
+        "la segunda consulta debe servirse de cache"
+    );
+}
+
+#[tokio::test]
 async fn debe_proteger_los_gates_de_diagnostico() {
     let upstream = iniciar_upstream().await;
     let app = build_router(estado_de_prueba(config(&upstream.url(), &[])));

@@ -1,134 +1,47 @@
 //! Readiness agregada del gateway (R-CD-12).
+//!
+//! La lista de servicios y sus URLs se derivan de los mismos destinos
+//! configurados para el proxy, de modo que no exista una segunda lista que se
+//! desincronice. Cada sondeo consulta `GET <url>/ready` en paralelo.
 
 use crate::config::Config;
+use crate::proxy::destinos;
 use futures_util::future::join_all;
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::time::Duration;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Servicio {
     pub nombre: &'static str,
-    pub puerto: u16,
+    pub url: String,
 }
 
-pub const SERVICIOS_PRODUCCION: [Servicio; 14] = [
-    Servicio {
-        nombre: "identity",
-        puerto: 3001,
-    },
-    Servicio {
-        nombre: "item",
-        puerto: 3015,
-    },
-    Servicio {
-        nombre: "inventory",
-        puerto: 3013,
-    },
-    Servicio {
-        nombre: "pricing",
-        puerto: 3014,
-    },
-    Servicio {
-        nombre: "stores",
-        puerto: 3003,
-    },
-    Servicio {
-        nombre: "orders",
-        puerto: 3004,
-    },
-    Servicio {
-        nombre: "logistics",
-        puerto: 3005,
-    },
-    Servicio {
-        nombre: "finance",
-        puerto: 3007,
-    },
-    Servicio {
-        nombre: "field",
-        puerto: 3008,
-    },
-    Servicio {
-        nombre: "storage",
-        puerto: 3010,
-    },
-    Servicio {
-        nombre: "commissions",
-        puerto: 3006,
-    },
-    Servicio {
-        nombre: "analytics",
-        puerto: 3016,
-    },
-    Servicio {
-        nombre: "market-intelligence",
-        puerto: 3009,
-    },
-    Servicio {
-        nombre: "notifications",
-        puerto: 3012,
-    },
-];
+/// Etiqueta pública de readiness para el destino `intelligence` del proxy.
+fn nombre_readiness(nombre: &'static str) -> &'static str {
+    if nombre == "intelligence" {
+        "market-intelligence"
+    } else {
+        nombre
+    }
+}
 
-pub const SERVICIOS_STAGE: [Servicio; 14] = [
-    Servicio {
-        nombre: "identity",
-        puerto: 3001,
-    },
-    Servicio {
-        nombre: "item",
-        puerto: 3015,
-    },
-    Servicio {
-        nombre: "inventory",
-        puerto: 3013,
-    },
-    Servicio {
-        nombre: "pricing",
-        puerto: 3014,
-    },
-    Servicio {
-        nombre: "stores",
-        puerto: 3003,
-    },
-    Servicio {
-        nombre: "orders",
-        puerto: 3004,
-    },
-    Servicio {
-        nombre: "logistics",
-        puerto: 3005,
-    },
-    Servicio {
-        nombre: "finance",
-        puerto: 3007,
-    },
-    Servicio {
-        nombre: "field",
-        puerto: 3008,
-    },
-    Servicio {
-        nombre: "storage",
-        puerto: 3010,
-    },
-    Servicio {
-        nombre: "commissions",
-        puerto: 3006,
-    },
-    Servicio {
-        nombre: "analytics",
-        puerto: 3016,
-    },
-    Servicio {
-        nombre: "market-intelligence",
-        puerto: 3009,
-    },
-    Servicio {
-        nombre: "notifications",
-        puerto: 3012,
-    },
-];
+/// Servicios downstream únicos derivados de la tabla de destinos del proxy.
+pub fn servicios(config: &Config) -> Vec<Servicio> {
+    let mut vistos = HashSet::new();
+    destinos(config)
+        .into_iter()
+        .filter_map(|destino| {
+            if !vistos.insert(destino.nombre) {
+                return None;
+            }
+            Some(Servicio {
+                nombre: nombre_readiness(destino.nombre),
+                url: format!("{}/ready", destino.url.trim_end_matches('/')),
+            })
+        })
+        .collect()
+}
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct EstadoReadiness {
@@ -136,29 +49,20 @@ pub struct EstadoReadiness {
     pub servicios: BTreeMap<String, String>,
 }
 
-pub fn servicios(entorno: &str) -> Vec<Servicio> {
-    match entorno.trim().to_lowercase().as_str() {
-        "stage" | "staging" => SERVICIOS_STAGE.to_vec(),
-        _ => SERVICIOS_PRODUCCION.to_vec(),
-    }
-}
-
-pub fn url_readiness(servicio: &Servicio) -> String {
-    format!(
-        "http://{}-service:{}/ready",
-        servicio.nombre, servicio.puerto
-    )
-}
-
-pub async fn evaluar(config: &Config, timeout_ms: u64) -> EstadoReadiness {
-    let cliente = reqwest::Client::builder()
-        .timeout(Duration::from_millis(timeout_ms))
-        .build()
-        .unwrap_or_default();
-    let sondeos = servicios(&config.entorno).into_iter().map(|servicio| {
+pub async fn evaluar(
+    config: &Config,
+    cliente: &reqwest::Client,
+    timeout_ms: u64,
+) -> EstadoReadiness {
+    let sondeos = servicios(config).into_iter().map(|servicio| {
         let cliente = cliente.clone();
         async move {
-            let valor = match cliente.get(url_readiness(&servicio)).send().await {
+            let valor = match cliente
+                .get(&servicio.url)
+                .timeout(Duration::from_millis(timeout_ms))
+                .send()
+                .await
+            {
                 Ok(respuesta) if respuesta.status().is_success() => "ok".to_string(),
                 Ok(respuesta) => format!("error:{}", respuesta.status().as_u16()),
                 Err(_) => "caido".to_string(),
@@ -189,44 +93,64 @@ pub fn codigo_readiness(estado: &EstadoReadiness) -> u16 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::proxy::destinos;
 
-    #[test]
-    fn debe_elegir_la_lista_por_entorno() {
-        assert_eq!(servicios("stage").len(), 14);
-        assert_eq!(servicios("production").len(), 14);
-        assert_eq!(servicios("").len(), 14);
-        assert!(
-            servicios("production")
-                .iter()
-                .any(|servicio| servicio.nombre == "commissions"),
-            "produccion debe consultar commissions: cierra la venta directa"
-        );
+    fn config_con(extras: &[(&str, &str)]) -> Config {
+        Config::from_pairs(extras.iter().copied()).expect("config")
     }
 
     #[test]
-    fn debe_cubrir_los_servicios_criticos_de_la_auditoria() {
-        let nombres: Vec<&str> = servicios("production")
+    fn debe_derivar_los_servicios_de_los_destinos_del_proxy() {
+        let config = config_con(&[("IDENTITY_SERVICE_URL", "http://identity:4001/")]);
+        let readiness = servicios(&config);
+        assert_eq!(readiness.len(), 14);
+        let mut nombres_destino: Vec<&str> = destinos(&config)
+            .iter()
+            .map(|destino| nombre_readiness(destino.nombre))
+            .collect();
+        nombres_destino.sort_unstable();
+        nombres_destino.dedup();
+        let mut nombres_readiness: Vec<&str> =
+            readiness.iter().map(|servicio| servicio.nombre).collect();
+        nombres_readiness.sort_unstable();
+        assert_eq!(nombres_readiness, nombres_destino);
+        assert!(nombres_readiness.contains(&"market-intelligence"));
+        assert!(nombres_readiness.contains(&"analytics"));
+        assert!(nombres_readiness.contains(&"notifications"));
+        let identity = readiness
+            .iter()
+            .find(|servicio| servicio.nombre == "identity")
+            .expect("identity");
+        assert_eq!(identity.url, "http://identity:4001/ready");
+    }
+
+    #[test]
+    fn debe_usar_la_misma_lista_en_stage_y_produccion() {
+        let produccion = config_con(&[]);
+        let stage = config_con(&[("ENTORNO", "stage")]);
+        let mut prod: Vec<&str> = servicios(&produccion)
             .iter()
             .map(|servicio| servicio.nombre)
             .collect();
-        for critico in ["analytics", "market-intelligence", "notifications"] {
-            assert!(
-                nombres.contains(&critico),
-                "readiness debe cubrir {critico}"
-            );
-        }
+        let mut stg: Vec<&str> = servicios(&stage)
+            .iter()
+            .map(|servicio| servicio.nombre)
+            .collect();
+        prod.sort_unstable();
+        stg.sort_unstable();
+        assert_eq!(prod, stg);
+        assert_eq!(prod.len(), 14);
     }
 
     #[test]
     fn debe_consultar_ready_y_no_health() {
-        let servicio = Servicio {
-            nombre: "notifications",
-            puerto: 3012,
-        };
-        assert_eq!(
-            url_readiness(&servicio),
-            "http://notifications-service:3012/ready"
-        );
+        let config = config_con(&[("NOTIFICATIONS_SERVICE_URL", "http://notifications:3012")]);
+        let servicio = servicios(&config)
+            .into_iter()
+            .find(|servicio| servicio.nombre == "notifications")
+            .expect("notifications");
+        assert_eq!(servicio.url, "http://notifications:3012/ready");
+        assert!(!servicio.url.contains("/health"));
     }
 
     #[test]
