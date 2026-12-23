@@ -7,7 +7,9 @@ use crate::logs;
 use crate::metrics::Metrics;
 use crate::policy::etiqueta_ruta;
 use crate::proxy::encontrar_destino;
-use crate::rate_limit::{es_login, es_media_publica, es_onboarding, ip_de, ResultadoLimite};
+use crate::rate_limit::{
+    clasificar_cubo, es_media_publica, ip_de, respuesta_excedida, ResultadoLimite,
+};
 use crate::readiness;
 use crate::state::AppState;
 use axum::body::Body;
@@ -260,18 +262,12 @@ async fn borde(State(state): State<AppState>, mut request: Request, next: Next) 
 
         if !es_media_publica(metodo.as_str(), &ruta) {
             let ip = ip_de(request.headers(), state.config.confiar_en_forwarded);
-            let (clave, limite) = if ruta == "/ready" {
-                ("ready", 10)
-            } else if es_login(metodo.as_str(), &ruta) {
-                ("login", 10)
-            } else if es_onboarding(metodo.as_str(), &ruta) {
-                ("onboarding", 10)
-            } else {
-                ("global", 300)
-            };
+            let cubo = clasificar_cubo(metodo.as_str(), &ruta);
+            let limite = cubo.limite(&state.config);
+            let ventana_seg = state.config.rate_limit_window_sec;
             match state
                 .rate
-                .consumir(&ip, clave, limite, Duration::from_secs(60))
+                .consumir(&ip, cubo.nombre(), limite, Duration::from_secs(ventana_seg))
             {
                 ResultadoLimite::Permitido { restantes } => {
                     if let Ok(valor) = HeaderValue::from_str(&limite.to_string()) {
@@ -285,25 +281,11 @@ async fn borde(State(state): State<AppState>, mut request: Request, next: Next) 
                     reintento_seg,
                     limite,
                 } => {
-                    let mut response = ApiError::nueva(
-                        "DEMASIADAS_PETICIONES",
-                        "Se excedio el limite de peticiones; intente de nuevo en unos segundos.",
-                        StatusCode::TOO_MANY_REQUESTS,
-                    )
-                    .con_detalles(json!({
-                        "limite": limite,
-                        "ventana_seg": 60,
-                        "reintente_en_seg": reintento_seg,
-                    }))
-                    .into_response();
-                    response.headers_mut().insert(
-                        header::RETRY_AFTER,
-                        HeaderValue::from_str(&reintento_seg.to_string())
-                            .unwrap_or_else(|_| HeaderValue::from_static("1")),
+                    state.metrics.incrementar_contador_etiquetado(
+                        "core_engine_gateway_rate_limit_rejected_total",
+                        &[("cubo", cubo.nombre())],
                     );
-                    response
-                        .headers_mut()
-                        .insert("x-ratelimit-remaining", HeaderValue::from_static("0"));
+                    let response = respuesta_excedida(limite, ventana_seg, reintento_seg);
                     return finalizar_respuesta(
                         &state,
                         response,
@@ -402,11 +384,24 @@ mod tests {
     use axum::body::Body;
     use axum::http::Request as HttpRequest;
     use http_body_util::BodyExt;
+    use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
     use tower::ServiceExt;
 
     fn config() -> Config {
         Config::from_pairs([("SERVICIO", "api-gateway"), ("INTERNAL_API_KEY", "k")])
             .expect("config")
+    }
+
+    fn token_de(usuario: &str) -> String {
+        let payload = serde_json::json!({
+            "sub": usuario,
+            "email": "u@test.dev",
+            "rol": "comprador",
+            "tipo": "access",
+            "exp": chrono::Utc::now().timestamp() + 3600,
+        });
+        let clave = EncodingKey::from_secret(b"dev_secret").expect("secret key");
+        encode(&Header::new(Algorithm::HS256), &payload, &clave).expect("token")
     }
 
     async fn cuerpo(response: Response) -> String {
@@ -804,5 +799,220 @@ mod tests {
         assert!(texto.contains("estado=\"404\""), "{texto}");
         assert!(texto.contains("ruta=\"/docs\""), "{texto}");
         assert!(texto.contains("estado=\"429\""), "{texto}");
+        assert!(
+            texto.contains("core_engine_gateway_rate_limit_rejected_total{cubo=\"login\"} 1"),
+            "{texto}"
+        );
+    }
+
+    #[tokio::test]
+    async fn debe_rechazar_el_cubo_de_registro_segun_configuracion() {
+        let mut config = config();
+        config.identity_url = "http://127.0.0.1:9".into();
+        config.proxy_timeout_ms = 200;
+        config.proxy_reintentos = 0;
+        config.rate_limit_registro = 1;
+        config.rate_limit_window_sec = 45;
+        let app = build_router(estado_de_prueba(config));
+
+        let primera = app
+            .clone()
+            .oneshot(
+                HttpRequest::builder()
+                    .method("POST")
+                    .uri("/api/v2/auth/registro")
+                    .header("x-request-id", "req-reg-1")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(primera.status(), StatusCode::BAD_GATEWAY);
+
+        let segunda = app
+            .clone()
+            .oneshot(
+                HttpRequest::builder()
+                    .method("POST")
+                    .uri("/api/v2/auth/registro")
+                    .header("x-request-id", "req-reg-2")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(segunda.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(
+            segunda
+                .headers()
+                .get("x-request-id")
+                .and_then(|valor| valor.to_str().ok()),
+            Some("req-reg-2")
+        );
+        assert!(segunda.headers().contains_key(header::RETRY_AFTER));
+        assert_eq!(
+            segunda
+                .headers()
+                .get("x-ratelimit-remaining")
+                .and_then(|valor| valor.to_str().ok()),
+            Some("0")
+        );
+        let cuerpo_429 = cuerpo(segunda).await;
+        assert!(cuerpo_429.contains("DEMASIADAS_PETICIONES"), "{cuerpo_429}");
+        assert!(cuerpo_429.contains("\"ventana_seg\":45"), "{cuerpo_429}");
+
+        let metrics = app
+            .oneshot(
+                HttpRequest::get("/metrics")
+                    .header("x-internal-key", "k")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        let texto = cuerpo(metrics).await;
+        assert!(
+            texto.contains("core_engine_gateway_rate_limit_rejected_total{cubo=\"registro\"} 1"),
+            "{texto}"
+        );
+        assert!(texto.contains("estado=\"429\""), "{texto}");
+        assert!(texto.contains("ruta=\"/api/v2/auth/registro\""), "{texto}");
+    }
+
+    #[tokio::test]
+    async fn debe_rechazar_cuerpos_sobre_el_limite_por_longitud_y_por_tamano_real() {
+        let mut config = config();
+        config.identity_url = "http://127.0.0.1:9".into();
+        config.proxy_timeout_ms = 200;
+        config.proxy_reintentos = 0;
+        let app = build_router(estado_de_prueba(config));
+
+        let declarada = app
+            .clone()
+            .oneshot(
+                HttpRequest::builder()
+                    .method("POST")
+                    .uri("/api/v2/auth/login")
+                    .header("content-length", "2097153")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(declarada.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        assert!(cuerpo(declarada).await.contains("HTTP_413"));
+
+        let real = app
+            .oneshot(
+                HttpRequest::builder()
+                    .method("POST")
+                    .uri("/api/v2/auth/login")
+                    .body(Body::from(vec![b'a'; 2 * 1024 * 1024 + 1]))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(real.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        assert!(cuerpo(real).await.contains("HTTP_413"));
+    }
+
+    #[tokio::test]
+    async fn debe_limitar_por_usuario_despues_de_autenticar_sin_consumir_en_401() {
+        let mut config = config();
+        config.orders_url = "http://127.0.0.1:9".into();
+        config.proxy_timeout_ms = 200;
+        config.proxy_reintentos = 0;
+        config.rate_limit_usuario = 1;
+        config.rate_limit_global = 100;
+        let app = build_router(estado_de_prueba(config));
+
+        let sin_token = app
+            .clone()
+            .oneshot(
+                HttpRequest::get("/api/v2/orders")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(sin_token.status(), StatusCode::UNAUTHORIZED);
+
+        let token_a = token_de("usuario-a");
+        let primera_a = app
+            .clone()
+            .oneshot(
+                HttpRequest::builder()
+                    .method("GET")
+                    .uri("/api/v2/orders")
+                    .header("authorization", format!("Bearer {token_a}"))
+                    .header("x-request-id", "req-a-1")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(primera_a.status(), StatusCode::BAD_GATEWAY);
+
+        let segunda_a = app
+            .clone()
+            .oneshot(
+                HttpRequest::builder()
+                    .method("GET")
+                    .uri("/api/v2/orders")
+                    .header("authorization", format!("Bearer {token_a}"))
+                    .header("x-request-id", "req-a-2")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(segunda_a.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(
+            segunda_a
+                .headers()
+                .get("x-request-id")
+                .and_then(|valor| valor.to_str().ok()),
+            Some("req-a-2")
+        );
+        assert!(segunda_a.headers().contains_key(header::RETRY_AFTER));
+        assert_eq!(
+            segunda_a
+                .headers()
+                .get("x-ratelimit-remaining")
+                .and_then(|valor| valor.to_str().ok()),
+            Some("0")
+        );
+        assert!(cuerpo(segunda_a).await.contains("DEMASIADAS_PETICIONES"));
+
+        let token_b = token_de("usuario-b");
+        let primera_b = app
+            .clone()
+            .oneshot(
+                HttpRequest::builder()
+                    .method("GET")
+                    .uri("/api/v2/orders")
+                    .header("authorization", format!("Bearer {token_b}"))
+                    .header("x-request-id", "req-b-1")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(primera_b.status(), StatusCode::BAD_GATEWAY);
+
+        let metrics = app
+            .oneshot(
+                HttpRequest::get("/metrics")
+                    .header("x-internal-key", "k")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        let texto = cuerpo(metrics).await;
+        assert!(
+            texto.contains("core_engine_gateway_rate_limit_rejected_total{cubo=\"usuario\"} 1"),
+            "{texto}"
+        );
     }
 }

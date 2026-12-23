@@ -6,7 +6,7 @@ use crate::config::Config;
 use crate::errors::ApiError;
 use crate::logs;
 use crate::policy::encontrar_politica;
-use crate::rate_limit::{es_media_publica, ip_cliente};
+use crate::rate_limit::{es_media_publica, ip_cliente, respuesta_excedida, Cubo, ResultadoLimite};
 use crate::state::AppState;
 use axum::body::Body;
 use axum::extract::{Request, State};
@@ -396,6 +396,41 @@ pub async fn reenviar(State(state): State<AppState>, request: Request) -> Respon
     };
     logs::registrar_destino(destino.nombre);
     let es_media = es_media_publica(metodo.as_str(), &ruta);
+    if !es_media {
+        if let Some(usuario_id) = auth.get("x-user-id").map(String::as_str) {
+            let cubo = Cubo::Usuario;
+            let limite = cubo.limite(&state.config);
+            let ventana_seg = state.config.rate_limit_window_sec;
+            match state.rate.consumir(
+                usuario_id,
+                cubo.nombre(),
+                limite,
+                Duration::from_secs(ventana_seg),
+            ) {
+                ResultadoLimite::Permitido { .. } => {}
+                ResultadoLimite::Excedido {
+                    reintento_seg,
+                    limite,
+                } => {
+                    state.metrics.incrementar_contador_etiquetado(
+                        "core_engine_gateway_rate_limit_rejected_total",
+                        &[("cubo", cubo.nombre())],
+                    );
+                    logs::warn(
+                        &state.config.servicio,
+                        crate::campos! {
+                            "msg": "limite por usuario excedido",
+                            "evento": "RATE_LIMIT_EXCEDIDO",
+                            "cubo": cubo.nombre(),
+                            "destino": destino.nombre,
+                            "reintente_en_seg": reintento_seg,
+                        },
+                    );
+                    return respuesta_excedida(limite, ventana_seg, reintento_seg);
+                }
+            }
+        }
+    }
     let ip_cliente = ip_cliente(request.headers(), state.config.confiar_en_forwarded);
     let cuerpo = if matches!(metodo, Method::GET | Method::HEAD | Method::OPTIONS) {
         Vec::new()
@@ -740,5 +775,32 @@ mod tests {
         let mut conocidos = crate::config::DESTINOS_CONOCIDOS.to_vec();
         conocidos.sort_unstable();
         assert_eq!(reales, conocidos);
+    }
+
+    #[tokio::test]
+    async fn debe_responder_404_cuando_no_hay_destino_para_una_ruta_publica() {
+        use axum::body::Body;
+        use axum::extract::State;
+        use axum::http::Request as HttpRequest;
+        use http_body_util::BodyExt;
+        use std::sync::Arc;
+
+        let mut state = crate::http::estado_de_prueba(config());
+        state.destinos = Arc::new(Vec::new());
+        let peticion = HttpRequest::builder()
+            .method("GET")
+            .uri("/api/v2/configuracion/sitio")
+            .body(Body::empty())
+            .expect("request");
+        let respuesta = reenviar(State(state), peticion).await;
+        assert_eq!(respuesta.status(), StatusCode::NOT_FOUND);
+        let bytes = respuesta
+            .into_body()
+            .collect()
+            .await
+            .expect("cuerpo")
+            .to_bytes();
+        let cuerpo = String::from_utf8_lossy(&bytes);
+        assert!(cuerpo.contains("NO_ENCONTRADO"), "{cuerpo}");
     }
 }
