@@ -1,0 +1,245 @@
+:root {
+  color-scheme: light dark;
+  --fondo: #f6f7f9;
+  --panel: #ffffff;
+  --texto: #172033;
+  --secundario: #5b6475;
+  --borde: #d9dee7;
+  --acento: #1f5fbf;
+  --get: #1d6b3a;
+  --post: #8a4b08;
+  --put: #6a3d9a;
+  --patch: #0b6570;
+  --delete: #a12622;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fondo: #11151d;
+    --panel: #1a202b;
+    --texto: #eef2f8;
+    --secundario: #aab4c4;
+    --borde: #2e3848;
+    --acento: #7ab0ff;
+    --get: #6fd08c;
+    --post: #f2b16a;
+    --put: #c6a0f2;
+    --patch: #63d3dd;
+    --delete: #ff8a84;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--fondo);
+  color: var(--texto);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.5;
+}
+
+.cabecera {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 2rem 1.5rem 1.5rem;
+  max-width: 1100px;
+  margin: 0 auto;
+}
+
+.eyebrow {
+  margin: 0 0 0.25rem;
+  color: var(--acento);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(1.5rem, 3vw, 2.2rem);
+  line-height: 1.2;
+}
+
+.descripcion {
+  margin: 0.5rem 0 0;
+  color: var(--secundario);
+}
+
+.acciones {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.boton {
+  color: var(--acento);
+  border: 1px solid var(--borde);
+  background: var(--panel);
+  border-radius: 8px;
+  padding: 0.45rem 0.75rem;
+  text-decoration: none;
+  font-size: 0.9rem;
+}
+
+.boton:hover {
+  border-color: var(--acento);
+}
+
+main {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 0 1.5rem 3rem;
+}
+
+.controles {
+  background: var(--panel);
+  border: 1px solid var(--borde);
+  border-radius: 12px;
+  padding: 1rem;
+  margin-bottom: 1rem;
+}
+
+.controles label {
+  display: block;
+  font-size: 0.85rem;
+  font-weight: 600;
+  margin-bottom: 0.35rem;
+}
+
+#buscar {
+  width: 100%;
+  padding: 0.6rem 0.75rem;
+  font: inherit;
+  color: var(--texto);
+  background: var(--fondo);
+  border: 1px solid var(--borde);
+  border-radius: 8px;
+}
+
+.estado {
+  margin: 0.6rem 0 0;
+  color: var(--secundario);
+  font-size: 0.85rem;
+}
+
+.etiquetas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 1rem;
+}
+
+.etiqueta {
+  border: 1px solid var(--borde);
+  background: var(--panel);
+  color: var(--texto);
+  border-radius: 999px;
+  padding: 0.25rem 0.7rem;
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.etiqueta.activa {
+  border-color: var(--acento);
+  color: var(--acento);
+  font-weight: 600;
+}
+
+.operaciones {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.operacion {
+  background: var(--panel);
+  border: 1px solid var(--borde);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.operacion summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.7rem 0.85rem;
+  cursor: pointer;
+  list-style: none;
+}
+
+.operacion summary::-webkit-details-marker {
+  display: none;
+}
+
+.metodo {
+  display: inline-block;
+  min-width: 4.2rem;
+  text-align: center;
+  border-radius: 6px;
+  padding: 0.15rem 0.45rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--panel);
+  background: var(--secundario);
+}
+
+.metodo-get {
+  background: var(--get);
+}
+
+.metodo-post {
+  background: var(--post);
+}
+
+.metodo-put {
+  background: var(--put);
+}
+
+.metodo-patch {
+  background: var(--patch);
+}
+
+.metodo-delete {
+  background: var(--delete);
+}
+
+.ruta {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+
+.resumen {
+  color: var(--secundario);
+  font-size: 0.85rem;
+}
+
+.detalle {
+  border-top: 1px solid var(--borde);
+  padding: 0.85rem;
+  font-size: 0.88rem;
+}
+
+.detalle p {
+  margin: 0 0 0.5rem;
+}
+
+.detalle ul {
+  margin: 0.35rem 0 0.75rem;
+  padding-left: 1.25rem;
+}
+
+.detalle code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.oculto {
+  display: none;
+}
