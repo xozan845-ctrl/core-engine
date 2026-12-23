@@ -1,6 +1,6 @@
 {
   "name": "core-engine",
-  "version": "1.28.2",
+  "version": "1.28.3",
   "private": true,
   "description": "Core Engine - plataforma para las verticales retail y flota por capacidades sobre microservicios Rust + PostgreSQL/Supabase + Docker",
   "scripts": {
