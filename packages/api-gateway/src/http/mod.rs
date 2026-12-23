@@ -6,7 +6,7 @@ use crate::errors::ApiError;
 use crate::logs;
 use crate::metrics::Metrics;
 use crate::policy::etiqueta_ruta;
-use crate::proxy::encontrar_destino;
+use crate::proxy::{encontrar_destino, ruta_valida};
 use crate::rate_limit::{
     clasificar_cubo, es_media_publica, ip_de, respuesta_excedida, ResultadoLimite,
 };
@@ -160,11 +160,17 @@ fn etiqueta_peticion(state: &AppState, ruta: &str, metodo: &str) -> String {
     }
 }
 
+fn request_id_valido(valor: &str) -> bool {
+    !valor.is_empty()
+        && valor.len() <= 128
+        && valor.bytes().all(|byte| (0x20..=0x7E).contains(&byte))
+}
+
 fn request_id_de(headers: &HeaderMap) -> String {
     headers
         .get("x-request-id")
         .and_then(|valor| valor.to_str().ok())
-        .filter(|valor| !valor.is_empty())
+        .filter(|valor| request_id_valido(valor))
         .map(str::to_string)
         .unwrap_or_else(|| Uuid::new_v4().to_string())
 }
@@ -219,13 +225,37 @@ async fn borde(State(state): State<AppState>, mut request: Request, next: Next) 
     if let Ok(valor) = HeaderValue::from_str(&request_id) {
         request.headers_mut().insert("x-request-id", valor);
     }
-    let etiqueta = etiqueta_peticion(&state, &ruta, metodo.as_str());
+    let ruta_permitida = ruta_valida(&ruta);
+    let etiqueta = if ruta_permitida {
+        etiqueta_peticion(&state, &ruta, metodo.as_str())
+    } else {
+        "/no-encontrado".to_string()
+    };
     let contexto = logs::ContextoCorrelacion {
         request_id: request_id.clone(),
         servicio: state.config.servicio.clone(),
         ..Default::default()
     };
     logs::ejecutar_con_contexto(contexto, async move {
+        if !ruta_permitida {
+            let response = ApiError::nueva(
+                "RUTA_INVALIDA",
+                "La ruta contiene una secuencia no permitida.",
+                StatusCode::BAD_REQUEST,
+            )
+            .into_response();
+            return finalizar_respuesta(
+                &state,
+                response,
+                &metodo,
+                &ruta,
+                &etiqueta,
+                origen.as_deref(),
+                &request_id,
+                inicio,
+            );
+        }
+
         if metodo == Method::OPTIONS {
             let mut response = Response::new(Body::empty());
             *response.status_mut() = StatusCode::NO_CONTENT;
@@ -885,6 +915,7 @@ mod tests {
         config.identity_url = "http://127.0.0.1:9".into();
         config.proxy_timeout_ms = 200;
         config.proxy_reintentos = 0;
+        config.max_body_bytes = 16;
         let app = build_router(estado_de_prueba(config));
 
         let declarada = app
@@ -893,7 +924,7 @@ mod tests {
                 HttpRequest::builder()
                     .method("POST")
                     .uri("/api/v2/auth/login")
-                    .header("content-length", "2097153")
+                    .header("content-length", "17")
                     .body(Body::empty())
                     .expect("request"),
             )
@@ -907,13 +938,169 @@ mod tests {
                 HttpRequest::builder()
                     .method("POST")
                     .uri("/api/v2/auth/login")
-                    .body(Body::from(vec![b'a'; 2 * 1024 * 1024 + 1]))
+                    .body(Body::from(vec![b'a'; 17]))
                     .expect("request"),
             )
             .await
             .expect("response");
         assert_eq!(real.status(), StatusCode::PAYLOAD_TOO_LARGE);
         assert!(cuerpo(real).await.contains("HTTP_413"));
+    }
+
+    #[tokio::test]
+    async fn debe_rechazar_rutas_con_secuencias_de_escape_sin_romper_percent_encoding() {
+        let mut config = config();
+        config.stores_url = "http://127.0.0.1:9".into();
+        config.proxy_timeout_ms = 100;
+        config.proxy_reintentos = 0;
+        let app = build_router(estado_de_prueba(config));
+
+        for ruta in [
+            "/api/v2/orders/../admin",
+            "/api/v2/orders/%2e%2e/admin",
+            "/api/v2/orders%2fadmin",
+            "/api/v2/orders%2Fadmin",
+            "/api/v2/orders%5cadmin",
+            "/api/v2/orders%5Cadmin",
+            "/api/v2//orders",
+        ] {
+            let response = app
+                .clone()
+                .oneshot(HttpRequest::get(ruta).body(Body::empty()).expect("request"))
+                .await
+                .expect("response");
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{ruta}");
+            assert!(
+                response.headers().contains_key("x-request-id"),
+                "falta request-id en {ruta}"
+            );
+            let texto = cuerpo(response).await;
+            assert!(texto.contains("RUTA_INVALIDA"), "{ruta}: {texto}");
+        }
+
+        for ruta in [
+            "/api/v2/tiendas/mi%20tienda",
+            "/api/v2/tiendas/caf%C3%A9",
+            "/api/v2/tiendas/archivo%2Ehtml",
+        ] {
+            let response = app
+                .clone()
+                .oneshot(HttpRequest::get(ruta).body(Body::empty()).expect("request"))
+                .await
+                .expect("response");
+            assert_eq!(
+                response.status(),
+                StatusCode::BAD_GATEWAY,
+                "{ruta} debe llegar al proxy"
+            );
+        }
+    }
+
+    #[test]
+    fn debe_validar_el_request_id_entrante_como_ascii_imprimible() {
+        assert!(request_id_valido(&"a".repeat(128)));
+        assert!(!request_id_valido(&"a".repeat(129)));
+        assert!(!request_id_valido(""));
+        assert!(!request_id_valido("req-ñ"));
+        assert!(!request_id_valido("req\nlinea"));
+        assert!(request_id_valido("req-123_abc"));
+    }
+
+    #[tokio::test]
+    async fn debe_generar_request_id_si_el_entrante_es_invalido_o_largo() {
+        let app = build_router(estado_de_prueba(config()));
+        let largo = "a".repeat(129);
+        let response = app
+            .clone()
+            .oneshot(
+                HttpRequest::get("/health")
+                    .header("x-request-id", &largo)
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        let generado = response
+            .headers()
+            .get("x-request-id")
+            .and_then(|valor| valor.to_str().ok())
+            .expect("request id")
+            .to_string();
+        assert_ne!(generado, largo);
+        assert!(uuid::Uuid::parse_str(&generado).is_ok());
+
+        let valido = "a".repeat(128);
+        let response = app
+            .oneshot(
+                HttpRequest::get("/health")
+                    .header("x-request-id", &valido)
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(
+            response
+                .headers()
+                .get("x-request-id")
+                .and_then(|valor| valor.to_str().ok()),
+            Some(valido.as_str())
+        );
+    }
+
+    #[tokio::test]
+    async fn debe_responder_408_si_el_cuerpo_excede_el_timeout_y_400_si_falla_la_lectura() {
+        let mut config = config();
+        config.identity_url = "http://127.0.0.1:9".into();
+        config.proxy_timeout_ms = 100;
+        config.proxy_reintentos = 0;
+        config.body_timeout_ms = 30;
+        let app = build_router(estado_de_prueba(config));
+
+        let lento = futures_util::stream::once(async {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            Ok::<Vec<u8>, std::io::Error>(b"{}".to_vec())
+        });
+        let response = app
+            .clone()
+            .oneshot(
+                HttpRequest::builder()
+                    .method("POST")
+                    .uri("/api/v2/auth/login")
+                    .header("x-request-id", "req-body-timeout")
+                    .body(Body::from_stream(lento))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::REQUEST_TIMEOUT);
+        assert_eq!(
+            response
+                .headers()
+                .get("x-request-id")
+                .and_then(|valor| valor.to_str().ok()),
+            Some("req-body-timeout")
+        );
+        assert!(cuerpo(response).await.contains("SOLICITUD_TIMEOUT"));
+
+        let roto = futures_util::stream::once(async {
+            Err::<Vec<u8>, std::io::Error>(std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "corte",
+            ))
+        });
+        let response = app
+            .oneshot(
+                HttpRequest::builder()
+                    .method("POST")
+                    .uri("/api/v2/auth/login")
+                    .body(Body::from_stream(roto))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert!(cuerpo(response).await.contains("SOLICITUD_INVALIDA"));
     }
 
     #[tokio::test]
