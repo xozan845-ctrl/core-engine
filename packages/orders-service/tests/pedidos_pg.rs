@@ -2657,6 +2657,39 @@ fn headers_comprador() -> [(&'static str, &'static str); 3] {
     ]
 }
 
+async fn enviar_comprador(
+    router: &axum::Router,
+    metodo: &str,
+    ruta: &str,
+    cuerpo: Option<Value>,
+) -> (axum::http::StatusCode, Value) {
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+    let mut constructor = Request::builder().method(metodo).uri(ruta);
+    if cuerpo.is_some() {
+        constructor = constructor.header("content-type", "application/json");
+    }
+    for (clave, valor) in headers_comprador() {
+        constructor = constructor.header(clave, valor);
+    }
+    let body = cuerpo
+        .map(|valor| Body::from(valor.to_string()))
+        .unwrap_or_else(Body::empty);
+    let response = router
+        .clone()
+        .oneshot(constructor.body(body).expect("request"))
+        .await
+        .expect("response");
+    let status = response.status();
+    let valor = json_de(response).await;
+    assert!(
+        matches!(status, StatusCode::OK | StatusCode::CREATED) || valor["codigo"].is_string(),
+        "respuesta inesperada {status}: {valor}"
+    );
+    (status, valor)
+}
+
 fn headers_vendedor() -> [(&'static str, &'static str); 4] {
     [
         ("x-user-id", VENDEDOR),
@@ -4590,4 +4623,115 @@ async fn debe_exportar_los_datos_del_tenant_por_http() {
     let exportado = json_de(response).await;
     let ordenes = exportado["datos"]["ordenes"].as_array().expect("ordenes");
     assert!(ordenes.iter().any(|valor| valor["id"] == order_id));
+}
+
+#[tokio::test]
+async fn debe_comprar_desde_el_carrito_por_http_y_rechazar_stock_insuficiente() {
+    use axum::http::StatusCode;
+    let _guard = DB_LOCK.lock().await;
+    let Some(db) = con_bd().await else { return };
+    // El fake de inventario tiene 2 unidades disponibles.
+    let router = router_completo(Arc::clone(&db), 2).await;
+
+    let (status, carrito) = enviar_comprador(
+        &router,
+        "POST",
+        "/api/v2/carrito/items",
+        Some(json!({"oferta_id": OFERTA, "cantidad": 1})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{carrito}");
+    assert_eq!(carrito["data"]["total"], "100.00");
+
+    let (status, carrito) = enviar_comprador(
+        &router,
+        "POST",
+        "/api/v2/carrito/items",
+        Some(json!({"oferta_id": OFERTA, "cantidad": 2})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{carrito}");
+    assert_eq!(carrito["data"]["items"][0]["cantidad"], 3);
+    assert_eq!(carrito["data"]["total"], "300.00");
+
+    // El checkout con cantidad 3 supera el stock (2) y responde 409 sin vaciar
+    // el carrito.
+    let (status, error) = enviar_comprador(
+        &router,
+        "POST",
+        "/api/v2/orders",
+        Some(json!({"tipo_orden": "compra", "usar_carrito": true})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{error}");
+    assert_eq!(error["codigo"], "CONFLICTO");
+
+    let (status, carrito) = enviar_comprador(&router, "GET", "/api/v2/carrito", None).await;
+    assert_eq!(status, StatusCode::OK, "{carrito}");
+    assert_eq!(carrito["data"]["items"][0]["cantidad"], 3);
+
+    let (status, carrito) = enviar_comprador(
+        &router,
+        "PATCH",
+        &format!("/api/v2/carrito/items/{OFERTA}"),
+        Some(json!({"cantidad": 2})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{carrito}");
+    assert_eq!(carrito["data"]["total"], "200.00");
+
+    let (status, orden) = enviar_comprador(
+        &router,
+        "POST",
+        "/api/v2/orders",
+        Some(json!({"tipo_orden": "compra", "usar_carrito": true})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{orden}");
+    assert_eq!(orden["data"]["items"][0]["cantidad"], 2);
+    assert_eq!(orden["data"]["total_cents"], 20_000);
+
+    let (status, carrito) = enviar_comprador(&router, "GET", "/api/v2/carrito", None).await;
+    assert_eq!(status, StatusCode::OK, "{carrito}");
+    assert!(carrito["data"]["items"]
+        .as_array()
+        .expect("items")
+        .is_empty());
+
+    // DELETE de una línea y vaciado completo del carrito.
+    let (status, _) = enviar_comprador(
+        &router,
+        "POST",
+        "/api/v2/carrito/items",
+        Some(json!({"oferta_id": OFERTA, "cantidad": 1})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, carrito) = enviar_comprador(
+        &router,
+        "DELETE",
+        &format!("/api/v2/carrito/items/{OFERTA}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{carrito}");
+    assert!(carrito["data"]["items"]
+        .as_array()
+        .expect("items")
+        .is_empty());
+
+    let (status, _) = enviar_comprador(
+        &router,
+        "POST",
+        "/api/v2/carrito/items",
+        Some(json!({"oferta_id": OFERTA, "cantidad": 1})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, carrito) = enviar_comprador(&router, "DELETE", "/api/v2/carrito", None).await;
+    assert_eq!(status, StatusCode::OK, "{carrito}");
+    assert!(carrito["data"]["items"]
+        .as_array()
+        .expect("items")
+        .is_empty());
 }
