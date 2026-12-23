@@ -117,7 +117,8 @@ pub fn linea_acceso(
     status: u16,
     duracion_ms: u64,
 ) -> String {
-    let nivel = if status >= 500 {
+    let es_readiness = ruta == "/ready" || etiqueta == "/ready";
+    let nivel = if status >= 500 && !es_readiness {
         "error"
     } else if status >= 400 {
         "warn"
@@ -251,5 +252,14 @@ mod tests {
         let valor: Value = serde_json::from_str(&texto).expect("json");
         assert_eq!(valor["nivel"], "error");
         assert_eq!(valor["status"], 502);
+    }
+
+    #[test]
+    fn debe_marcar_readiness_503_como_warn_para_no_confundir_el_smoke() {
+        let texto = linea_acceso("api-gateway", "GET", "/ready", "/ready", 503, 9);
+        let valor: Value = serde_json::from_str(&texto).expect("json");
+        assert_eq!(valor["nivel"], "warn");
+        assert_eq!(valor["status"], 503);
+        assert_eq!(valor["ruta"], "/ready");
     }
 }
