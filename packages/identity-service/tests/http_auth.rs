@@ -6225,3 +6225,161 @@ async fn debe_rechazar_vertical_no_soportada_en_empresa_y_onboarding() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(error["codigo"], "VERTICAL_NO_SOPORTADA");
 }
+
+#[tokio::test]
+async fn debe_habilitar_ofertas_y_manifiesto_para_el_cajero_invitado() {
+    let Some(ctx) = preparar().await else {
+        return;
+    };
+    let empresario = ctx
+        .usuarios
+        .crear(CrearUsuario {
+            nombre: "Empresario cajero".into(),
+            correo: correo(),
+            contrasena: "ClaveSegura2026!".into(),
+            rol: "empresario".into(),
+            tenant_id: None,
+            personal_id: None,
+        })
+        .await
+        .expect("empresario");
+    let actor = autorizacion(&empresario.id, "empresario");
+    let slug = format!("cajero-{}", &Uuid::new_v4().simple().to_string()[..8]);
+    let (status, creada) = enviar(
+        &ctx.app,
+        "POST",
+        "/api/v2/empresas",
+        json!({
+            "nombre": "Empresa con cajero",
+            "slug": slug,
+            "vertical_id": "retail",
+            "pack_codigo": "pack_retail",
+            "pack_version": 1
+        }),
+        &headers(&actor),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{creada}");
+    let empresa_id = creada["data"]["id"].as_str().expect("empresa").to_string();
+    let mut pares = actor.clone();
+    pares.push(("x-tenant", empresa_id.clone()));
+    let actor_headers = headers(&pares);
+
+    let (status, negocios) = enviar(
+        &ctx.app,
+        "GET",
+        &format!("/api/v2/empresas/{empresa_id}/negocios"),
+        Value::Null,
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let negocio_id = negocios["data"][0]["id"]
+        .as_str()
+        .expect("negocio principal")
+        .to_string();
+
+    let (status, roles) = enviar(
+        &ctx.app,
+        "GET",
+        &format!("/api/v2/empresas/{empresa_id}/roles"),
+        Value::Null,
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let cajero = roles["data"]
+        .as_array()
+        .expect("roles")
+        .iter()
+        .find(|rol| rol["codigo"] == "cajero")
+        .expect("rol cajero");
+    let rol_id = cajero["id"].as_str().expect("rol id").to_string();
+    let acciones = cajero["permisos"]["acciones"]
+        .as_array()
+        .expect("acciones cajero");
+    for permiso in [
+        "tiendas.leer",
+        "tiendas.ofertas.leer",
+        "tiendas.ofertas.gestionar",
+    ] {
+        assert!(
+            acciones.iter().any(|accion| accion == permiso),
+            "la plantilla cajero debe incluir {permiso}"
+        );
+    }
+
+    let correo_cajero = correo();
+    let (status, invitacion) = enviar(
+        &ctx.app,
+        "POST",
+        &format!("/api/v2/empresas/{empresa_id}/invitaciones/personal"),
+        json!({
+            "correo": correo_cajero,
+            "nombre": "Cajero",
+            "rol_empresa_id": rol_id,
+            "negocio_id": negocio_id
+        }),
+        &actor_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{invitacion}");
+    let token = invitacion["data"]["url_invitacion"]
+        .as_str()
+        .expect("url invitacion")
+        .rsplit('/')
+        .next()
+        .expect("token")
+        .to_string();
+    let (status, aceptada) = enviar(
+        &ctx.app,
+        "POST",
+        &format!("/api/v2/incorporaciones/{token}/aceptar"),
+        json!({ "nombre": "Cajero", "contrasena": "ClaveSegura2026!" }),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{aceptada}");
+    let cajero_id = aceptada["data"]["usuario"]["id"]
+        .as_str()
+        .expect("cajero id")
+        .to_string();
+    let permisos = aceptada["data"]["usuario"]["permisos"]
+        .as_array()
+        .expect("permisos sesion");
+    for permiso in [
+        "tiendas.leer",
+        "tiendas.ofertas.leer",
+        "tiendas.ofertas.gestionar",
+    ] {
+        assert!(
+            permisos.iter().any(|accion| accion == permiso),
+            "la sesión del cajero debe incluir {permiso}"
+        );
+    }
+
+    let mut cajero_pares = autorizacion(&cajero_id, "operativo");
+    cajero_pares.push(("x-tenant", empresa_id.clone()));
+    cajero_pares.push(("x-negocio", negocio_id.clone()));
+    let (status, manifiesto) = enviar(
+        &ctx.app,
+        "GET",
+        &format!("/api/v2/empresas/{empresa_id}/negocios/{negocio_id}/features"),
+        Value::Null,
+        &headers(&cajero_pares),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{manifiesto}");
+    let features = manifiesto["data"]["features"].as_array().expect("features");
+    assert!(features.iter().any(|feature| feature == "catalogo.items"));
+
+    let (status, _) = enviar(
+        &ctx.app,
+        "GET",
+        &format!("/api/v2/empresas/{empresa_id}/features"),
+        Value::Null,
+        &headers(&cajero_pares),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+}
