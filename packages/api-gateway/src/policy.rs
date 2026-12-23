@@ -347,6 +347,7 @@ mod tests {
             serde_json::from_str(include_str!("../../../docs/api/core-engine.openapi.json"))
                 .expect("openapi publico");
         let mut sin_politica = Vec::new();
+        let mut en_catch_all = Vec::new();
         for (ruta, operaciones) in spec["paths"].as_object().expect("paths") {
             for metodo in operaciones.as_object().expect("metodos").keys() {
                 let politica =
@@ -354,12 +355,20 @@ mod tests {
                 if matches!(&politica.roles, Some(roles) if roles.is_empty()) {
                     sin_politica.push(format!("{} {}", metodo.to_uppercase(), ruta));
                 }
+                if politica.patron.as_str() == "^/api/v2/" {
+                    en_catch_all.push(format!("{} {}", metodo.to_uppercase(), ruta));
+                }
             }
         }
         assert!(
             sin_politica.is_empty(),
             "operaciones publicas sin politica de rol:\n{}",
             sin_politica.join("\n")
+        );
+        assert!(
+            en_catch_all.is_empty(),
+            "operaciones OpenAPI que solo caen en el catch-all:\n{}",
+            en_catch_all.join("\n")
         );
     }
 
