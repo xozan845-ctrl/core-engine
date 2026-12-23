@@ -54,7 +54,7 @@ cambia con esta decisión.
 | Políticas | misma tabla y orden de primera coincidencia; deny-by-default en `/api/v2/`; rutas públicas explícitas |
 | Identidad | mismas cabeceras inyectadas; el cliente no puede colar `x-user-*`, `x-tenant`, `x-user-personal`, `x-user-participacion`, `x-user-rol-empresa` ni `x-internal-key` |
 | Enrutado | mismos 14 destinos downstream (15 servicios desplegables con el gateway), patrones y métodos (Tabla 21); `logistics` antes del catch-all de `orders` |
-| Proxy | query conservada, redirects manuales (301 de slug con `Location`), timeout configurable, 504 `DESTINO_TIMEOUT` y 502 `DESTINO_NO_DISPONIBLE` |
+| Proxy | query conservada, redirects manuales (301 de slug con `Location`), timeout configurable, 504 `DESTINO_TIMEOUT` y 502 `DESTINO_NO_DISPONIBLE`; `traceparent`/`tracestate` W3C se propagan si son válidos y `traceparent` se genera si falta |
 | Media pública | solo `GET`/`HEAD` sobre `/api/v2/storage/public/objetos/<uuid>`; `Range` y streaming sin decodificar |
 | Borde | CORS por whitelist sin credenciales; cabeceras de hardening A05; rate limit por IP/cubo configurable y límite post-auth por usuario |
 | Diagnóstico | `/health` y `/version` públicos; `/ready`, `/docs*` y `/metrics` con clave interna salvo `READY_PUBLIC`/`DIAGNOSTICOS_PUBLICOS` |

@@ -275,6 +275,23 @@ fn texto_cabecera(cabeceras: &HeaderMap, nombre: &str) -> Option<String> {
         .map(str::to_string)
 }
 
+fn traceparent_w3c_valido(valor: &str) -> bool {
+    let partes: Vec<&str> = valor.split('-').collect();
+    if partes.len() != 4 {
+        return false;
+    }
+    let hex = |texto: &str| !texto.is_empty() && texto.bytes().all(|byte| byte.is_ascii_hexdigit());
+    partes[0] == "00"
+        && partes[1].len() == 32
+        && hex(partes[1])
+        && !partes[1].bytes().all(|byte| byte == b'0')
+        && partes[2].len() == 16
+        && hex(partes[2])
+        && !partes[2].bytes().all(|byte| byte == b'0')
+        && partes[3].len() == 2
+        && hex(partes[3])
+}
+
 #[tokio::test]
 async fn debe_limpiar_cabeceras_internas_spoofeadas_y_propagar_solo_jwt() {
     let upstream = iniciar_upstream().await;
@@ -775,6 +792,78 @@ async fn debe_incluir_request_id_en_429_404_y_options() {
         Some("0")
     );
     assert!(texto_cabecera(&cabeceras, "retry-after").is_some());
+}
+
+#[tokio::test]
+async fn debe_propagar_o_generar_traceparent_y_tracestate_al_upstream() {
+    let upstream = iniciar_upstream().await;
+    let app = build_router(estado_de_prueba(config(&upstream.url(), &[])));
+    let traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+    let tracestate = "rojo=00f067aa0ba902b7,congo=t61rcWkgMzE";
+    let (status, _, cuerpo) = pedir(
+        &app,
+        Request::get("/api/v2/configuracion/sitio")
+            .header("traceparent", traceparent)
+            .header("tracestate", tracestate)
+            .body(Body::empty())
+            .expect("request"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{cuerpo}");
+    let peticiones = upstream.peticiones();
+    assert_eq!(peticiones.len(), 1);
+    assert_eq!(
+        peticiones[0]
+            .cabeceras
+            .get("traceparent")
+            .map(String::as_str),
+        Some(traceparent)
+    );
+    assert_eq!(
+        peticiones[0]
+            .cabeceras
+            .get("tracestate")
+            .map(String::as_str),
+        Some(tracestate)
+    );
+
+    let (status, _, cuerpo) = pedir(
+        &app,
+        Request::get("/api/v2/configuracion/sitio")
+            .header("traceparent", "invalido")
+            .header("tracestate", "sin-igual")
+            .body(Body::empty())
+            .expect("request"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{cuerpo}");
+    let peticiones = upstream.peticiones();
+    assert_eq!(peticiones.len(), 2);
+    let generado = peticiones[1]
+        .cabeceras
+        .get("traceparent")
+        .map(String::as_str)
+        .expect("traceparent generado");
+    assert!(traceparent_w3c_valido(generado), "{generado}");
+    assert_ne!(generado, "invalido");
+    assert!(!peticiones[1].cabeceras.contains_key("tracestate"));
+
+    let (status, _, _) = pedir(
+        &app,
+        Request::get("/api/v2/configuracion/sitio")
+            .body(Body::empty())
+            .expect("request"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let peticiones = upstream.peticiones();
+    let generado_sin_entrante = peticiones[2]
+        .cabeceras
+        .get("traceparent")
+        .map(String::as_str)
+        .expect("traceparent generado");
+    assert!(traceparent_w3c_valido(generado_sin_entrante));
+    assert!(!peticiones[2].cabeceras.contains_key("tracestate"));
 }
 
 #[tokio::test]
