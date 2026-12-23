@@ -890,3 +890,107 @@ async fn debe_marcar_la_resena_como_verificada_cuando_la_compra_existe() {
         "11111111-1111-4111-8111-111111111111"
     );
 }
+
+#[tokio::test]
+async fn debe_permitir_al_personal_asignado_gestionar_ofertas_de_su_tienda() {
+    let Some(url) = url() else { return };
+    let _guard = DB_LOCK.lock().await;
+    provisionar(&url).await;
+    let db = db().await;
+    let app = build_router(estado_completo(Arc::clone(&db)));
+
+    // El empresario crea la tienda como propietario (vendedor_id NULL).
+    let (status, creada, _) = enviar(
+        &app,
+        "POST",
+        "/api/v2/vendedores/tienda",
+        &[
+            ("x-user-id", USUARIO),
+            ("x-user-rol", "empresario"),
+            ("x-tenant", EMPRESA),
+        ],
+        Some(json!({"nombre": "Tienda con cajero", "slug": "tienda-cajero"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{creada}");
+    let tienda_id = creada["data"]["id"].as_str().expect("id").to_string();
+
+    sqlx::query(
+        "INSERT INTO identity.asignaciones_personal (usuario_id, tienda_id, estado)
+         VALUES ($1::uuid, $2::uuid, 'activa')",
+    )
+    .bind(OTRO_USUARIO)
+    .bind(&tienda_id)
+    .execute(db.pool())
+    .await
+    .expect("asignacion");
+
+    let cajero = [
+        ("x-user-id", OTRO_USUARIO),
+        ("x-user-rol", "operativo"),
+        ("x-tenant", EMPRESA),
+        (
+            "x-user-permisos",
+            "catalogo.leer,tiendas.leer,tiendas.ofertas.leer,tiendas.ofertas.gestionar",
+        ),
+    ];
+
+    let (status, tienda, _) =
+        enviar(&app, "GET", "/api/v2/vendedores/me/tienda", &cajero, None).await;
+    assert_eq!(status, StatusCode::OK, "{tienda}");
+    assert_eq!(tienda["data"]["id"], tienda_id);
+
+    let (status, oferta, _) = enviar(
+        &app,
+        "POST",
+        "/api/v2/vendedores/productos",
+        &cajero,
+        Some(json!({
+            "tienda_id": tienda_id,
+            "item_id": ITEM,
+            "precio_venta": "1150.00",
+            "moneda": "NIO"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{oferta}");
+    let oferta_id = oferta["data"]["id"].as_str().expect("oferta").to_string();
+
+    let (status, actualizada, _) = enviar(
+        &app,
+        "PATCH",
+        &format!("/api/v2/vendedores/productos/{oferta_id}"),
+        &cajero,
+        Some(json!({"precio_venta": "1300.00"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{actualizada}");
+    assert_eq!(actualizada["data"]["precio_venta"], "1300.00");
+
+    let (status, listado, _) =
+        enviar(&app, "GET", "/api/v2/vendedores/me/ofertas", &cajero, None).await;
+    assert_eq!(status, StatusCode::OK, "{listado}");
+    assert_eq!(listado["data"]["total"], 1);
+
+    // Otra persona sin asignación no puede publicar en la tienda.
+    let (status, error, _) = enviar(
+        &app,
+        "POST",
+        "/api/v2/vendedores/productos",
+        &[
+            ("x-user-id", "99999999-9999-4999-8999-999999999999"),
+            ("x-user-rol", "operativo"),
+            ("x-tenant", EMPRESA),
+            ("x-user-permisos", "catalogo.leer,tiendas.ofertas.gestionar"),
+        ],
+        Some(json!({
+            "tienda_id": tienda_id,
+            "item_id": ITEM,
+            "precio_venta": "1150.00",
+            "moneda": "NIO"
+        })),
+    )
+    .await;
+    assert_ne!(status, StatusCode::CREATED);
+    assert_eq!(error["codigo"], "TIENDA_REQUERIDA");
+}
