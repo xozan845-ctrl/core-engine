@@ -61,6 +61,8 @@ const MIGRACIONES_SUPABASE = [
   '20261221_07_limpieza_scheduling_reserva.sql',
   '20261222_01_remediacion_capacidades_tenants.sql',
   '20261222_02_tienda_datos_contacto.sql',
+  '20261223_01_plantillas_cajero_ofertas.sql',
+  '20261223_02_rls_ofertas_personal_asignado.sql',
 ];
 
 /**
