@@ -58,7 +58,7 @@ cambia con esta decisión.
 | Media pública | solo `GET`/`HEAD` sobre `/api/v2/storage/public/objetos/<uuid>`; `Range` y streaming sin decodificar |
 | Borde | CORS por whitelist sin credenciales; cabeceras de hardening A05; rate limit por IP/cubo configurable y límite post-auth por usuario |
 | Diagnóstico | `/health` y `/version` públicos; `/ready`, `/docs*` y `/metrics` con clave interna salvo `READY_PUBLIC`/`DIAGNOSTICOS_PUBLICOS` |
-| Readiness | 15 servicios desplegables (gateway + 14 downstream); consulta en paralelo el `/ready` de los 14 downstream (misma lista en `stage`/`staging` y producción); `200` solo si todos responden `ok`; caché `READY_CACHE_MS` |
+| Readiness | 15 servicios desplegables (gateway + 14 downstream); lista y URLs derivadas de `proxy::destinos(config)` (misma en `stage`/`staging` y producción); consulta en paralelo el `/ready` de los 14 downstream reutilizando el cliente HTTP de `AppState`; `200` solo si todos responden `ok`; caché `READY_CACHE_MS` con *single-flight* |
 | Runtime | puerto real 8080 en imagen/compose (`PORT=8080`, `EXPOSE 8080`, `service.json`); `PUERTO_GATEWAY=3000` queda como fallback si falta `PORT`; fail-fast sin `JWT_SECRET` en producción |
 
 ### 2. Implementación destino
