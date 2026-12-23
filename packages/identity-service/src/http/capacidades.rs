@@ -43,7 +43,6 @@ pub async fn manifiesto(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin", "empresario"], &[])?;
     let manifiesto = state
         .servicios()?
         .capacidades
