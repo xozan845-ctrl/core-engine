@@ -93,11 +93,11 @@ Pasos:
 7. **Healthcheck/Readiness**: `GET /health` (liveness del gateway; lo usa el
    healthcheck de Dockploy, siempre abierto), `GET /version` (público; solo el
    tag de release, usado por `prod:drift`) y `GET /ready` (readiness agregada:
-   responde **503** si algún servicio del entorno desplegado no está `ok`; son
-   14 servicios en stage y producción, los mismos que define el gateway;
-   lo usa el smoke, R-CD-12). `/ready` exige `x-internal-key` salvo
-   `READY_PUBLIC=true` (solo desarrollo) y está limitado a 10 req/min por IP con
-   caché de 5 s.
+   consulta en paralelo el `GET /ready` de los 14 servicios downstream —15
+   servicios desplegables incluyendo el gateway— y responde **503** si alguno
+   no está `ok`; lo usa el smoke, R-CD-12). `/ready` exige `x-internal-key`
+   salvo `READY_PUBLIC=true` (solo desarrollo) y está limitado a 10 req/min
+   por IP con caché de 5 s.
 8. **Redeploy de producción**: `promote.yml` solo mueve la etiqueta `:prod`.
    El host se redespliega **manualmente en Dockploy** después de la promoción;
    el auto-deploy de `main` puede ejecutarse antes de que `:prod` cambie. Tras
