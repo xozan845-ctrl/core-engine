@@ -42,6 +42,7 @@ struct Inner {
     errores_cliente: BTreeMap<Etiquetas, u64>,
     latencia: BTreeMap<Etiquetas, Histograma>,
     contadores: BTreeMap<String, u64>,
+    contadores_etiquetados: BTreeMap<EtiquetasGauge, u64>,
     gauges: BTreeMap<String, f64>,
     gauges_etiquetados: BTreeMap<EtiquetasGauge, f64>,
     rutas: HashSet<String>,
@@ -131,6 +132,30 @@ impl Metrics {
         *inner.contadores.entry(nombre.to_string()).or_insert(0) += 1;
     }
 
+    /// Contador de negocio con etiquetas de cardinalidad acotada.
+    pub fn incrementar_contador_etiquetado(&self, nombre: &str, etiquetas: &[(&str, &str)]) {
+        assert!(
+            nombre.starts_with("core_engine_")
+                && nombre.ends_with("_total")
+                && nombre.matches('_').count() >= 3,
+            "Métrica inválida: {nombre}. Usa core_engine_<subsistema>_<nombre>_total."
+        );
+        assert!(
+            !etiquetas.is_empty(),
+            "El contador {nombre} necesita al menos una etiqueta."
+        );
+        let etiquetas = etiquetas
+            .iter()
+            .map(|(clave, valor)| (clave.to_string(), valor.to_string()))
+            .collect();
+        let clave = EtiquetasGauge {
+            nombre: nombre.to_string(),
+            etiquetas,
+        };
+        let mut inner = self.inner.lock().expect("metricas");
+        *inner.contadores_etiquetados.entry(clave).or_insert(0) += 1;
+    }
+
     /// Gauge de negocio (`core_engine_<subsistema>_<nombre>_<unidad>`).
     pub fn registrar_gauge(&self, nombre: &str, valor: f64) {
         assert!(
@@ -202,6 +227,7 @@ impl Metrics {
                 "# HELP {nombre} Counter de negocio: {nombre}\n# TYPE {nombre} counter\n{nombre} {valor}\n"
             ));
         }
+        salida.push_str(&contadores_etiquetados_texto(&inner.contadores_etiquetados));
         for (nombre, valor) in &inner.gauges {
             salida.push_str(&format!(
                 "# HELP {nombre} Gauge de negocio: {nombre}\n# TYPE {nombre} gauge\n{nombre} {valor}\n"
@@ -283,6 +309,28 @@ fn gauges_etiquetados_texto(datos: &BTreeMap<EtiquetasGauge, f64>) -> String {
             nombre_actual = Some(clave.nombre.as_str());
             salida.push_str(&format!(
                 "# HELP {} Gauge de negocio: {}\n# TYPE {} gauge\n",
+                clave.nombre, clave.nombre, clave.nombre
+            ));
+        }
+        let etiquetas = clave
+            .etiquetas
+            .iter()
+            .map(|(nombre, valor)| format!("{}=\"{}\"", nombre, escapar(valor)))
+            .collect::<Vec<_>>()
+            .join(",");
+        salida.push_str(&format!("{}{{{}}} {}\n", clave.nombre, etiquetas, valor));
+    }
+    salida
+}
+
+fn contadores_etiquetados_texto(datos: &BTreeMap<EtiquetasGauge, u64>) -> String {
+    let mut salida = String::new();
+    let mut nombre_actual: Option<&str> = None;
+    for (clave, valor) in datos {
+        if nombre_actual != Some(clave.nombre.as_str()) {
+            nombre_actual = Some(clave.nombre.as_str());
+            salida.push_str(&format!(
+                "# HELP {} Counter de negocio: {}\n# TYPE {} counter\n",
                 clave.nombre, clave.nombre, clave.nombre
             ));
         }
@@ -467,6 +515,22 @@ mod tests {
         assert_eq!(lineas.len(), 1);
         assert!(lineas[0].contains("ruta=\"/api/v2/orders/:id/estado\""));
         assert!(lineas[0].ends_with(" 3"));
+    }
+
+    #[test]
+    fn debe_exponer_contador_etiquetado_por_cubo() {
+        let metrics = Metrics::nueva("api-gateway");
+        let nombre = "core_engine_gateway_rate_limit_rejected_total";
+        metrics.incrementar_contador_etiquetado(nombre, &[("cubo", "login")]);
+        metrics.incrementar_contador_etiquetado(nombre, &[("cubo", "login")]);
+        metrics.incrementar_contador_etiquetado(nombre, &[("cubo", "global")]);
+        let texto = metrics.texto();
+        assert!(texto.contains(&format!("{nombre}{{cubo=\"login\"}} 2")));
+        assert!(texto.contains(&format!("{nombre}{{cubo=\"global\"}} 1")));
+        assert_eq!(
+            texto.matches(&format!("# TYPE {nombre} counter")).count(),
+            1
+        );
     }
 
     #[test]

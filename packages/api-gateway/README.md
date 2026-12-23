@@ -57,6 +57,17 @@ reescritura y sus invariantes están en
 | `CIRCUIT_BREAKER_ENABLED` | No | `true` | `false` desactiva el circuit breaker (interruptor de emergencia) |
 | `CIRCUIT_BREAKER_FAILURES` | No | `5` | Fallos de transporte consecutivos para abrir un destino (`1`–`100`) |
 | `CIRCUIT_BREAKER_COOLDOWN_MS` | No | `30000` | Ventana abierta antes de permitir una sonda semiabierta |
+| `RATE_LIMIT_WINDOW_SEC` | No | `60` | Ventana fija del rate limit en segundos (`1`–`86400`) |
+| `RATE_LIMIT_GLOBAL` | No | `300` | Límite por IP del cubo global (`1`–`1000000`) |
+| `RATE_LIMIT_LOGIN` | No | `10` | Límite por IP de login/token |
+| `RATE_LIMIT_ONBOARDING` | No | `10` | Límite por IP de `POST /api/v2/onboarding` |
+| `RATE_LIMIT_READY` | No | `10` | Límite por IP de `/ready` |
+| `RATE_LIMIT_REGISTRO` | No | `5` | Límite por IP de `POST /api/v2/auth/registro` |
+| `RATE_LIMIT_RESTABLECER` | No | `5` | Límite por IP de `POST /api/v2/auth/restablecer-contrasena` |
+| `RATE_LIMIT_RESTABLECER_CONFIRMAR` | No | `5` | Límite por IP de `POST /api/v2/auth/restablecer-contrasena/confirmar` |
+| `RATE_LIMIT_VERIFICAR_CORREO` | No | `5` | Límite por IP de `POST /api/v2/auth/verificar-correo` |
+| `RATE_LIMIT_REENVIAR_VERIFICACION` | No | `5` | Límite por IP de `POST /api/v2/auth/reenviar-verificacion` |
+| `RATE_LIMIT_USUARIO` | No | `300` | Límite post-auth por `x-user-id` (`sub` del JWT/API key) |
 | `READY_CACHE_MS` | No | `5000` | TTL de la caché del resultado de `/ready` |
 | `IDENTITY_SERVICE_URL` | No | `http://identity-service:3001` | Destino |
 | `ITEM_SERVICE_URL` | No | `http://item-service:3015` | Destino |
@@ -254,28 +265,48 @@ más relevantes:
 
 ## 7. Rate limiting
 
-Implementación **en memoria por proceso**, con ventanas fijas de 60 s y clave
-`<cubo>:<ip>`:
+Implementación **en memoria por proceso**, con ventana fija configurable
+(`RATE_LIMIT_WINDOW_SEC`, 60 s por defecto) y clave `<cubo>:<sujeto>`. Todos
+los límites se leen de variables de entorno y un valor inválido impide el
+arranque (`fail-fast`).
 
-| Cubo | Límite | Rutas |
+| Cubo | Límite por defecto | Rutas |
 |---|---|---|
-| `global` | 300 req/min | Todo el tráfico restante |
+| `global` | 300 req/min | Todo el tráfico restante por IP |
 | `login` | 10 req/min | `POST /api/v2/auth/login`, `POST /api/v2/auth/token` |
-| `ready` | 10 req/min | `GET /ready` |
+| `onboarding` | 10 req/min | `POST /api/v2/onboarding` |
+| `ready` | 10 req/min | `/ready` |
+| `registro` | 5 req/min | `POST /api/v2/auth/registro` |
+| `restablecer` | 5 req/min | `POST /api/v2/auth/restablecer-contrasena` |
+| `restablecer-confirmar` | 5 req/min | `POST /api/v2/auth/restablecer-contrasena/confirmar` |
+| `verificar-correo` | 5 req/min | `POST /api/v2/auth/verificar-correo` |
+| `reenviar-verificacion` | 5 req/min | `POST /api/v2/auth/reenviar-verificacion` |
+| `usuario` | 300 req/min | Post-auth por `x-user-id` (`sub` del JWT; cubre API keys intercambiadas por JWT, R-GW-8) |
 
-- La IP de sesión solo usa `X-Forwarded-For` si `TRUST_FORWARDED_FOR=true`
-  (proxy de confianza); si no, usa `X-Real-IP`. Se reenvía como `X-Client-IP`.
-- La IP de rate limit se toma de `X-Forwarded-For` (primer valor), luego `X-Real-IP`, luego
-  `"desconocida"`. **No** hay validación de proxies de confianza en este
-  componente; el despliegue debe garantizar que el borde de infraestructura
-  reescribe esas cabeceras.
-- La media pública (`GET/HEAD /api/v2/storage/public/objetos/:id`) no consume
-  cuota.
+- **Requisito de borde para la IP:** el límite pre-auth usa como sujeto la IP
+  resuelta por `ip_de`. Solo si `TRUST_FORWARDED_FOR=true` se lee `X-Real-IP`
+  (preferida) o el primer valor de `X-Forwarded-For`; el proxy/balanceador de
+  borde debe **sobrescribir o sanear** esas cabeceras y no reenviar valores
+  aportados por el cliente, porque de lo contrario se podrían falsificar para
+  evadir el límite. Con `TRUST_FORWARDED_FOR=false` (por defecto en local) se
+  ignora `X-Forwarded-For`/`X-Real-IP` y se usa un único sujeto `"directo"`.
+- La IP de sesión reenviada al upstream como `X-Client-IP` sigue la misma regla
+  de confianza (`TRUST_FORWARDED_FOR=true`), prefiriendo `X-Real-IP` y luego
+  `X-Forwarded-For`.
+- El límite **post-auth** se consume en `proxy` después de validar el JWT y la
+  política de rol, con la clave `usuario:<x-user-id>` (`sub` del token). Las
+  respuestas `401`/`403` no consumen este cubo. La media pública
+  (`GET/HEAD /api/v2/storage/public/objetos/:id`) no consume cuota.
+- **Cota de memoria:** el mapa mantiene como máximo 10 000 ventanas; al llenarse
+  purga las vencidas y, si siguen llenas, expulsa solo la ventana más antigua
+  (nunca hace `clear()` global ni reinicia las vigentes).
+- Cada rechazo incrementa `core_engine_gateway_rate_limit_rejected_total{cubo}`.
 - Al reiniciar el gateway se reinician los contadores; con varias réplicas cada
   una limita por separado. Para límites distribuidos haría falta un backend
   compartido (Redis), hoy fuera de alcance.
-- Respuesta al exceder: `429 DEMASIADAS_PETICIONES`,
-  `detalles: {limite, ventana_seg, reintente_en_seg}`, `Retry-After`.
+- Respuesta al exceder: `429 DEMASIADAS_PETICIONES` con
+  `detalles: {limite, ventana_seg, reintente_en_seg}`, `Retry-After`,
+  `x-ratelimit-remaining: 0` y `x-request-id`.
 
 ---
 

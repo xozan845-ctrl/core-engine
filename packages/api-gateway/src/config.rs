@@ -49,6 +49,17 @@ pub struct Config {
     pub circuito_habilitado: bool,
     pub circuito_umbral_fallos: u32,
     pub circuito_enfriamiento_ms: u64,
+    pub rate_limit_window_sec: u64,
+    pub rate_limit_global: u32,
+    pub rate_limit_login: u32,
+    pub rate_limit_onboarding: u32,
+    pub rate_limit_ready: u32,
+    pub rate_limit_registro: u32,
+    pub rate_limit_restablecer: u32,
+    pub rate_limit_restablecer_confirmar: u32,
+    pub rate_limit_verificar_correo: u32,
+    pub rate_limit_reenviar_verificacion: u32,
+    pub rate_limit_usuario: u32,
     pub ready_cache_ms: u64,
     /// Si el gateway está detrás de un proxy de confianza, usa
     /// `X-Forwarded-For` para resolver la IP del cliente. Si no, ignora esa
@@ -134,6 +145,26 @@ impl Config {
             30_000,
             "CIRCUIT_BREAKER_COOLDOWN_MS",
         )?;
+        let rate_limit_window_sec = entero_en_rango(
+            leer("RATE_LIMIT_WINDOW_SEC"),
+            60,
+            1,
+            86_400,
+            "RATE_LIMIT_WINDOW_SEC",
+        )?;
+        let rate_limit_global = limite_rate_limit(&leer, "RATE_LIMIT_GLOBAL", 300)?;
+        let rate_limit_login = limite_rate_limit(&leer, "RATE_LIMIT_LOGIN", 10)?;
+        let rate_limit_onboarding = limite_rate_limit(&leer, "RATE_LIMIT_ONBOARDING", 10)?;
+        let rate_limit_ready = limite_rate_limit(&leer, "RATE_LIMIT_READY", 10)?;
+        let rate_limit_registro = limite_rate_limit(&leer, "RATE_LIMIT_REGISTRO", 5)?;
+        let rate_limit_restablecer = limite_rate_limit(&leer, "RATE_LIMIT_RESTABLECER", 5)?;
+        let rate_limit_restablecer_confirmar =
+            limite_rate_limit(&leer, "RATE_LIMIT_RESTABLECER_CONFIRMAR", 5)?;
+        let rate_limit_verificar_correo =
+            limite_rate_limit(&leer, "RATE_LIMIT_VERIFICAR_CORREO", 5)?;
+        let rate_limit_reenviar_verificacion =
+            limite_rate_limit(&leer, "RATE_LIMIT_REENVIAR_VERIFICACION", 5)?;
+        let rate_limit_usuario = limite_rate_limit(&leer, "RATE_LIMIT_USUARIO", 300)?;
         let ready_cache_ms = entero_positivo(leer("READY_CACHE_MS"), 5_000, "READY_CACHE_MS")?;
         let confiar_en_forwarded = leer("TRUST_FORWARDED_FOR")
             .map(|valor| valor.eq_ignore_ascii_case("true"))
@@ -167,6 +198,17 @@ impl Config {
             circuito_habilitado,
             circuito_umbral_fallos,
             circuito_enfriamiento_ms,
+            rate_limit_window_sec,
+            rate_limit_global,
+            rate_limit_login,
+            rate_limit_onboarding,
+            rate_limit_ready,
+            rate_limit_registro,
+            rate_limit_restablecer,
+            rate_limit_restablecer_confirmar,
+            rate_limit_verificar_correo,
+            rate_limit_reenviar_verificacion,
+            rate_limit_usuario,
             ready_cache_ms,
             confiar_en_forwarded,
             identity_url: url_servicio(&leer, "IDENTITY_SERVICE_URL", "identity", 3001),
@@ -222,6 +264,14 @@ fn entero_positivo(
     variable: &'static str,
 ) -> Result<u64, ConfigError> {
     entero_en_rango(valor, por_defecto, 1, u64::MAX, variable)
+}
+
+fn limite_rate_limit(
+    leer: &impl Fn(&str) -> Option<String>,
+    variable: &'static str,
+    por_defecto: u64,
+) -> Result<u32, ConfigError> {
+    Ok(entero_en_rango(leer(variable), por_defecto, 1, 1_000_000, variable)? as u32)
 }
 
 fn entero_en_rango(
@@ -309,6 +359,17 @@ mod tests {
         assert_eq!(config.circuito_enfriamiento_ms, 30_000);
         assert_eq!(config.timeout_para("orders"), 30_000);
         assert_eq!(config.ready_cache_ms, 5_000);
+        assert_eq!(config.rate_limit_window_sec, 60);
+        assert_eq!(config.rate_limit_global, 300);
+        assert_eq!(config.rate_limit_login, 10);
+        assert_eq!(config.rate_limit_onboarding, 10);
+        assert_eq!(config.rate_limit_ready, 10);
+        assert_eq!(config.rate_limit_registro, 5);
+        assert_eq!(config.rate_limit_restablecer, 5);
+        assert_eq!(config.rate_limit_restablecer_confirmar, 5);
+        assert_eq!(config.rate_limit_verificar_correo, 5);
+        assert_eq!(config.rate_limit_reenviar_verificacion, 5);
+        assert_eq!(config.rate_limit_usuario, 300);
     }
 
     #[test]
@@ -409,6 +470,61 @@ mod tests {
             error,
             ConfigError::Invalida("CIRCUIT_BREAKER_ENABLED", _)
         ));
+    }
+
+    #[test]
+    fn debe_parsear_limites_y_ventana_de_rate_limit() {
+        let config = Config::from_pairs([
+            ("RATE_LIMIT_WINDOW_SEC", "30"),
+            ("RATE_LIMIT_GLOBAL", "120"),
+            ("RATE_LIMIT_LOGIN", "7"),
+            ("RATE_LIMIT_ONBOARDING", "4"),
+            ("RATE_LIMIT_READY", "8"),
+            ("RATE_LIMIT_REGISTRO", "3"),
+            ("RATE_LIMIT_RESTABLECER", "6"),
+            ("RATE_LIMIT_RESTABLECER_CONFIRMAR", "2"),
+            ("RATE_LIMIT_VERIFICAR_CORREO", "9"),
+            ("RATE_LIMIT_REENVIAR_VERIFICACION", "1"),
+            ("RATE_LIMIT_USUARIO", "90"),
+        ])
+        .expect("config");
+        assert_eq!(config.rate_limit_window_sec, 30);
+        assert_eq!(config.rate_limit_global, 120);
+        assert_eq!(config.rate_limit_login, 7);
+        assert_eq!(config.rate_limit_onboarding, 4);
+        assert_eq!(config.rate_limit_ready, 8);
+        assert_eq!(config.rate_limit_registro, 3);
+        assert_eq!(config.rate_limit_restablecer, 6);
+        assert_eq!(config.rate_limit_restablecer_confirmar, 2);
+        assert_eq!(config.rate_limit_verificar_correo, 9);
+        assert_eq!(config.rate_limit_reenviar_verificacion, 1);
+        assert_eq!(config.rate_limit_usuario, 90);
+    }
+
+    #[test]
+    fn debe_rechazar_limites_de_rate_limit_invalidos() {
+        for (variable, valor) in [
+            ("RATE_LIMIT_WINDOW_SEC", "0"),
+            ("RATE_LIMIT_WINDOW_SEC", "86401"),
+            ("RATE_LIMIT_WINDOW_SEC", "pronto"),
+            ("RATE_LIMIT_GLOBAL", "0"),
+            ("RATE_LIMIT_GLOBAL", "1000001"),
+            ("RATE_LIMIT_LOGIN", "-1"),
+            ("RATE_LIMIT_ONBOARDING", "abc"),
+            ("RATE_LIMIT_READY", "0"),
+            ("RATE_LIMIT_REGISTRO", "0"),
+            ("RATE_LIMIT_RESTABLECER", "0"),
+            ("RATE_LIMIT_RESTABLECER_CONFIRMAR", "mucho"),
+            ("RATE_LIMIT_VERIFICAR_CORREO", "0"),
+            ("RATE_LIMIT_REENVIAR_VERIFICACION", "0"),
+            ("RATE_LIMIT_USUARIO", "0"),
+        ] {
+            let error = Config::from_pairs([(variable, valor)]).expect_err("rate limit invalido");
+            match &error {
+                ConfigError::Invalida(nombre, _) if *nombre == variable => {}
+                otro => panic!("{variable}={valor}: {otro:?}"),
+            }
+        }
     }
 
     #[test]
