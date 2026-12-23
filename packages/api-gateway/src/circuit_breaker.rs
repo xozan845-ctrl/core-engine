@@ -7,6 +7,7 @@
 //! timeout: una respuesta HTTP, incluso 5xx, demuestra que el servicio está
 //! alcanzable y no abre el circuito.
 
+use crate::logs;
 use crate::metrics::Metrics;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -29,6 +30,14 @@ impl EstadoCircuito {
             Self::Cerrado => 0.0,
             Self::Abierto => 1.0,
             Self::Semiabierto => 2.0,
+        }
+    }
+
+    fn nombre(self) -> &'static str {
+        match self {
+            Self::Cerrado => "cerrado",
+            Self::Abierto => "abierto",
+            Self::Semiabierto => "semiabierto",
         }
     }
 }
@@ -199,8 +208,21 @@ impl CircuitBreakers {
         if circuito.estado == nuevo {
             return;
         }
+        let anterior = circuito.estado.nombre();
         circuito.estado = nuevo;
         self.registrar_gauge(destino, nuevo);
+        let campos = crate::campos! {
+            "msg": "circuit breaker cambio de estado",
+            "evento": "CIRCUIT_BREAKER",
+            "destino": destino,
+            "estado_anterior": anterior,
+            "estado": nuevo.nombre(),
+        };
+        if nuevo == EstadoCircuito::Abierto {
+            logs::warn(crate::config::NOMBRE_SERVICIO, campos);
+        } else {
+            logs::info(crate::config::NOMBRE_SERVICIO, campos);
+        }
     }
 
     fn registrar_gauge(&self, destino: &str, estado: EstadoCircuito) {
