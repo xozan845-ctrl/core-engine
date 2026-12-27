@@ -616,7 +616,7 @@ pública**: `scripts/tools/swagger-aggregate.mjs` fusiona
 | Contrato público versionado (recomendado para frontend) | `docs/api/core-engine.openapi.json` — raw en GitHub: `…/raw/<rama>/docs/api/core-engine.openapi.json` |
 | Contrato interno versionado (servicio→servicio) | `docs/api/core-engine.internal.openapi.json` |
 | Gateway en ejecución (local) | `http://localhost:8080/docs` (Swagger UI) y `/docs-json` (JSON público) |
-| Staging/producción | `/docs*` está **privado** (404): descárgalo con `x-internal-key: $INTERNAL_API_KEY` o usa el archivo del repo |
+| Staging/producción | `/docs*` está **privado** (404): `/docs` es autocontenida (CSS/JS/OpenAPI incrustados) y se abre con `x-internal-key: $INTERNAL_API_KEY`; `/docs-json`, `/docs-yaml` y `/docs/assets/*` también exigen la clave o usa el archivo del repo |
 
 ```bash
 npm run swagger:export   # regenera docs/openapi/<servicio>/{public,internal} + los dos agregados de docs/api/

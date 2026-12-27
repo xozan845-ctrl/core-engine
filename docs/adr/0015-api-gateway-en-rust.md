@@ -34,9 +34,10 @@ seguridad:
   (`global`, `login`, `onboarding`, `ready`, cubos de registro/recuperación/
   verificación de correo) con límites y ventana configurables, además de un
   límite post-auth por `x-user-id`, y correlación `x-request-id`.
-- Cierra `/ready`, `/docs` (página embebida con assets locales y CSP propia),
-  `/docs/assets/*`, `/docs-json`, `/docs-yaml` y `/metrics` con
-  `x-internal-key` salvo que el entorno los declare públicos (ADR-0005).
+- Cierra `/ready`, `/docs` (página autocontenida con CSS, JS y OpenAPI
+  incrustados y CSP propia con nonce), `/docs/assets/*`, `/docs-json`,
+  `/docs-yaml` y `/metrics` con `x-internal-key` salvo que el entorno los
+  declare públicos (ADR-0005).
 - Agrega readiness de los servicios desplegados consultando su `/ready` en
   paralelo (R-CD-12) y expone `/health` y `/metrics`.
 
@@ -71,11 +72,15 @@ cambia con esta decisión.
   `diagnostics.rs`, `readiness.rs`, `metrics.rs`, `state.rs` y `http/mod.rs`
   (router y middleware de borde).
 - Estado explícito con `Arc` (equivalente a la DI de NestJS, R-MS-3).
-- `/docs` sirve una página embebida con assets locales (`include_str!` /
-  `include_bytes!`) y una CSP propia que no relaja la CSP global; `/docs-json`
-  sirve el OpenAPI agregado versionado y `/docs-yaml` responde el mismo
-  documento con `content-type` YAML (YAML 1.2 es superconjunto de JSON) para
-  conservar la ruta protegida de ADR-0005.
+- `/docs` sirve una página autocontenida: CSS, JS y el OpenAPI agregado viajan
+  incrustados en el mismo HTML (`include_str!`) con una CSP propia que usa un
+  nonce por respuesta y no relaja la CSP global. Así el flujo de la página
+  funciona con una sola petición autenticada, sin pedir assets o `/docs-json`
+  sin `x-internal-key`; los endpoints `/docs/assets/*`, `/docs-json` y
+  `/docs-yaml` siguen existiendo y protegidos para consumo programático.
+  `/docs-json` sirve el OpenAPI agregado versionado y `/docs-yaml` responde el
+  mismo documento con `content-type` YAML (YAML 1.2 es superconjunto de JSON)
+  para conservar la ruta protegida de ADR-0005.
 
 ### 3. Verificación de paridad
 
