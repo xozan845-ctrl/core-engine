@@ -1110,7 +1110,13 @@ mod tests {
 
         for ruta in [
             "/api/v2/orders/../admin",
+            "/api/v2/orders/./admin",
+            "/api/v2/orders/.",
             "/api/v2/orders/%2e%2e/admin",
+            "/api/v2/orders/%2e/admin",
+            "/api/v2/orders/%2E/admin",
+            "/api/v2/empresas/t/./estado",
+            "/api/v2/empresas/t/%2e/estado",
             "/api/v2/orders%2fadmin",
             "/api/v2/orders%2Fadmin",
             "/api/v2/orders%5cadmin",
