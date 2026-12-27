@@ -987,6 +987,125 @@ async fn debe_exponer_x_ratelimit_limit_y_remaining_en_respuestas_2xx() {
 }
 
 #[tokio::test]
+async fn debe_servir_docs_protegido_autocontenido_y_endpoints_con_clave() {
+    let upstream = iniciar_upstream().await;
+    let app = build_router(estado_de_prueba(config(&upstream.url(), &[])));
+
+    let (status, _, cuerpo) = pedir(
+        &app,
+        Request::get("/docs").body(Body::empty()).expect("request"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{cuerpo}");
+
+    let (status, cabeceras, html) = pedir(
+        &app,
+        Request::get("/docs")
+            .header("x-internal-key", "secreta")
+            .body(Body::empty())
+            .expect("request"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{html}");
+    let csp = texto_cabecera(&cabeceras, "content-security-policy").expect("csp");
+    let nonce = csp
+        .split("'nonce-")
+        .nth(1)
+        .and_then(|resto| resto.split('\'').next())
+        .expect("nonce en csp")
+        .to_string();
+    assert!(csp.contains("script-src 'self'"), "{csp}");
+    assert!(csp.contains("style-src 'self'"), "{csp}");
+    assert!(
+        html.contains(&format!("nonce=\"{nonce}\"")),
+        "nonce ausente"
+    );
+    assert!(
+        html.contains("id=\"openapi-embebido\""),
+        "falta spec embebida"
+    );
+    assert!(
+        html.contains("\"paths\""),
+        "la spec embebida debe ser el contrato"
+    );
+    assert!(html.contains(".operacion"), "falta CSS embebido");
+    assert!(html.contains("openapi-embebido"), "falta JS embebido");
+    assert!(
+        !html.contains("<script src="),
+        "no debe depender de assets externos"
+    );
+    assert!(
+        !html.contains("<link rel=\"stylesheet\""),
+        "no debe depender de CSS externo"
+    );
+    assert!(!html.contains("unpkg.com"), "sin CDN");
+
+    for ruta in [
+        "/docs/assets/docs.css",
+        "/docs/assets/docs.js",
+        "/docs-json",
+        "/docs-yaml",
+    ] {
+        let (status, _, _) = pedir(
+            &app,
+            Request::get(ruta).body(Body::empty()).expect("request"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{ruta} sin clave");
+        let (status, cabeceras, cuerpo) = pedir(
+            &app,
+            Request::get(ruta)
+                .header("x-internal-key", "secreta")
+                .body(Body::empty())
+                .expect("request"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{ruta}: {cuerpo}");
+        let content_type = texto_cabecera(&cabeceras, "content-type").unwrap_or_default();
+        match ruta {
+            "/docs/assets/docs.css" => {
+                assert!(content_type.starts_with("text/css"), "{content_type}")
+            }
+            "/docs/assets/docs.js" => {
+                assert!(content_type.contains("javascript"), "{content_type}")
+            }
+            "/docs-json" => {
+                assert!(
+                    content_type.starts_with("application/json"),
+                    "{content_type}"
+                );
+                let spec: serde_json::Value = serde_json::from_str(&cuerpo).expect("openapi json");
+                assert!(spec["paths"].is_object());
+            }
+            "/docs-yaml" => assert!(
+                content_type.starts_with("application/yaml"),
+                "{content_type}"
+            ),
+            _ => unreachable!(),
+        }
+    }
+
+    let app_publico = build_router(estado_de_prueba(config(
+        &upstream.url(),
+        &[("DIAGNOSTICOS_PUBLICOS", "true")],
+    )));
+    for ruta in [
+        "/docs",
+        "/docs/assets/docs.css",
+        "/docs/assets/docs.js",
+        "/docs-json",
+        "/docs-yaml",
+    ] {
+        let (status, _, cuerpo) = pedir(
+            &app_publico,
+            Request::get(ruta).body(Body::empty()).expect("request"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "dev {ruta}: {cuerpo}");
+    }
+}
+
+#[tokio::test]
 async fn debe_consultar_ready_en_paralelo_con_single_flight_y_cache() {
     let upstream = iniciar_upstream().await;
     upstream.configurar(Modo::Lento {
@@ -1046,7 +1165,14 @@ async fn debe_proteger_los_gates_de_diagnostico() {
     let upstream = iniciar_upstream().await;
     let app = build_router(estado_de_prueba(config(&upstream.url(), &[])));
 
-    for ruta in ["/docs", "/docs-json", "/metrics"] {
+    for ruta in [
+        "/docs",
+        "/docs/assets/docs.css",
+        "/docs/assets/docs.js",
+        "/docs-json",
+        "/docs-yaml",
+        "/metrics",
+    ] {
         let (status, _, cuerpo) = pedir(
             &app,
             Request::get(ruta).body(Body::empty()).expect("request"),
