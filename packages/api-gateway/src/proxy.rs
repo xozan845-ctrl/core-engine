@@ -12,7 +12,7 @@ use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{header, HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
-use http_body_util::BodyExt;
+use http_body_util::{BodyExt, LengthLimitError, Limited};
 use regex::Regex;
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -559,9 +559,10 @@ pub async fn reenviar(State(state): State<AppState>, request: Request) -> Respon
                 .into_response();
             }
         }
+        let cuerpo_limitado = Limited::new(request.into_body(), state.config.max_body_bytes);
         let lectura = tokio::time::timeout(
             Duration::from_millis(state.config.body_timeout_ms),
-            request.into_body().collect(),
+            cuerpo_limitado.collect(),
         )
         .await;
         match lectura {
@@ -573,17 +574,8 @@ pub async fn reenviar(State(state): State<AppState>, request: Request) -> Respon
                 )
                 .into_response()
             }
-            Ok(Err(_)) => {
-                return ApiError::nueva(
-                    "SOLICITUD_INVALIDA",
-                    "No se pudo leer el cuerpo de la peticion.",
-                    StatusCode::BAD_REQUEST,
-                )
-                .into_response()
-            }
-            Ok(Ok(bytes)) => {
-                let bytes = bytes.to_bytes();
-                if cuerpo_excede(bytes.len(), state.config.max_body_bytes) {
+            Ok(Err(error)) => {
+                if error.downcast_ref::<LengthLimitError>().is_some() {
                     return ApiError::nueva(
                         "HTTP_413",
                         "El cuerpo de la peticion excede el limite permitido.",
@@ -591,8 +583,14 @@ pub async fn reenviar(State(state): State<AppState>, request: Request) -> Respon
                     )
                     .into_response();
                 }
-                bytes.to_vec()
+                return ApiError::nueva(
+                    "SOLICITUD_INVALIDA",
+                    "No se pudo leer el cuerpo de la peticion.",
+                    StatusCode::BAD_REQUEST,
+                )
+                .into_response();
             }
+            Ok(Ok(bytes)) => bytes.to_bytes().to_vec(),
         }
     };
 
