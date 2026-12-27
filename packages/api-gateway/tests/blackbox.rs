@@ -5,9 +5,11 @@ use api_gateway::http::{build_router, estado_de_prueba};
 use axum::body::Body;
 use axum::http::{HeaderMap, Request, StatusCode};
 use axum::Router;
+use futures_util::StreamExt;
 use http_body_util::BodyExt;
 use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -486,6 +488,38 @@ async fn debe_rechazar_cuerpos_413_por_longitud_y_por_tamano_real() {
     let peticiones = upstream.peticiones();
     assert_eq!(peticiones.len(), 1);
     assert_eq!(peticiones[0].cuerpo.len(), 32);
+}
+
+#[tokio::test]
+async fn debe_cortar_en_streaming_al_superar_max_body_bytes_sin_content_length() {
+    let upstream = iniciar_upstream().await;
+    let app = build_router(estado_de_prueba(config(
+        &upstream.url(),
+        &[("MAX_BODY_BYTES", "32")],
+    )));
+
+    let consumidos = Arc::new(AtomicUsize::new(0));
+    let contador = consumidos.clone();
+    let stream = futures_util::stream::iter(0..1000).map(move |_| {
+        contador.fetch_add(1, Ordering::SeqCst);
+        Ok::<Vec<u8>, std::io::Error>(vec![b'a'; 8])
+    });
+    let peticion = Request::builder()
+        .method("POST")
+        .uri("/api/v2/auth/login")
+        .header("content-type", "application/json")
+        .body(Body::from_stream(stream))
+        .expect("request");
+    assert!(peticion.headers().get("content-length").is_none());
+    let (status, _, cuerpo) = pedir(&app, peticion).await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{cuerpo}");
+    assert!(cuerpo.contains("HTTP_413"), "{cuerpo}");
+    assert!(upstream.peticiones().is_empty());
+    let chunks_leidos = consumidos.load(Ordering::SeqCst);
+    assert!(
+        chunks_leidos <= 5,
+        "debe cortar al superar el limite, no consumir todo el stream ({chunks_leidos} chunks)"
+    );
 }
 
 #[tokio::test]
