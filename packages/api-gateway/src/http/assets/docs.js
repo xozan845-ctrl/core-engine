@@ -110,14 +110,25 @@
     });
   }
 
+  function cargarSpec() {
+    var embebido = document.getElementById("openapi-embebido");
+    if (embebido && embebido.textContent) {
+      try {
+        return Promise.resolve(JSON.parse(embebido.textContent));
+      } catch (error) {
+        return Promise.reject(new Error("OpenAPI embebido invalido: " + error.message));
+      }
+    }
+    return fetch("/docs-json", { headers: { Accept: "application/json" } }).then(function (respuesta) {
+      if (!respuesta.ok) {
+        throw new Error("HTTP " + respuesta.status);
+      }
+      return respuesta.json();
+    });
+  }
+
   function cargar() {
-    fetch("/docs-json", { headers: { Accept: "application/json" } })
-      .then(function (respuesta) {
-        if (!respuesta.ok) {
-          throw new Error("HTTP " + respuesta.status);
-        }
-        return respuesta.json();
-      })
+    cargarSpec()
       .then(function (spec) {
         var titulo = spec && spec.info && spec.info.title;
         if (titulo) {
