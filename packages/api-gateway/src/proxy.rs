@@ -30,7 +30,8 @@ fn cuerpo_excede(longitud: usize, maximo: usize) -> bool {
 
 /// Rechaza rutas con intentos de normalización/escape antes de evaluar
 /// política, autenticación o destino. No decodifica percent-encoding legítimo:
-/// solo bloquea separadores codificados y segmentos `..` (incluso `%2e%2e`).
+/// solo bloquea separadores codificados y segmentos `.`/`..` (incluidos
+/// `%2e`/`%2e%2e` normalizados sin distinguir mayúsculas).
 pub fn ruta_valida(ruta: &str) -> bool {
     if ruta.contains("//") || ruta.contains('\\') {
         return false;
@@ -40,7 +41,9 @@ pub fn ruta_valida(ruta: &str) -> bool {
         return false;
     }
     let con_puntos = minuscula.replace("%2e", ".");
-    !con_puntos.split('/').any(|segmento| segmento == "..")
+    !con_puntos
+        .split('/')
+        .any(|segmento| segmento == "." || segmento == "..")
 }
 
 /// Garantiza que un valor de identidad pueda viajar como cabecera HTTP ASCII.
@@ -909,8 +912,15 @@ mod tests {
         }
         for invalida in [
             "/api/v2/orders/../admin",
+            "/api/v2/orders/./admin",
+            "/api/v2/orders/.",
             "/api/v2/orders/%2e%2e/admin",
             "/api/v2/orders/%2E%2E/admin",
+            "/api/v2/orders/%2e/admin",
+            "/api/v2/orders/%2E/admin",
+            "/orders/%2e/admin/todas",
+            "/api/v2/empresas/t/./estado",
+            "/api/v2/empresas/t/%2e/estado",
             "/api/v2/orders%2fadmin",
             "/api/v2/orders%2Fadmin",
             "/api/v2/orders%5cadmin",
