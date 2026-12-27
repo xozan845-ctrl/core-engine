@@ -331,6 +331,7 @@ async fn borde(State(state): State<AppState>, mut request: Request, next: Next) 
             );
         }
 
+        let mut cabeceras_rate_limit = None;
         if !es_media_publica(metodo.as_str(), &ruta) {
             let ip = ip_de(request.headers(), state.config.confiar_en_forwarded);
             let cubo = clasificar_cubo(metodo.as_str(), &ruta);
@@ -341,12 +342,7 @@ async fn borde(State(state): State<AppState>, mut request: Request, next: Next) 
                 .consumir(&ip, cubo.nombre(), limite, Duration::from_secs(ventana_seg))
             {
                 ResultadoLimite::Permitido { restantes } => {
-                    if let Ok(valor) = HeaderValue::from_str(&limite.to_string()) {
-                        request.headers_mut().insert("x-ratelimit-limit", valor);
-                    }
-                    if let Ok(valor) = HeaderValue::from_str(&restantes.to_string()) {
-                        request.headers_mut().insert("x-ratelimit-remaining", valor);
-                    }
+                    cabeceras_rate_limit = Some((limite, restantes));
                 }
                 ResultadoLimite::Excedido {
                     reintento_seg,
@@ -371,7 +367,21 @@ async fn borde(State(state): State<AppState>, mut request: Request, next: Next) 
             }
         }
 
-        let response = next.run(request).await;
+        let mut response = next.run(request).await;
+        // Un 429 del cubo post-auth ya trae las cabeceras del cubo que lo
+        // agoto; el resto de respuestas hereda las del rate limit de borde.
+        if let Some((limite, restantes)) = cabeceras_rate_limit {
+            if response.status() != StatusCode::TOO_MANY_REQUESTS {
+                if let Ok(valor) = HeaderValue::from_str(&limite.to_string()) {
+                    response.headers_mut().insert("x-ratelimit-limit", valor);
+                }
+                if let Ok(valor) = HeaderValue::from_str(&restantes.to_string()) {
+                    response
+                        .headers_mut()
+                        .insert("x-ratelimit-remaining", valor);
+                }
+            }
+        }
         finalizar_respuesta(
             &state,
             response,

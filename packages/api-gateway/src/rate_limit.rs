@@ -111,6 +111,9 @@ pub fn respuesta_excedida(limite: u32, ventana_seg: u64, reintento_seg: u64) -> 
         HeaderValue::from_str(&reintento_seg.to_string())
             .unwrap_or_else(|_| HeaderValue::from_static("1")),
     );
+    if let Ok(valor) = HeaderValue::from_str(&limite.to_string()) {
+        response.headers_mut().insert("x-ratelimit-limit", valor);
+    }
     response
         .headers_mut()
         .insert("x-ratelimit-remaining", HeaderValue::from_static("0"));
