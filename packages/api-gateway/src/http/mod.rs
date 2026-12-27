@@ -26,8 +26,8 @@ use uuid::Uuid;
 const OPENAPI: &str = include_str!("../../../../docs/api/core-engine.openapi.json");
 
 const DOCS_HTML: &str = include_str!("assets/docs.html");
-const DOCS_CSS: &[u8] = include_bytes!("assets/docs.css");
-const DOCS_JS: &[u8] = include_bytes!("assets/docs.js");
+const DOCS_CSS: &str = include_str!("assets/docs.css");
+const DOCS_JS: &str = include_str!("assets/docs.js");
 const CSP_DOCS: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'";
 
 pub fn build_router(state: AppState) -> Router {
@@ -115,8 +115,37 @@ async fn ready(State(state): State<AppState>) -> Response {
     (codigo, Json(estado)).into_response()
 }
 
-async fn docs() -> Html<&'static str> {
-    Html(DOCS_HTML)
+/// Página de documentación autocontenida: CSS, JS y el contrato OpenAPI viajan
+/// incrustados en la misma respuesta protegida para que el navegador no
+/// necesite peticiones adicionales sin `x-internal-key`. `/docs/assets/*` y
+/// `/docs-json` siguen disponibles como endpoints protegidos para consumo
+/// programático (ADR-0015).
+fn construir_docs_html(nonce: &str) -> String {
+    // `</script` dentro del JSON cerraría el bloque de datos; escapar `</`
+    // como `<\/` conserva JSON válido y evita romper el HTML.
+    let openapi = OPENAPI.replace("</", "<\\/");
+    DOCS_HTML
+        .replace("{{NONCE}}", nonce)
+        .replace("{{DOCS_CSS}}", DOCS_CSS)
+        .replace("{{DOCS_JS}}", DOCS_JS)
+        .replace("{{OPENAPI}}", &openapi)
+}
+
+fn csp_docs(nonce: &str) -> String {
+    format!(
+        "default-src 'none'; script-src 'self' 'nonce-{nonce}'; style-src 'self' 'nonce-{nonce}'; img-src 'self' data:; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'"
+    )
+}
+
+async fn docs() -> Response {
+    let nonce = format!("n{}", Uuid::new_v4().simple());
+    let html = construir_docs_html(&nonce);
+    let mut response = Html(html).into_response();
+    response.headers_mut().insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_str(&csp_docs(&nonce)).expect("csp docs valida"),
+    );
+    response
 }
 
 async fn docs_css() -> Response {
@@ -230,14 +259,26 @@ fn finalizar_respuesta(
         response.headers_mut().insert("x-request-id", valor);
     }
     aplicar_cors(response.headers_mut(), &state.config, origen);
+    // La CSP específica de /docs lleva un nonce por respuesta generado en el
+    // handler; se conserva al aplicar la CSP global del resto de respuestas.
+    let csp_docs_personalizada = (ruta == "/docs")
+        .then(|| {
+            response
+                .headers()
+                .get(header::CONTENT_SECURITY_POLICY)
+                .cloned()
+        })
+        .flatten();
     aplicar_seguridad(response.headers_mut());
-    if matches!(
-        ruta,
-        "/docs" | "/docs/assets/docs.css" | "/docs/assets/docs.js"
-    ) {
+    if matches!(ruta, "/docs/assets/docs.css" | "/docs/assets/docs.js") {
         response.headers_mut().insert(
             header::CONTENT_SECURITY_POLICY,
             HeaderValue::from_static(CSP_DOCS),
+        );
+    } else if ruta == "/docs" {
+        response.headers_mut().insert(
+            header::CONTENT_SECURITY_POLICY,
+            csp_docs_personalizada.unwrap_or_else(|| HeaderValue::from_static(CSP_DOCS)),
         );
     }
     logs::acceso(
@@ -617,10 +658,20 @@ mod tests {
         assert!(csp_docs.contains("style-src 'self'"), "{csp_docs}");
         assert!(csp_docs.contains("connect-src 'self'"), "{csp_docs}");
         let html = cuerpo(docs).await;
-        assert!(html.contains("/docs/assets/docs.css"), "{html}");
-        assert!(html.contains("/docs/assets/docs.js"), "{html}");
+        assert!(html.contains("<style nonce="), "{html}");
+        assert!(html.contains("id=\"openapi-embebido\""), "{html}");
         assert!(html.contains("/docs-json"), "{html}");
+        assert!(html.contains("/docs-yaml"), "{html}");
         assert!(!html.contains("unpkg.com"), "{html}");
+        let nonce = csp_docs
+            .split("'nonce-")
+            .nth(1)
+            .and_then(|resto| resto.split('\'').next())
+            .expect("nonce en csp")
+            .to_string();
+        assert!(html.contains(&format!("nonce=\"{nonce}\"")), "{html}");
+        assert!(!html.contains("<link rel=\"stylesheet\""), "{html}");
+        assert!(!html.contains("<script src="), "{html}");
 
         let css = app
             .clone()
@@ -643,7 +694,7 @@ mod tests {
             css.headers()
                 .get(header::CONTENT_SECURITY_POLICY)
                 .and_then(|valor| valor.to_str().ok()),
-            Some(csp_docs.as_str())
+            Some(CSP_DOCS)
         );
         let css_texto = cuerpo(css).await;
         assert!(css_texto.contains(".operacion"), "{css_texto}");
@@ -669,10 +720,11 @@ mod tests {
             js.headers()
                 .get(header::CONTENT_SECURITY_POLICY)
                 .and_then(|valor| valor.to_str().ok()),
-            Some(csp_docs.as_str())
+            Some(CSP_DOCS)
         );
         let js_texto = cuerpo(js).await;
         assert!(js_texto.contains("/docs-json"), "{js_texto}");
+        assert!(js_texto.contains("openapi-embebido"), "{js_texto}");
         assert!(!js_texto.contains("eval("), "{js_texto}");
 
         let health = app
