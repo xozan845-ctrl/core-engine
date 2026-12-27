@@ -935,6 +935,58 @@ async fn debe_rechazar_segmentos_punto_o_percent_2e_sin_tocar_upstream() {
 }
 
 #[tokio::test]
+async fn debe_exponer_x_ratelimit_limit_y_remaining_en_respuestas_2xx() {
+    let upstream = iniciar_upstream().await;
+    let app = build_router(estado_de_prueba(config(
+        &upstream.url(),
+        &[("RATE_LIMIT_GLOBAL", "5")],
+    )));
+
+    let (status, cabeceras, cuerpo) = pedir(
+        &app,
+        Request::get("/api/v2/configuracion/sitio")
+            .body(Body::empty())
+            .expect("request"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{cuerpo}");
+    assert_eq!(
+        texto_cabecera(&cabeceras, "x-ratelimit-limit").as_deref(),
+        Some("5")
+    );
+    assert_eq!(
+        texto_cabecera(&cabeceras, "x-ratelimit-remaining").as_deref(),
+        Some("4")
+    );
+
+    let token = token("user-ratelimit", "comprador");
+    let (status, cabeceras, cuerpo) = pedir(
+        &app,
+        Request::get("/api/v2/orders")
+            .header("authorization", format!("Bearer {token}"))
+            .body(Body::empty())
+            .expect("request"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{cuerpo}");
+    assert_eq!(
+        texto_cabecera(&cabeceras, "x-ratelimit-limit").as_deref(),
+        Some("5")
+    );
+    assert_eq!(
+        texto_cabecera(&cabeceras, "x-ratelimit-remaining").as_deref(),
+        Some("3")
+    );
+
+    let peticiones = upstream.peticiones();
+    assert_eq!(peticiones.len(), 2);
+    for peticion in peticiones {
+        assert!(!peticion.cabeceras.contains_key("x-ratelimit-limit"));
+        assert!(!peticion.cabeceras.contains_key("x-ratelimit-remaining"));
+    }
+}
+
+#[tokio::test]
 async fn debe_consultar_ready_en_paralelo_con_single_flight_y_cache() {
     let upstream = iniciar_upstream().await;
     upstream.configurar(Modo::Lento {
