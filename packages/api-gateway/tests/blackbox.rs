@@ -867,6 +867,40 @@ async fn debe_propagar_o_generar_traceparent_y_tracestate_al_upstream() {
 }
 
 #[tokio::test]
+async fn debe_rechazar_segmentos_punto_o_percent_2e_sin_tocar_upstream() {
+    let upstream = iniciar_upstream().await;
+    let app = build_router(estado_de_prueba(config(&upstream.url(), &[])));
+    let empresario = token("user-empresario", "empresario");
+
+    for (metodo, ruta) in [
+        ("PATCH", "/api/v2/empresas/t/./estado"),
+        ("PATCH", "/api/v2/empresas/t/%2e/estado"),
+        ("PATCH", "/api/v2/empresas/t/%2E/estado"),
+        ("GET", "/api/v2/orders/%2e/admin/todas"),
+        ("GET", "/orders/%2e/admin/todas"),
+        ("GET", "/api/v2/orders/../admin/todas"),
+    ] {
+        let peticion = Request::builder()
+            .method(metodo)
+            .uri(ruta)
+            .header("authorization", format!("Bearer {empresario}"))
+            .body(Body::empty())
+            .expect("request");
+        let (status, cabeceras, cuerpo) = pedir(&app, peticion).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{metodo} {ruta}: {cuerpo}");
+        assert!(
+            cuerpo.contains("RUTA_INVALIDA"),
+            "{metodo} {ruta}: {cuerpo}"
+        );
+        assert!(texto_cabecera(&cabeceras, "x-request-id").is_some());
+    }
+    assert!(
+        upstream.peticiones().is_empty(),
+        "las rutas con . o %2e no deben llegar al upstream"
+    );
+}
+
+#[tokio::test]
 async fn debe_consultar_ready_en_paralelo_con_single_flight_y_cache() {
     let upstream = iniciar_upstream().await;
     upstream.configurar(Modo::Lento {
