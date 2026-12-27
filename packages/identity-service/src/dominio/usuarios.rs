@@ -979,39 +979,6 @@ pub fn roles_creables() -> [&'static str; 7] {
     ]
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn debe_validar_correos_con_el_mismo_criterio() {
-        assert!(correo_valido("ana@tienda.test"));
-        assert!(correo_valido("a.b+c@sub.dominio.com"));
-        assert!(correo_valido("ana@localhost"));
-        assert!(!correo_valido("sin-arroba"));
-        assert!(!correo_valido("@dominio.com"));
-        assert!(!correo_valido("ana@"));
-        assert!(!correo_valido("ana@@dominio.com"));
-        assert!(!correo_valido("ana @dominio.com"));
-        assert!(!correo_valido("ana@dominio..com"));
-    }
-
-    #[test]
-    fn debe_reconocer_los_roles_del_contrato() {
-        assert_eq!(ROLES.len(), 9);
-        assert!(ROLES.contains(&"logistica"));
-        assert!(!ROLES.contains(&"personal"));
-    }
-
-    #[test]
-    fn debe_listar_los_roles_creables_por_admin() {
-        let roles = roles_creables();
-        assert!(roles.contains(&"admin"));
-        assert!(roles.contains(&"operativo"));
-        assert!(roles.contains(&"comprador"));
-    }
-}
-
 /// Alta de vendedor dentro de una empresa (usada por empresas y personal).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CrearVendedor {
@@ -1100,5 +1067,38 @@ impl Usuarios {
         self.encontrar_por_id(&id.to_string())
             .await?
             .ok_or_else(ApiError::interno)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debe_validar_correos_con_el_mismo_criterio() {
+        assert!(correo_valido("ana@tienda.test"));
+        assert!(correo_valido("a.b+c@sub.dominio.com"));
+        assert!(correo_valido("ana@localhost"));
+        assert!(!correo_valido("sin-arroba"));
+        assert!(!correo_valido("@dominio.com"));
+        assert!(!correo_valido("ana@"));
+        assert!(!correo_valido("ana@@dominio.com"));
+        assert!(!correo_valido("ana @dominio.com"));
+        assert!(!correo_valido("ana@dominio..com"));
+    }
+
+    #[test]
+    fn debe_reconocer_los_roles_del_contrato() {
+        assert_eq!(ROLES.len(), 9);
+        assert!(ROLES.contains(&"logistica"));
+        assert!(!ROLES.contains(&"personal"));
+    }
+
+    #[test]
+    fn debe_listar_los_roles_creables_por_admin() {
+        let roles = roles_creables();
+        assert!(roles.contains(&"admin"));
+        assert!(roles.contains(&"operativo"));
+        assert!(roles.contains(&"comprador"));
     }
 }
