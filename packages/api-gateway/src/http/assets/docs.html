@@ -4,8 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Core Engine · API</title>
-    <link rel="stylesheet" href="/docs/assets/docs.css" />
-    <script src="/docs/assets/docs.js" defer></script>
+    <!-- Endpoints programáticos con clave: /docs/assets/docs.css, /docs/assets/docs.js y /docs-json -->
+    <style nonce="{{NONCE}}">
+{{DOCS_CSS}}
+    </style>
   </head>
   <body>
     <header class="cabecera">
@@ -33,5 +35,9 @@
       <nav id="etiquetas" class="etiquetas" aria-label="Etiquetas"></nav>
       <section id="operaciones" class="operaciones" aria-live="polite"></section>
     </main>
+    <script id="openapi-embebido" type="application/json" nonce="{{NONCE}}">{{OPENAPI}}</script>
+    <script nonce="{{NONCE}}">
+{{DOCS_JS}}
+    </script>
   </body>
 </html>
