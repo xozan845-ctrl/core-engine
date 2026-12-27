@@ -32,7 +32,7 @@ reescritura y sus invariantes están en
 | Esquema de BD | Ninguno: el gateway es *stateless* |
 | Outbox / RabbitMQ | No participa |
 | Readiness | Agrega en paralelo `GET /ready` de los 14 servicios downstream (15 servicios desplegables incluyendo el gateway) en producción y stage |
-| Documentación | `/docs` con página embebida (assets locales, sin CDN), `/docs/assets/docs.css`, `/docs/assets/docs.js`, `/docs-json`, `/docs-yaml` (privadas fuera de dev) |
+| Documentación | `/docs` autocontenida (CSS, JS y OpenAPI incrustados con nonce CSP, sin CDN ni subpeticiones), `/docs/assets/docs.css`, `/docs/assets/docs.js`, `/docs-json`, `/docs-yaml` (privadas fuera de dev) |
 | Métricas | `/metrics` (formato Prometheus) |
 | Apagado | Ordenado ante `SIGINT` / `SIGTERM` |
 
@@ -47,7 +47,7 @@ reescritura y sus invariantes están en
 | `JWT_ACTIVE_KID` | Sí si hay `JWT_KEYS` | — | `kid` de la clave activa; debe existir en `JWT_KEYS` |
 | `NODE_ENV` | No | — | `production` activa el *fail-fast* de `JWT_SECRET` |
 | `ENTORNO` | No | vacío | `stage`/`staging` o producción seleccionan la lista de readiness; hoy ambas son la misma lista de 14 servicios downstream (15 servicios desplegables con el gateway, ADR-0060) |
-| `INTERNAL_API_KEY` | Recomendada | — | Habilita `/ready`, `/metrics`, `/docs*` (incluidos los assets `/docs/assets/*`) cuando el diagnóstico no es público |
+| `INTERNAL_API_KEY` | Recomendada | — | Habilita `/ready`, `/metrics`, `/docs`, `/docs-json`, `/docs-yaml` y los assets `/docs/assets/*` cuando el diagnóstico no es público |
 | `CORS_ORIGINS` | No | vacío | Lista separada por comas; sin coincidencia no se emite CORS |
 | `DIAGNOSTICOS_PUBLICOS` | No | `false` | `true` abre `/docs`, `/docs-json`, `/docs-yaml`, `/metrics` sin clave (solo dev) |
 | `READY_PUBLIC` | No | `false` | `true` abre `/ready` sin clave (solo dev/CI) |
@@ -55,7 +55,7 @@ reescritura y sus invariantes están en
 | `PROXY_UPSTREAM_TIMEOUTS_MS` | No | — | JSON `{destino: ms}` con overrides de timeout; un destino desconocido o un valor cero falla al arrancar |
 | `PROXY_RETRIES` | No | `1` | Reintentos para métodos idempotentes ante fallo de conexión (`0`–`3`) |
 | `BODY_TIMEOUT_MS` | No | `15000` | Timeout para leer el cuerpo de la petición antes de responder `408 SOLICITUD_TIMEOUT` (`1`–`600000`) |
-| `MAX_BODY_BYTES` | No | `2097152` | Tamaño máximo del cuerpo en bytes, validado por `Content-Length` y por tamaño real (`1`–`104857600`); excederlo responde `413 HTTP_413` |
+| `MAX_BODY_BYTES` | No | `2097152` | Tamaño máximo del cuerpo en bytes, validado por `Content-Length` y durante el streaming con `http_body_util::Limited` (`1`–`104857600`); excederlo responde `413 HTTP_413` sin bufferizar todo |
 | `CIRCUIT_BREAKER_ENABLED` | No | `true` | `false` desactiva el circuit breaker (interruptor de emergencia) |
 | `CIRCUIT_BREAKER_FAILURES` | No | `5` | Fallos de transporte consecutivos para abrir un destino (`1`–`100`) |
 | `CIRCUIT_BREAKER_COOLDOWN_MS` | No | `30000` | Ventana abierta antes de permitir una sonda semiabierta |
@@ -109,13 +109,14 @@ axum (fallback → pasarela)
   ├─ 3. Rate limit por IP (excepto media pública)
   │      global 300/min · login/token 10/min · onboarding 10/min ·
   │      auth sensible 5/min · /ready 10/min
+  │      cabeceras x-ratelimit-limit/remaining en la respuesta permitida
   ├─ 4. x-request-id (valida ASCII imprimible ≤128 o genera UUID v4)
   ├─ 5. proxy::reenviar
   │      a. encontrar_politica(ruta, método)   ← deny-by-default
   │      b. aplicar_auth(JWT, roles)           → 401 / 403
   │      c. límite post-auth por usuario       → 429 (no consume en 401/403)
   │      d. encontrar_destino(ruta, método)    → 404 si no hay patrón
-  │      e. bufferiza el cuerpo con timeout y límite (excepto GET/HEAD/OPTIONS)
+  │      e. lee el cuerpo con timeout y límite durante el streaming (excepto GET/HEAD/OPTIONS)
   │      f. construye cabeceras limpias (no reenvía las del cliente)
   │      g. circuit breaker del destino → 503 si está abierto
   │      h. reqwest con timeout por destino, retry idempotente y streaming
@@ -126,32 +127,39 @@ Microservicio destino
 
 ### Orden exacto del middleware de borde (`http::borde`)
 
-1. Validación de ruta: `..` (incluido `%2e%2e`), `%2f`/`%2F`, `%5c`/`%5C`,
-   `//` y `\` responden `400 RUTA_INVALIDA` antes de política o destino.
+1. Validación de ruta: segmentos `.`/`..` (incluidos `%2e`/`%2E` y
+   `%2e%2e`/`%2E%2E`), `%2f`/`%2F`, `%5c`/`%5C`, `//` y `\` responden
+   `400 RUTA_INVALIDA` antes de política o destino.
 2. `OPTIONS` responde `204` inmediatamente con CORS/hardening.
 3. `diagnostics::autorizado` puede ocultar rutas de diagnóstico con `404`
    (no `403`) para no revelar su existencia.
 4. Rate limit en memoria por IP y cubo (incluido `onboarding` y los cubos de
-   correo/registro); al exceder devuelve `429` + `Retry-After` +
-   `x-ratelimit-remaining: 0` y suma `core_engine_gateway_rate_limit_rejected_total{cubo}`.
+   correo/registro); las respuestas permitidas exponen `x-ratelimit-limit` y
+   `x-ratelimit-remaining`; al exceder devuelve `429` + `Retry-After` +
+   `x-ratelimit-limit` + `x-ratelimit-remaining: 0` y suma
+   `core_engine_gateway_rate_limit_rejected_total{cubo}`.
 5. Correlación: `x-request-id` válido (ASCII imprimible ≤128) se propaga; si
    falta o es inválido se genera UUID v4.
 6. Proxy, autenticación y límite post-auth por usuario.
 7. Cierre único con métricas, `x-request-id`, CORS, hardening, CSP específica
-   para `/docs` + assets y access log.
+   para `/docs` (nonce por respuesta) y assets y access log.
 
 ### Validación de entrada en el borde
 
 - La ruta se valida antes de evaluar política, autenticación o destino. Se
-  rechazan con `400 RUTA_INVALIDA` los segmentos `..` (incluido `%2e%2e`),
-  `%2f`/`%2F`, `%5c`/`%5C`, `//` y `\`. El percent-encoding legítimo (`%20`,
-  `%C3%A9`, `%2D`, etc.) se conserva sin decodificar.
+  rechazan con `400 RUTA_INVALIDA` los segmentos `.` y `..` (incluidos
+  `%2e`/`%2E` y `%2e%2e`/`%2E%2E`), `%2f`/`%2F`, `%5c`/`%5C`, `//` y `\`. El
+  percent-encoding legítimo (`%20`, `%C3%A9`, `%2D`, etc.) se conserva sin
+  decodificar; `archivo%2Ehtml` sigue siendo válido porque el segmento completo
+  no es `.` ni `..`.
 - `x-request-id` entrante solo se acepta si es ASCII imprimible (`0x20`–`0x7E`)
   de hasta 128 bytes; si falta o es inválido se genera un UUID v4.
 - Para métodos con cuerpo, la lectura tiene timeout `BODY_TIMEOUT_MS`
   (`408 SOLICITUD_TIMEOUT` si se agota) y un error de lectura responde
   `400 SOLICITUD_INVALIDA`. El límite `MAX_BODY_BYTES` se comprueba primero
-  contra `Content-Length` y luego contra el tamaño real (`413 HTTP_413`).
+  contra `Content-Length` y luego se aplica durante el stream con
+  `http_body_util::Limited`: al superar el límite se corta la lectura y
+  responde `413 HTTP_413` sin bufferizar el resto del cuerpo.
 - Los claims de identidad no ASCII o de control se codifican en
   percent-encoding al construir las cabeceras internas hacia el upstream; no
   se omiten en silencio.
@@ -256,11 +264,22 @@ método.
 | `/version` | GET | Siempre público (solo tag de versión) |
 | `/ready` | GET | `READY_PUBLIC=true` o `x-internal-key` |
 | `/metrics` | GET | `DIAGNOSTICOS_PUBLICOS=true` o clave |
-| `/docs` | GET | idem; página embebida con CSP propia |
-| `/docs/assets/docs.css` | GET | idem; asset CSS embebido (`include_bytes!`) |
-| `/docs/assets/docs.js` | GET | idem; asset JS embebido (`include_bytes!`) |
+| `/docs` | GET | idem; página autocontenida con CSS/JS/OpenAPI incrustados y CSP con nonce |
+| `/docs/assets/docs.css` | GET | idem; asset CSS embebido (`include_str!`) |
+| `/docs/assets/docs.js` | GET | idem; asset JS embebido (`include_str!`) |
 | `/docs-json` | GET | idem (sirve `docs/api/core-engine.openapi.json`) |
 | `/docs-yaml` | GET | idem (mismo JSON con `application/yaml`) |
+
+**Decisión sobre `/docs` protegido (ADR-0015):** la página `/docs` es una
+respuesta autocontenida: incrusta su CSS, su JS y el contrato OpenAPI en el
+mismo HTML y fija una CSP con un nonce por respuesta. Así el flujo completo de
+lectura funciona con una única petición autenticada con `x-internal-key` (o en
+`DIAGNOSTICOS_PUBLICOS=true` para dev), sin que el navegador tenga que pedir
+`/docs/assets/*` ni `/docs-json` sin cabecera. Los endpoints `/docs/assets/*`,
+`/docs-json` y `/docs-yaml` siguen existiendo y protegidos para consumo
+programático con `x-internal-key`. Se descartó hacer públicos los assets o el
+JSON porque debilitaría el cierre de diagnóstico de ADR-0005; documentar
+`solo-dev` tampoco cubría el uso con clave en staging/producción.
 
 Cualquier otra ruta fuera de `/api/v2/` responde `404 NO_ENCONTRADO`.
 
@@ -331,13 +350,16 @@ arranque (`fail-fast`).
 - **Cota de memoria:** el mapa mantiene como máximo 10 000 ventanas; al llenarse
   purga las vencidas y, si siguen llenas, expulsa solo la ventana más antigua
   (nunca hace `clear()` global ni reinicia las vigentes).
+- Las respuestas permitidas (incluidas las `2xx` proxificadas) devuelven
+  `x-ratelimit-limit` y `x-ratelimit-remaining` con el cupo del cubo de borde;
+  las cabeceras no se inyectan en la petición al upstream.
 - Cada rechazo incrementa `core_engine_gateway_rate_limit_rejected_total{cubo}`.
 - Al reiniciar el gateway se reinician los contadores; con varias réplicas cada
   una limita por separado. Para límites distribuidos haría falta un backend
   compartido (Redis), hoy fuera de alcance.
 - Respuesta al exceder: `429 DEMASIADAS_PETICIONES` con
   `detalles: {limite, ventana_seg, reintente_en_seg}`, `Retry-After`,
-  `x-ratelimit-remaining: 0` y `x-request-id`.
+  `x-ratelimit-limit`, `x-ratelimit-remaining: 0` y `x-request-id`.
 
 ---
 
@@ -361,8 +383,9 @@ arranque (`fail-fast`).
 
 ## 9. Proxy: detalles de transporte
 
-- Solo se bufferiza el cuerpo en métodos con cuerpo; `GET/HEAD/OPTIONS` viajan
-  sin cuerpo.
+- Solo se lee el cuerpo en métodos con cuerpo; `GET/HEAD/OPTIONS` viajan sin
+  cuerpo. La lectura usa `http_body_util::Limited` con `MAX_BODY_BYTES` para
+  cortar durante el stream y no bufferizar cuerpos que exceden el límite.
 - Los redirects **no** se siguen (`Policy::none`): el `3xx` del servicio llega
   al cliente (necesario para los `301` de slugs históricos).
 - La respuesta se devuelve en **streaming** (`Body::from_stream`), sin cargarla
@@ -412,13 +435,13 @@ Con detalles opcionales:
 | Código | HTTP | Cuándo |
 |---|---|---|
 | `SOLICITUD_INVALIDA` | 400 | Error al leer el cuerpo de la petición |
-| `RUTA_INVALIDA` | 400 | Ruta con `..`, separadores codificados (`%2f`/`%5c`), `//` o `\` |
+| `RUTA_INVALIDA` | 400 | Ruta con segmentos `.`/`..` (incluidos `%2e`/`%2E`), separadores codificados (`%2f`/`%5c`), `//` o `\` |
 | `NO_AUTORIZADO` | 401 | Sin token, token inválido/expirado o refresh usado como acceso |
 | `ACCESO_DENEGADO` | 403 | Rol sin permiso o ruta deny-by-default |
 | `NO_ENCONTRADO` | 404 | Ruta fuera de `/api/v2`, sin destino o diagnóstico oculto |
 | `SOLICITUD_TIMEOUT` | 408 | La lectura del cuerpo superó `BODY_TIMEOUT_MS` |
 | `DEMASIADAS_PETICIONES` | 429 | Rate limit |
-| `HTTP_413` | 413 | Cuerpo demasiado grande al bufferizar (`MAX_BODY_BYTES`) |
+| `HTTP_413` | 413 | Cuerpo demasiado grande al leerlo en streaming (`MAX_BODY_BYTES`) |
 | `CIRCUITO_ABIERTO` | 503 | Circuit breaker abierto; incluye `Retry-After` |
 | `DESTINO_TIMEOUT` | 504 | Upstream sin respuesta en el timeout del destino |
 | `DESTINO_NO_DISPONIBLE` | 502 | Error de conexión con upstream |
@@ -550,9 +573,14 @@ Cobertura de los casos de borde:
   upstream, se recupera con una sonda, un `GET` se reintenta una vez mientras un
   `POST` no se reintenta, y se cubren 504 por timeout y 502 de transporte con
   propagación de `x-request-id`.
-- `http`: `/health`, `/metrics` protegido, `/docs` con clave y CSP propia,
-  assets embebidos `/docs/assets/*`, `/ready`, rate limit, 408/413 y
+- `http`: `/health`, `/metrics` protegido, `/docs` autocontenida con clave y
+  CSP con nonce, endpoints protegidos `/docs/assets/*`, `/docs-json` y
+  `/docs-yaml`, `/ready`, rate limit con `x-ratelimit-*` en respuestas 2xx,
+  408/413 (incluido corte de `Body::from_stream` sin `Content-Length`) y
   validación de `x-request-id`.
+- `tests/blackbox.rs`: rutas con `.`/`%2e` rechazadas antes del upstream,
+  streaming 413 sin bufferizar todo, cabeceras de rate limit en 2xx y flujo de
+  `/docs` protegido/autocontenido con sus endpoints bajo clave.
 
 Los tests no requieren PostgreSQL ni RabbitMQ.
 
