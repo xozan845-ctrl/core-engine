@@ -687,6 +687,9 @@ mod tests {
         produccion.insert("ADMIN_EMAIL", "admin@test.dev");
         produccion.insert("ADMIN_PASSWORD", "AdminSeguro2026!");
         produccion.insert("EMAIL_MODE", "log");
+        for (_, variable) in crate::config::INTERNAL_KEY_VARS {
+            produccion.insert(variable, "clave-interna");
+        }
         let state = estado_de_prueba(Config::from_pairs(produccion).expect("config"));
         let app = aplicar_capas(
             Router::new()

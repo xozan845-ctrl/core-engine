@@ -88,18 +88,18 @@ async fn main() {
     ));
     let ordenes = Arc::new(OrdenesHttp::nueva(
         config.orders_service_url.clone(),
-        config.internal_api_key.clone(),
+        config.clave_interna("orders"),
         config.internal_request_timeout_ms,
     ));
     let vendedores = Arc::new(VendedoresHttp::nueva(
         config.identity_service_url.clone(),
-        config.internal_api_key.clone(),
+        config.clave_interna("identity"),
         config.internal_request_timeout_ms,
     ));
     let capacidades: Arc<dyn finance_service::auth::Capacidades> =
         Arc::new(CapacidadesHttp::nueva(
             config.identity_service_url.clone(),
-            config.internal_api_key.clone(),
+            config.clave_interna("identity"),
             config.internal_request_timeout_ms,
         ));
     let tributacion = Arc::new(Tributacion::nueva(
@@ -136,7 +136,7 @@ async fn main() {
             facturacion =
                 facturacion.con_pdf_almacen(finance_service::pdf_almacen::PdfAlmacen::nueva(
                     url,
-                    config.internal_api_key.clone(),
+                    config.clave_interna("storage"),
                     config.internal_request_timeout_ms,
                 ));
         }
@@ -146,7 +146,7 @@ async fn main() {
         Arc::clone(&db),
         Arc::new(finance_service::comercio::PartesHttp::nueva(
             config.identity_service_url.clone(),
-            config.internal_api_key.clone(),
+            config.clave_interna("identity"),
             config.internal_request_timeout_ms,
         )),
     ));

@@ -679,7 +679,8 @@ async fn debe_exportar_y_purgar_plantillas_y_webhooks_del_tenant() {
         .expect("webhook");
     let estado = AppState {
         config: Arc::new(
-            Config::from_pairs([("INTERNAL_API_KEY", "clave-interna")]).expect("config"),
+            Config::from_pairs([("INTERNAL_API_KEY_NOTIFICATIONS", "clave-interna")])
+                .expect("config"),
         ),
         metrics: Arc::new(Metrics::nueva("notifications-service")),
         db: Some(Arc::clone(&db)),

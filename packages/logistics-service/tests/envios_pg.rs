@@ -448,7 +448,7 @@ async fn debe_servir_los_endpoints_internos_de_ciclo_de_vida() {
     let db = Arc::new(Db::conectar(&url).await.expect("db"));
     let config = logistics_service::config::Config::from_pairs([
         ("SERVICIO", "logistics-service"),
-        ("INTERNAL_API_KEY", "clave-interna"),
+        ("INTERNAL_API_KEY_LOGISTICS", "clave-interna"),
     ])
     .expect("config");
     let estado = logistics_service::state::AppState::nueva(

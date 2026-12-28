@@ -14,7 +14,7 @@ fn app() -> axum::Router {
     build_router(estado_de_prueba(
         Config::from_pairs([
             ("SERVICIO", "item-service"),
-            ("INTERNAL_API_KEY", "secreta"),
+            ("INTERNAL_API_KEY_ITEM", "secreta"),
         ])
         .expect("config"),
     ))

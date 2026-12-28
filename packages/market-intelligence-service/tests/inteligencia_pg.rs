@@ -387,7 +387,7 @@ async fn debe_servir_los_endpoints_internos_de_ciclo_de_vida() {
     let db = Db::conectar(&url).await.expect("db");
     let config = market_intelligence_service::config::Config::from_pairs([
         ("SERVICIO", "market-intelligence-service"),
-        ("INTERNAL_API_KEY", "clave-interna"),
+        ("INTERNAL_API_KEY_INTELLIGENCE", "clave-interna"),
     ])
     .expect("config");
     let estado = market_intelligence_service::state::AppState::nueva(
