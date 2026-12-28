@@ -35,6 +35,8 @@ pub struct Config {
     pub frontend_url: String,
     pub storage_service_url: String,
     pub internal_api_key: Option<String>,
+    pub identity_signing_key: Option<String>,
+    pub identidad_firma_obligatoria: bool,
     pub stores_service_url: String,
     pub platform_tenant_id: Option<String>,
     pub platform_logistics_tenant_id: Option<String>,
@@ -126,6 +128,12 @@ impl Config {
             ClavesJwt::desde_json(&jwt_secret, jwt_keys.as_deref(), jwt_active_kid.as_deref())
                 .map_err(|error| ConfigError::Invalida(error.variable(), error.to_string()))?;
 
+        let identidad_firma_obligatoria = produccion;
+        let identity_signing_key = leer("IDENTITY_SIGNING_KEY");
+        if identidad_firma_obligatoria && identity_signing_key.is_none() {
+            return Err(ConfigError::Faltante("IDENTITY_SIGNING_KEY"));
+        }
+
         Ok(Self {
             puerto,
             servicio: leer("SERVICIO").unwrap_or_else(|| NOMBRE_SERVICIO.to_string()),
@@ -148,6 +156,8 @@ impl Config {
                 .trim_end_matches('/')
                 .to_string(),
             internal_api_key: leer("INTERNAL_API_KEY"),
+            identity_signing_key,
+            identidad_firma_obligatoria,
             stores_service_url: leer("STORES_SERVICE_URL")
                 .unwrap_or_else(|| "http://stores-service:3003".to_string())
                 .trim_end_matches('/')
@@ -382,6 +392,7 @@ mod tests {
         let produccion = Config::from_pairs([
             ("NODE_ENV", "production"),
             ("JWT_SECRET", "s3creto"),
+            ("IDENTITY_SIGNING_KEY", "clave"),
             ("ADMIN_EMAIL", "admin@test.dev"),
             ("ADMIN_PASSWORD", "AdminSeguro2026!"),
             ("EMAIL_MODE", "smtp"),
@@ -406,6 +417,7 @@ mod tests {
         let produccion = Config::from_pairs([
             ("NODE_ENV", "production"),
             ("JWT_SECRET", "s3creto"),
+            ("IDENTITY_SIGNING_KEY", "clave"),
             ("ADMIN_EMAIL", "admin@test.dev"),
             ("ADMIN_PASSWORD", "AdminSeguro2026!"),
             ("EMAIL_MODE", "log"),
@@ -524,6 +536,7 @@ mod tests {
         let produccion = Config::from_pairs([
             ("NODE_ENV", "production"),
             ("JWT_SECRET", "jwt-secret"),
+            ("IDENTITY_SIGNING_KEY", "clave"),
             ("ADMIN_EMAIL", "admin@example.test"),
             ("ADMIN_PASSWORD", "strong-password"),
             ("DATABASE_URL", "postgres://localhost/core"),

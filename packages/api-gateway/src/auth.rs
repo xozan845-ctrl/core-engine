@@ -3,7 +3,7 @@
 use crate::errors::ApiError;
 use crate::jwt_keys::ClavesJwt;
 use crate::policy::{Politica, ROLES};
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, HeaderValue};
 use jsonwebtoken::{decode, Algorithm, DecodingKey, Validation};
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -119,6 +119,77 @@ pub fn roles_validos() -> &'static [&'static str] {
     &ROLES
 }
 
+pub const IDENTITY_SIGNATURE_HEADER: &str = "x-identity-signature";
+pub const IDENTITY_TIMESTAMP_HEADER: &str = "x-identity-timestamp";
+
+/// Carga canónica compartida con los microservicios para verificar la firma.
+/// Incluye método, ruta+query, timestamp, x-request-id y las cabeceras de
+/// identidad ordenadas por nombre.
+pub fn carga_firma_identidad(
+    headers: &HeaderMap,
+    metodo: &str,
+    ruta_query: &str,
+    timestamp: &str,
+) -> String {
+    let mut identidad: Vec<(String, String)> = headers
+        .iter()
+        .filter_map(|(nombre, valor)| {
+            let nombre = nombre.as_str();
+            if nombre.starts_with("x-user-") || nombre == "x-tenant" || nombre == "x-negocio" {
+                valor
+                    .to_str()
+                    .ok()
+                    .map(|valor| (nombre.to_string(), valor.to_string()))
+            } else {
+                None
+            }
+        })
+        .collect();
+    identidad.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut carga = format!(
+        "{metodo}\n{ruta_query}\n{timestamp}\n{}\n",
+        headers
+            .get("x-request-id")
+            .and_then(|valor| valor.to_str().ok())
+            .unwrap_or("")
+    );
+    for (nombre, valor) in identidad {
+        carga.push_str(&nombre);
+        carga.push(':');
+        carga.push_str(&valor);
+        carga.push('\n');
+    }
+    carga
+}
+
+/// Firma las cabeceras de identidad que el gateway inyecta al destino.
+pub fn firmar_identidad(
+    headers: &mut HeaderMap,
+    clave: &str,
+    metodo: &str,
+    ruta_query: &str,
+    timestamp: i64,
+) -> Result<(), ApiError> {
+    use hmac::{Hmac, KeyInit, Mac};
+    use sha2::Sha256;
+    type HmacSha256 = Hmac<Sha256>;
+
+    let timestamp = timestamp.to_string();
+    let carga = carga_firma_identidad(headers, metodo, ruta_query, &timestamp);
+    let mut mac = HmacSha256::new_from_slice(clave.as_bytes()).map_err(|_| ApiError::interno())?;
+    mac.update(carga.as_bytes());
+    let firma = hex::encode(mac.finalize().into_bytes());
+    headers.insert(
+        IDENTITY_TIMESTAMP_HEADER,
+        HeaderValue::from_str(&timestamp).map_err(|_| ApiError::interno())?,
+    );
+    headers.insert(
+        IDENTITY_SIGNATURE_HEADER,
+        HeaderValue::from_str(&firma).map_err(|_| ApiError::interno())?,
+    );
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -210,6 +281,35 @@ mod tests {
         assert_eq!(
             inyectadas.get("x-user-tienda").map(String::as_str),
             Some("33333333-3333-4333-8333-333333333333")
+        );
+    }
+
+    #[test]
+    fn debe_firmar_identidad_con_hmac_por_destino() {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-request-id", HeaderValue::from_static("req-1"));
+        headers.insert("x-tenant", HeaderValue::from_static("t-1"));
+        headers.insert("x-user-id", HeaderValue::from_static("u-1"));
+        headers.insert("x-user-rol", HeaderValue::from_static("empresario"));
+        firmar_identidad(
+            &mut headers,
+            "clave-de-prueba",
+            "GET",
+            "/api/v2/auth/me?x=1",
+            1_700_000_000,
+        )
+        .expect("firma");
+        assert_eq!(
+            headers
+                .get(IDENTITY_SIGNATURE_HEADER)
+                .and_then(|valor| valor.to_str().ok()),
+            Some("806b2f320fa92e12167bdfbe07394d78b6837abbc1da664d6866aa1f2d39af0a")
+        );
+        assert_eq!(
+            headers
+                .get(IDENTITY_TIMESTAMP_HEADER)
+                .and_then(|valor| valor.to_str().ok()),
+            Some("1700000000")
         );
     }
 

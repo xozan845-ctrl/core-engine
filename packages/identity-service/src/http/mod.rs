@@ -510,6 +510,21 @@ where
 
 /// ID de correlación, logs de petición y contexto para RLS.
 async fn correlacion(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    if !crate::auth::firma_identidad_valida_request(
+        request.headers(),
+        state.config.identity_signing_key.as_deref(),
+        state.config.identidad_firma_obligatoria,
+        request.method().as_str(),
+        request
+            .uri()
+            .path_and_query()
+            .map(|valor| valor.as_str())
+            .unwrap_or("/"),
+    ) {
+        return crate::errors::ApiError::no_autorizado("Firma de identidad invalida o expirada.")
+            .into_response();
+    }
+
     let request_id = request
         .headers()
         .get("x-request-id")
@@ -661,6 +676,61 @@ mod tests {
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
         let valor: serde_json::Value = serde_json::from_str(&cuerpo(response).await).expect("json");
         assert_eq!(valor["codigo"], "NO_ENCONTRADO");
+    }
+
+    #[tokio::test]
+    async fn debe_exigir_firma_de_identidad_en_produccion() {
+        let mut produccion = std::collections::HashMap::new();
+        produccion.insert("NODE_ENV", "production");
+        produccion.insert("JWT_SECRET", "s3creto");
+        produccion.insert("IDENTITY_SIGNING_KEY", "clave");
+        produccion.insert("ADMIN_EMAIL", "admin@test.dev");
+        produccion.insert("ADMIN_PASSWORD", "AdminSeguro2026!");
+        produccion.insert("EMAIL_MODE", "log");
+        let state = estado_de_prueba(Config::from_pairs(produccion).expect("config"));
+        let app = aplicar_capas(
+            Router::new()
+                .route(
+                    "/api/v2/auth/prueba",
+                    get(|| async { Json(serde_json::json!({ "ok": true })) }),
+                )
+                .with_state(state.clone()),
+            state,
+        );
+        let sin_firma = app
+            .clone()
+            .oneshot(
+                HttpRequest::get("/api/v2/auth/prueba")
+                    .header("x-user-id", "u-1")
+                    .header("x-user-rol", "empresario")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(sin_firma.status(), StatusCode::UNAUTHORIZED);
+
+        let ahora = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("reloj")
+            .as_secs() as i64;
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert("x-request-id", "req-1".parse().expect("header"));
+        headers.insert("x-user-id", "u-1".parse().expect("header"));
+        headers.insert("x-user-rol", "empresario".parse().expect("header"));
+        crate::auth::firmar_identidad_prueba(
+            &mut headers,
+            "clave",
+            "GET",
+            "/api/v2/auth/prueba",
+            ahora,
+        );
+        let mut request = HttpRequest::get("/api/v2/auth/prueba")
+            .body(Body::empty())
+            .expect("request");
+        *request.headers_mut() = headers;
+        let firmada = app.oneshot(request).await.expect("response");
+        assert_eq!(firmada.status(), StatusCode::OK);
     }
 
     #[tokio::test]
