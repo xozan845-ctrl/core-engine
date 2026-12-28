@@ -39,7 +39,8 @@ pub trait Clientes: Send + Sync {
 pub struct ClientesHttp {
     orders_url: String,
     identity_url: String,
-    clave_interna: String,
+    clave_orders: String,
+    clave_identity: String,
     cliente: reqwest::Client,
 }
 
@@ -47,7 +48,8 @@ impl ClientesHttp {
     pub fn nueva(
         orders_url: String,
         identity_url: String,
-        clave_interna: Option<String>,
+        clave_orders: Option<String>,
+        clave_identity: Option<String>,
         timeout_ms: u64,
     ) -> Self {
         let cliente = reqwest::Client::builder()
@@ -57,19 +59,25 @@ impl ClientesHttp {
         Self {
             orders_url: orders_url.trim_end_matches('/').to_string(),
             identity_url: identity_url.trim_end_matches('/').to_string(),
-            clave_interna: clave_interna.unwrap_or_default(),
+            clave_orders: clave_orders.unwrap_or_default(),
+            clave_identity: clave_identity.unwrap_or_default(),
             cliente,
         }
     }
 
-    async fn pedir<T>(&self, url: &str, servicio: &str) -> Result<Option<T>, ErrorNotificacion>
+    async fn pedir<T>(
+        &self,
+        url: &str,
+        servicio: &str,
+        clave: &str,
+    ) -> Result<Option<T>, ErrorNotificacion>
     where
         T: serde::de::DeserializeOwned,
     {
         let respuesta = self
             .cliente
             .get(url)
-            .header("x-internal-key", &self.clave_interna)
+            .header("x-internal-key", clave)
             .send()
             .await
             .map_err(|_| ErrorNotificacion::Cliente(format!("No se pudo consultar {servicio}.")))?;
@@ -107,6 +115,7 @@ impl Clientes for ClientesHttp {
                 urlencoding(order_id)
             ),
             "orders",
+            &self.clave_orders,
         )
         .await
     }
@@ -125,6 +134,7 @@ impl Clientes for ClientesHttp {
                 urlencoding(usuario_id)
             ),
             "identity",
+            &self.clave_identity,
         )
         .await
     }
@@ -218,9 +228,16 @@ mod tests {
             )
             .route(
                 "/internal/usuarios/{id}",
-                get(|Path(id): Path<String>| async move {
-                    Json(json!({ "id": id, "nombre": "Ana", "correo": "ana@core.test" }))
-                }),
+                get(
+                    |State(espia): State<Espia>, Path(id): Path<String>, headers: HeaderMap| async move {
+                        *espia.clave.lock().expect("lock") = headers
+                            .get("x-internal-key")
+                            .and_then(|valor| valor.to_str().ok())
+                            .map(str::to_string);
+                        *espia.ruta.lock().expect("lock") = Some(format!("/internal/usuarios/{id}"));
+                        Json(json!({ "id": id, "nombre": "Ana", "correo": "ana@core.test" }))
+                    },
+                ),
             )
             .with_state(espia);
         arrancar(app).await
@@ -276,7 +293,8 @@ mod tests {
         let clientes = ClientesHttp::nueva(
             format!("{base}/"),
             base,
-            Some("clave-test".to_string()),
+            Some("clave-orders".to_string()),
+            Some("clave-identity".to_string()),
             1000,
         );
         let orden = clientes
@@ -287,7 +305,7 @@ mod tests {
         assert_eq!(orden.total_cents, 115000);
         assert_eq!(
             espia.clave.lock().expect("lock").as_deref(),
-            Some("clave-test")
+            Some("clave-orders")
         );
         assert_eq!(
             espia.ruta.lock().expect("lock").as_deref(),
@@ -296,21 +314,36 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn debe_consultar_el_usuario_por_identity() {
-        let base = servidor_ok(espia()).await;
-        let clientes = ClientesHttp::nueva(base.clone(), base, None, 1000);
+    async fn debe_consultar_el_usuario_por_identity_con_su_propia_clave() {
+        let espia = espia();
+        let base = servidor_ok(espia.clone()).await;
+        let clientes = ClientesHttp::nueva(
+            base.clone(),
+            base,
+            Some("clave-orders".to_string()),
+            Some("clave-identity".to_string()),
+            1000,
+        );
         let usuario = clientes
             .obtener_usuario("11111111-1111-1111-1111-111111111111")
             .await
             .expect("usuario")
             .expect("disponible");
         assert_eq!(usuario.correo, "ana@core.test");
+        assert_eq!(
+            espia.clave.lock().expect("lock").as_deref(),
+            Some("clave-identity")
+        );
+        assert_eq!(
+            espia.ruta.lock().expect("lock").as_deref(),
+            Some("/internal/usuarios/11111111-1111-1111-1111-111111111111")
+        );
     }
 
     #[tokio::test]
     async fn un_404_devuelve_none_y_un_5xx_se_propaga() {
         let base = servidor_status(StatusCode::NOT_FOUND).await;
-        let clientes = ClientesHttp::nueva(base.clone(), base, None, 1000);
+        let clientes = ClientesHttp::nueva(base.clone(), base, None, None, 1000);
         assert!(clientes
             .obtener_orden("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
             .await
@@ -318,7 +351,7 @@ mod tests {
             .is_none());
 
         let base = servidor_status(StatusCode::SERVICE_UNAVAILABLE).await;
-        let clientes = ClientesHttp::nueva(base.clone(), base, None, 1000);
+        let clientes = ClientesHttp::nueva(base.clone(), base, None, None, 1000);
         let error = clientes
             .obtener_orden("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
             .await
@@ -331,6 +364,7 @@ mod tests {
         let clientes = ClientesHttp::nueva(
             "http://127.0.0.1:1".to_string(),
             "http://127.0.0.1:1".to_string(),
+            None,
             None,
             100,
         );
@@ -357,7 +391,7 @@ mod tests {
     async fn no_consulta_ids_que_no_son_uuid() {
         let espia = espia();
         let base = servidor_ok(espia.clone()).await;
-        let clientes = ClientesHttp::nueva(base.clone(), base, None, 1000);
+        let clientes = ClientesHttp::nueva(base.clone(), base, None, None, 1000);
         assert!(clientes
             .obtener_orden("../../etc/passwd")
             .await

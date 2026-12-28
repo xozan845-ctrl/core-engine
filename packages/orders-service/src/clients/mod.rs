@@ -26,7 +26,12 @@ pub struct Clientes {
     inventory_url: String,
     identity_url: String,
     finance_url: String,
-    clave: String,
+    clave_stores: String,
+    clave_item: String,
+    clave_pricing: String,
+    clave_inventory: String,
+    clave_identity: String,
+    clave_finance: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
@@ -366,7 +371,12 @@ impl Clientes {
             inventory_url: config.inventory_service_url.clone(),
             identity_url: config.identity_service_url.clone(),
             finance_url: config.finance_service_url.clone(),
-            clave: config.internal_api_key.clone().unwrap_or_default(),
+            clave_stores: config.clave_interna("stores").unwrap_or_default(),
+            clave_item: config.clave_interna("item").unwrap_or_default(),
+            clave_pricing: config.clave_interna("pricing").unwrap_or_default(),
+            clave_inventory: config.clave_interna("inventory").unwrap_or_default(),
+            clave_identity: config.clave_interna("identity").unwrap_or_default(),
+            clave_finance: config.clave_interna("finance").unwrap_or_default(),
         })
     }
 }
@@ -559,7 +569,7 @@ mod tests {
                 "FINANCE_SERVICE_URL",
                 format!("http://{direccion}").as_str(),
             ),
-            ("INTERNAL_API_KEY", "clave"),
+            ("INTERNAL_API_KEY_ORDERS", "clave"),
             ("JWT_SECRET", "secreto"),
         ])
         .expect("config");

@@ -7,7 +7,7 @@
  * lista de un servicio que no las consume.
  */
 
-const DB_BASE = ['TZ', 'DATABASE_URL', 'DATABASE_POOL_MAX', 'INTERNAL_API_KEY'];
+const DB_BASE = ['TZ', 'DATABASE_URL', 'DATABASE_POOL_MAX'];
 
 const SERVICE_URLS = [
   'ANALYTICS_SERVICE_URL',
@@ -54,6 +54,37 @@ export const IDENTITY_SIGNING_DESTINOS = SERVICE_DESTINOS;
 
 export const IDENTITY_SIGNING_KEYS = IDENTITY_SIGNING_DESTINOS.map(
   (destino) => `IDENTITY_SIGNING_KEY_${destino}`,
+);
+
+/**
+ * Claves internas por servicio destino (`INTERNAL_API_KEY_<DESTINO>`): cada
+ * microservicio recibe la suya para validar `/internal/*` y las de los
+ * destinos que invoca. `identity-service` participa en la purga de todos los
+ * servicios, por eso recibe las 14. El gateway solo usa `INTERNAL_API_KEY`
+ * para su superficie de diagnóstico.
+ */
+export const INTERNAL_KEY_DESTINOS = {
+  'analytics-service': ['ANALYTICS', 'IDENTITY', 'ORDERS'],
+  'commissions-service': ['COMMISSIONS', 'IDENTITY', 'INVENTORY', 'ORDERS'],
+  'field-service': ['FIELD', 'IDENTITY'],
+  'finance-service': ['FINANCE', 'IDENTITY', 'ORDERS', 'STORAGE'],
+  'identity-service': [...SERVICE_DESTINOS],
+  'inventory-service': ['IDENTITY', 'INVENTORY'],
+  'item-service': ['IDENTITY', 'INVENTORY', 'ITEM', 'PRICING', 'STORAGE', 'STORES'],
+  'logistics-service': ['IDENTITY', 'LOGISTICS', 'ORDERS'],
+  'market-intelligence-service': ['IDENTITY', 'INTELLIGENCE'],
+  'notifications-service': ['IDENTITY', 'NOTIFICATIONS', 'ORDERS'],
+  'orders-service': ['FINANCE', 'IDENTITY', 'INVENTORY', 'ITEM', 'ORDERS', 'PRICING', 'STORES'],
+  'pricing-service': ['IDENTITY', 'PRICING'],
+  'storage-service': ['STORAGE'],
+  'stores-service': ['IDENTITY', 'INVENTORY', 'ITEM', 'ORDERS', 'PRICING', 'STORAGE', 'STORES'],
+};
+
+export const INTERNAL_KEY_VARS_BY_SERVICE = Object.fromEntries(
+  Object.entries(INTERNAL_KEY_DESTINOS).map(([servicio, destinos]) => [
+    servicio,
+    destinos.map((destino) => `INTERNAL_API_KEY_${destino}`),
+  ]),
 );
 
 /** Variables que puede declarar el entorno de cada servicio de aplicación. */
@@ -125,6 +156,7 @@ export const APP_ENV_ALLOWLIST = {
     'INVENTORY_SERVICE_URL',
     'PRICING_SERVICE_URL',
     'STORAGE_SERVICE_URL',
+    'STORES_SERVICE_URL',
     'INTERNAL_REQUEST_TIMEOUT_MS',
   ],
   'inventory-service': [
@@ -324,6 +356,12 @@ export const APP_ENV_ALLOWLIST = {
   ],
 };
 
+// Cada microservicio solo puede recibir sus claves internas permitidas (su
+// propia clave entrante y las de sus destinos salientes).
+for (const [servicio, variables] of Object.entries(INTERNAL_KEY_VARS_BY_SERVICE)) {
+  APP_ENV_ALLOWLIST[servicio].push(...variables);
+}
+
 /** Variables permitidas en servicios de infraestructura (sin `env_file`). */
 export const INFRA_ENV_ALLOWLIST = {
   postgres: ['POSTGRES_DB', 'POSTGRES_USER', 'POSTGRES_PASSWORD', 'CORE_ENGINE_APP_PASSWORD'],
@@ -359,7 +397,16 @@ export const SECRETS_ONLY_IN = {
   POSTGRES_URL: ['db-backup'],
   POSTGRES_USER: ['postgres'],
   CORE_ENGINE_APP_PASSWORD: ['postgres', 'db-migrate'],
+  INTERNAL_API_KEY: ['gateway'],
   ...Object.fromEntries(DATABASE_URL_VARS.map((clave) => [clave, ['db-migrate']])),
+  ...Object.fromEntries(
+    SERVICE_DESTINOS.map((destino) => [
+      `INTERNAL_API_KEY_${destino}`,
+      Object.entries(INTERNAL_KEY_DESTINOS)
+        .filter(([, destinos]) => destinos.includes(destino))
+        .map(([servicio]) => servicio),
+    ]),
+  ),
   JWT_SECRET: ['gateway', 'identity-service'],
   MFA_ENCRYPTION_KEY: ['identity-service'],
   EXPORT_SIGNING_KEY: ['identity-service'],

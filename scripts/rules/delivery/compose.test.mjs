@@ -264,6 +264,28 @@ export default defineSuite({
       }
     });
 
+    test('R-DS-5/R-CD-7: las claves internas son por destino y el gateway no comparte la suya', () => {
+      for (const rel of [
+        'docker-compose.yml',
+        'docker-compose.stage.yml',
+        'docker-compose.dev.yml',
+      ]) {
+        const content = read(rel);
+        for (const destino of SERVICE_DESTINOS) {
+          const variable = `INTERNAL_API_KEY_${destino}`;
+          assert.ok(
+            content.includes(`${variable}: \${${variable}:?`),
+            `${rel}: falta la clave interna por destino ${variable}`,
+          );
+        }
+        assert.equal(
+          (content.match(/^ {6}INTERNAL_API_KEY:/gm) ?? []).length,
+          1,
+          `${rel}: INTERNAL_API_KEY genérico solo puede estar en el gateway`,
+        );
+      }
+    });
+
     test('R-CD-7/R-CD-9: compose segmenta redes y solo gateway/MinIO publican puertos', () => {
       for (const rel of ['docker-compose.yml', 'docker-compose.stage.yml']) {
         const content = read(rel);
