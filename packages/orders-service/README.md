@@ -42,7 +42,7 @@ capacidad de **fidelización**.
 | `OUTBOX_TABLA` | No | `orders.outbox` | Outbox |
 | `PORT` | No | `3004` | Puerto |
 | `SERVICIO` | No | `orders-service` | Etiqueta |
-| `INTERNAL_API_KEY` | Recomendada | — | Internos + clientes |
+| `INTERNAL_API_KEY_ORDERS` | Recomendada | — | Internos + clientes |
 | `COMMISSION_RATE` | No | `0.12` | Comisión RN-04 |
 | `PAGO_WEBHOOK_SECRET` | Recomendada | — | Webhook de pagos (`x-webhook-secret`) |
 | `PAGO_PROVEEDOR` | No | `simulado` | Proveedor global (`simulado`/`http`/`manual`/`tilopay`/`pagadito`) |

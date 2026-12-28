@@ -37,7 +37,7 @@ siendo el límite de datos; el negocio es la unidad de comparación.
 | `RABBITMQ_URL` | **Sí** | — | Consumidor |
 | `PORT` | No | `3016` | Puerto |
 | `SERVICIO` | No | `analytics-service` | Etiqueta |
-| `INTERNAL_API_KEY` | Recomendada | — | Internos + orders |
+| `INTERNAL_API_KEY_ANALYTICS` | Recomendada | — | Internos + orders |
 | `IDENTITY_SERVICE_URL` | No | `http://identity-service:3001` | Capacidades |
 | `ORDERS_SERVICE_URL` | No | `http://orders-service:3004` | Hechos de orden |
 | `OUTBOX_TABLA` | No | `outbox` | No usado para publicar |

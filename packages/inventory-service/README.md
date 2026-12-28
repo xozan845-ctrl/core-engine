@@ -39,7 +39,7 @@ catálogo maestro es de `item-service`; el precio es de `pricing-service`.
 | `OUTBOX_TABLA` | No | `inventory.outbox` | Outbox |
 | `PORT` | No | `3013` | Puerto |
 | `SERVICIO` | No | `inventory-service` | Etiqueta |
-| `INTERNAL_API_KEY` | Recomendada | — | Rutas internas |
+| `INTERNAL_API_KEY_INVENTORY` | Recomendada | — | Rutas internas |
 | `IDENTITY_SERVICE_URL` | No | `http://identity-service:3001` | Capacidades |
 | `ITEM_SERVICE_URL` | No | `http://item-service:3015` | Items/series |
 | `INTERNAL_REQUEST_TIMEOUT_MS` | No | `3000` | Timeout interno |

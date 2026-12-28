@@ -225,6 +225,8 @@ Seguir `docs/runbook-rls.md`. Resumen:
    ```dotenv
    DATABASE_URL_IDENTITY=postgres://core_engine_identity:<password>@<host>:5432/<db>
    # … una por cada microservicio (ADR-0062)
+   INTERNAL_API_KEY_IDENTITY=<clave unica de staging>
+   # … una INTERNAL_API_KEY_<DESTINO> por destino (ADR-0063)
    ```
 3. Redesplegar. `db-migrate` asegura `LOGIN`/contraseña, membership
    `authenticated` y los grants mínimos de la migración
@@ -258,8 +260,9 @@ tampoco omite las políticas).
 >
 > Para producción, `--ref main -f environment=prod`.
 
-Requisitos: dominio/TLS de staging, `INTERNAL_API_KEY`, credenciales de admin y,
-si aplica, de empresario; tenant piloto con catálogo real.
+Requisitos: dominio/TLS de staging, `INTERNAL_API_KEY` del gateway, las 14
+`INTERNAL_API_KEY_<DESTINO>` (ADR-0063), credenciales de admin y, si aplica, de
+empresario; tenant piloto con catálogo real.
 
 ```bash
 # Solo si el borde de staging lo exige:
