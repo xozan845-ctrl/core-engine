@@ -218,17 +218,24 @@ Evidencia local ya ejecutada en este repo: migraciones completas en base limpia
 Seguir `docs/runbook-rls.md`. Resumen:
 
 1. Backup reciente + restore drill OK.
-2. En Dockploy → Environment, cambiar:
+2. En Dockploy → Environment, configurar las 14 `DATABASE_URL_<DESTINO>` con
+   el rol `core_engine_<dominio>` y una contraseña única por servicio (ver
+   `.env.production.example`). Dejar `CORE_ENGINE_APP_PASSWORD` vacío: el rol
+   legado compartido queda deshabilitado en stage/producción.
    ```dotenv
-   DATABASE_URL=postgres://core_engine_app:<password>@<host>:5432/<db>
-   CORE_ENGINE_APP_PASSWORD=<password>
+   DATABASE_URL_IDENTITY=postgres://core_engine_identity:<password>@<host>:5432/<db>
+   # … una por cada microservicio (ADR-0062)
    ```
-3. Redesplegar. `db-migrate` asegura `LOGIN` y membership `authenticated`.
+3. Redesplegar. `db-migrate` asegura `LOGIN`/contraseña, membership
+   `authenticated` y los grants mínimos de la migración
+   `20261228_01_roles_por_servicio.sql`.
 4. Verificar con token del tenant A que no ve datos del tenant B, que `/ready`
-   sigue en verde y que el outbox publica.
+   sigue en verde, que el outbox publica y que `npm run test:roles` pasa contra
+   una copia restaurada.
 
-Rollback: volver a `DATABASE_URL` con el rol owner y redesplegar. Las políticas
-quedan, pero el owner las omite.
+Rollback: redesplegar el digest anterior. Las políticas y roles permanecen; no
+se revierten migraciones ni se conecta al owner (con `FORCE RLS` el owner
+tampoco omite las políticas).
 
 ### 2.4 Healthchecks y alertas
 
@@ -289,6 +296,7 @@ sembrar el tenant piloto.
   `confirmado`; sin URL de dispersión nada se marca como pagado.
 - Reembolso parcial probado en Tilopay; limitación de Pagadito documentada.
 - Backup diario con secretos configurados y restore drill verde.
-- RLS activo con `core_engine_app` y rollback probado.
+- RLS activo con roles por servicio (`core_engine_<dominio>`), `test:roles` y
+  `test:rls` verdes, y rollback probado.
 - `/health`, `/ready`, TLS y alertas verificados.
 - Smoke remoto de staging verde con el tenant piloto.

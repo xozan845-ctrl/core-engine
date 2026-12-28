@@ -69,6 +69,7 @@ este índice evita mezclar las decisiones nuevas con las ADR históricas.
 | [0059](./0059-alcance-verticales-retail-flota.md) | Aceptado | Alcance exclusivo para `retail` y `flota`; retiro de la creación dinámica de verticales y política de datos para verticales retiradas |
 | [0060](./0060-retiro-scheduling-service-y-reserva.md) | Aceptado | Retiro de `scheduling-service`, del tipo de orden `reserva` y conservación histórica; `fulfillment='onsite'` se mantiene sin agenda |
 | [0061](./0061-limpieza-dura-catalogo-y-scheduling.md) | Aceptado | Limpieza dura del catálogo retirado, esquema `scheduling` y fila `reserva`; CHECK de allowlist; datos de prueba sin valor productivo |
+| [0062](./0062-roles-postgresql-por-servicio.md) | Aceptado (implementado) | Un rol PostgreSQL por microservicio con DML solo en su esquema, lecturas cruzadas mínimas, RLS vía `authenticated` y `DATABASE_URL_<DESTINO>` por servicio |
 
 ## Convención
 
