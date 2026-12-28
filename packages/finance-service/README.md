@@ -41,7 +41,7 @@
 | `OUTBOX_TABLA` | No | `outbox` (en compose se define `finance.outbox`) | Outbox |
 | `PORT` | No | `3007` | Puerto |
 | `SERVICIO` | No | `finance-service` | Etiqueta |
-| `INTERNAL_API_KEY` | Recomendada | — | Internos + clientes |
+| `INTERNAL_API_KEY_FINANCE` | Recomendada | — | Internos + clientes |
 | `ORDERS_SERVICE_URL` | No | `http://orders-service:3004` | Órdenes |
 | `IDENTITY_SERVICE_URL` | No | `http://identity-service:3001` | Vendedores/capacidades |
 | `COMMISSION_RATE` | No | `0.12` | Comisión (RN-04) |

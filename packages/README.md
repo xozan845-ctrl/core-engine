@@ -451,12 +451,13 @@ crítico. Variables comunes:
 
 | Variable | Usada por | Notas |
 |---|---|---|
-| `DATABASE_URL` | todos | Obligatoria; el servicio falla si no conecta |
+| `DATABASE_URL_<DESTINO>` | cada microservicio | URL con su rol PostgreSQL propio (ADR-0062); el compose le entrega solo esa como `DATABASE_URL` |
 | `RABBITMQ_URL` | todos menos gateway/field/identity (identity puede no consumir) | Obligatoria en los que publican/consumen |
 | `OUTBOX_TABLA` | publicadores | `orders.outbox`, `inventory.outbox`, … |
 | `JWT_SECRET` | identity, gateway | HS256, mismo valor |
 | `JWT_ACCESS_TTL` / `JWT_REFRESH_TTL` | identity, gateway | 900 s / 7 d por defecto |
-| `INTERNAL_API_KEY` | todos | Protege `/internal/**` |
+| `INTERNAL_API_KEY_<DESTINO>` | destino + emisores permitidos | Clave por destino para `x-internal-key` en `/internal/**` (ADR-0063) |
+| `INTERNAL_API_KEY` | gateway | Solo protege diagnóstico del gateway (`/ready`, `/docs*`, `/metrics`); no autentica `/internal/**` |
 | `INTERNAL_REQUEST_TIMEOUT_MS` | clientes internos | 3000 ms por defecto |
 | `SERVICIO`, `PORT`, `TZ` | todos | Identidad del proceso |
 | `*_SERVICE_URL` | según servicio | URLs internas (ver cada README) |

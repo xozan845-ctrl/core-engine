@@ -35,7 +35,7 @@ cuotas, ciclo de vida de objetos y servicio de **media pública** con soporte de
 | `OUTBOX_TABLA` | No | `storage.outbox` | Outbox |
 | `PORT` | No | `3010` | Puerto |
 | `SERVICIO` | No | `storage-service` | Etiqueta |
-| `INTERNAL_API_KEY` | Recomendada | — | Internos |
+| `INTERNAL_API_KEY_STORAGE` | Recomendada | — | Internos |
 | `MINIO_ENDPOINT` | No | `minio` | Host interno del almacén |
 | `MINIO_PORT` | No | `9000` | Puerto |
 | `MINIO_USE_SSL` | No | `false` | TLS interno |
