@@ -45,7 +45,6 @@ x-servicio-base: &servicio-base
 
 x-env-db: &env-db
   TZ: ${TZ}
-  DATABASE_URL: ${DATABASE_URL}
   DATABASE_POOL_MAX: ${DATABASE_POOL_MAX}
   INTERNAL_API_KEY: ${INTERNAL_API_KEY}
 
@@ -72,7 +71,6 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-core_engine}
       POSTGRES_USER: ${POSTGRES_USER:-core_engine}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD requerida en .env}
-      CORE_ENGINE_APP_PASSWORD: ${CORE_ENGINE_APP_PASSWORD:?CORE_ENGINE_APP_PASSWORD requerida}
     volumes:
       - pg_data:/var/lib/postgresql/data
       # Solo el esquema estandar entra en Docker local; 99_rls.sql (Supabase)
@@ -95,7 +93,20 @@ services:
       PGDATABASE: ${POSTGRES_DB:-core_engine}
       PGUSER: ${POSTGRES_USER:-core_engine}
       PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD requerida}
-      CORE_ENGINE_APP_PASSWORD: ${CORE_ENGINE_APP_PASSWORD:?CORE_ENGINE_APP_PASSWORD requerida}
+      DATABASE_URL_ORDERS: ${DATABASE_URL_ORDERS:?DATABASE_URL_ORDERS requerida}
+      DATABASE_URL_IDENTITY: ${DATABASE_URL_IDENTITY:?DATABASE_URL_IDENTITY requerida}
+      DATABASE_URL_STORAGE: ${DATABASE_URL_STORAGE:?DATABASE_URL_STORAGE requerida}
+      DATABASE_URL_INVENTORY: ${DATABASE_URL_INVENTORY:?DATABASE_URL_INVENTORY requerida}
+      DATABASE_URL_PRICING: ${DATABASE_URL_PRICING:?DATABASE_URL_PRICING requerida}
+      DATABASE_URL_ITEM: ${DATABASE_URL_ITEM:?DATABASE_URL_ITEM requerida}
+      DATABASE_URL_STORES: ${DATABASE_URL_STORES:?DATABASE_URL_STORES requerida}
+      DATABASE_URL_LOGISTICS: ${DATABASE_URL_LOGISTICS:?DATABASE_URL_LOGISTICS requerida}
+      DATABASE_URL_COMMISSIONS: ${DATABASE_URL_COMMISSIONS:?DATABASE_URL_COMMISSIONS requerida}
+      DATABASE_URL_FINANCE: ${DATABASE_URL_FINANCE:?DATABASE_URL_FINANCE requerida}
+      DATABASE_URL_FIELD: ${DATABASE_URL_FIELD:?DATABASE_URL_FIELD requerida}
+      DATABASE_URL_INTELLIGENCE: ${DATABASE_URL_INTELLIGENCE:?DATABASE_URL_INTELLIGENCE requerida}
+      DATABASE_URL_NOTIFICATIONS: ${DATABASE_URL_NOTIFICATIONS:?DATABASE_URL_NOTIFICATIONS requerida}
+      DATABASE_URL_ANALYTICS: ${DATABASE_URL_ANALYTICS:?DATABASE_URL_ANALYTICS requerida}
       MIGRATIONS_DIR: /migrations
     volumes:
       - ./infra/db:/migrations:ro
@@ -242,6 +253,7 @@ services:
     pull_policy: always
     environment:
       <<: *env-db
+      DATABASE_URL: ${DATABASE_URL_IDENTITY:?DATABASE_URL_IDENTITY requerida}
       SERVICIO: identity-service
       PORT: 3001
       OUTBOX_TABLA: identity.outbox
@@ -288,6 +300,7 @@ services:
     pull_policy: always
     environment:
       <<: *env-db
+      DATABASE_URL: ${DATABASE_URL_ITEM:?DATABASE_URL_ITEM requerida}
       SERVICIO: item-service
       PORT: 3015
       OUTBOX_TABLA: item.outbox
@@ -307,6 +320,7 @@ services:
     pull_policy: always
     environment:
       <<: *env-db
+      DATABASE_URL: ${DATABASE_URL_INVENTORY:?DATABASE_URL_INVENTORY requerida}
       SERVICIO: inventory-service
       PORT: 3013
       OUTBOX_TABLA: inventory.outbox
@@ -323,6 +337,7 @@ services:
     pull_policy: always
     environment:
       <<: *env-db
+      DATABASE_URL: ${DATABASE_URL_PRICING:?DATABASE_URL_PRICING requerida}
       SERVICIO: pricing-service
       PORT: 3014
       OUTBOX_TABLA: pricing.outbox
@@ -339,6 +354,7 @@ services:
     pull_policy: always
     environment:
       <<: *env-db
+      DATABASE_URL: ${DATABASE_URL_STORES:?DATABASE_URL_STORES requerida}
       SERVICIO: stores-service
       PORT: 3003
       OUTBOX_TABLA: stores.outbox
@@ -361,6 +377,7 @@ services:
     pull_policy: always
     environment:
       <<: *env-db
+      DATABASE_URL: ${DATABASE_URL_ORDERS:?DATABASE_URL_ORDERS requerida}
       SERVICIO: orders-service
       PORT: 3004
       OUTBOX_TABLA: orders.outbox
@@ -397,6 +414,7 @@ services:
     pull_policy: always
     environment:
       <<: *env-db
+      DATABASE_URL: ${DATABASE_URL_LOGISTICS:?DATABASE_URL_LOGISTICS requerida}
       SERVICIO: logistics-service
       PORT: 3005
       OUTBOX_TABLA: logistics.outbox
@@ -416,6 +434,7 @@ services:
     pull_policy: always
     environment:
       <<: *env-db
+      DATABASE_URL: ${DATABASE_URL_COMMISSIONS:?DATABASE_URL_COMMISSIONS requerida}
       SERVICIO: commissions-service
       PORT: 3006
       OUTBOX_TABLA: commissions.outbox
@@ -443,6 +462,7 @@ services:
     pull_policy: always
     environment:
       <<: *env-db
+      DATABASE_URL: ${DATABASE_URL_INTELLIGENCE:?DATABASE_URL_INTELLIGENCE requerida}
       SERVICIO: market-intelligence-service
       PORT: 3009
       OUTBOX_TABLA: intelligence.outbox
@@ -459,6 +479,7 @@ services:
     pull_policy: always
     environment:
       <<: *env-db
+      DATABASE_URL: ${DATABASE_URL_FINANCE:?DATABASE_URL_FINANCE requerida}
       SERVICIO: finance-service
       PORT: 3007
       OUTBOX_TABLA: finance.outbox
@@ -485,6 +506,7 @@ services:
     pull_policy: always
     environment:
       <<: *env-db
+      DATABASE_URL: ${DATABASE_URL_FIELD:?DATABASE_URL_FIELD requerida}
       SERVICIO: field-service
       PORT: 3008
       OUTBOX_TABLA: field.outbox
@@ -500,6 +522,7 @@ services:
     pull_policy: always
     environment:
       <<: *env-db
+      DATABASE_URL: ${DATABASE_URL_ANALYTICS:?DATABASE_URL_ANALYTICS requerida}
       SERVICIO: analytics-service
       PORT: 3016
       IDENTITY_SIGNING_KEY: ${IDENTITY_SIGNING_KEY_ANALYTICS}
@@ -516,6 +539,7 @@ services:
     pull_policy: always
     environment:
       <<: *env-db
+      DATABASE_URL: ${DATABASE_URL_STORAGE:?DATABASE_URL_STORAGE requerida}
       SERVICIO: storage-service
       PORT: 3010
       OUTBOX_TABLA: storage.outbox
@@ -547,6 +571,7 @@ services:
     pull_policy: always
     environment:
       <<: *env-db
+      DATABASE_URL: ${DATABASE_URL_NOTIFICATIONS:?DATABASE_URL_NOTIFICATIONS requerida}
       SERVICIO: notifications-service
       PORT: 3012
       IDENTITY_SIGNING_KEY: ${IDENTITY_SIGNING_KEY_NOTIFICATIONS}
