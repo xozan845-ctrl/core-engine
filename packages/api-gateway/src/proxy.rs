@@ -606,6 +606,23 @@ pub async fn reenviar(State(state): State<AppState>, request: Request) -> Respon
         Ok(headers) => headers,
         Err(error) => return error.into_response(),
     };
+    if !auth.is_empty() {
+        if let Some(clave) = state.config.clave_firma_identidad(destino.nombre) {
+            let timestamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duracion| duracion.as_secs() as i64)
+                .unwrap_or(0);
+            if let Err(error) = crate::auth::firmar_identidad(
+                &mut headers,
+                clave,
+                metodo.as_str(),
+                &ruta_query,
+                timestamp,
+            ) {
+                return error.into_response();
+            }
+        }
+    }
     if let Ok(valor) = HeaderValue::from_str(&traceparent) {
         headers.insert("traceparent", valor);
     }
