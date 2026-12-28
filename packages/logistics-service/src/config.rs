@@ -18,6 +18,8 @@ pub struct Config {
     pub database_url: Option<String>,
     pub rabbitmq_url: Option<String>,
     pub internal_api_key: Option<String>,
+    pub identity_signing_key: Option<String>,
+    pub identidad_firma_obligatoria: bool,
     pub orders_service_url: String,
     pub identity_service_url: String,
     pub internal_request_timeout_ms: u64,
@@ -56,12 +58,22 @@ impl Config {
             None => PUERTO_LOGISTICS,
         };
 
+        let identidad_firma_obligatoria = leer("NODE_ENV")
+            .map(|valor| valor.eq_ignore_ascii_case("production"))
+            .unwrap_or(false);
+        let identity_signing_key = leer("IDENTITY_SIGNING_KEY");
+        if identidad_firma_obligatoria && identity_signing_key.is_none() {
+            return Err(ConfigError::Faltante("IDENTITY_SIGNING_KEY"));
+        }
+
         Ok(Self {
             puerto,
             servicio: leer("SERVICIO").unwrap_or_else(|| NOMBRE_SERVICIO.to_string()),
             database_url: leer("DATABASE_URL"),
             rabbitmq_url: leer("RABBITMQ_URL"),
             internal_api_key: leer("INTERNAL_API_KEY"),
+            identity_signing_key,
+            identidad_firma_obligatoria,
             orders_service_url: leer("ORDERS_SERVICE_URL")
                 .unwrap_or_else(|| "http://orders-service:3004".to_string())
                 .trim_end_matches('/')
