@@ -74,9 +74,15 @@ docker compose exec -e RESTORE_KEEP=1 db-backup \
    pg_restore --no-owner --no-privileges --dbname=core_engine_restore <archivo>.dump
    ```
 4. **Validar** conteos mínimos (`identity.empresas`, `orders.ordenes`,
-   `finance.asientos`) y un login de smoke.
-5. **Cambiar `DATABASE_URL`** al restore y reiniciar servicios, o renombrar las
-   bases en una ventana controlada.
+   `finance.asientos`) y un login de smoke. `pg_restore --no-owner
+   --no-privileges` no restaura ACL ni contraseñas: antes de abrir tráfico
+   ejecuta el bootstrap de `infra/db/apply.sh` con las `DATABASE_URL_<DESTINO>`
+   del entorno y reaplica como owner los grants de
+   `infra/db/supabase/migrations/20261228_01_roles_por_servicio.sql` (es
+   idempotente; ADR-0062).
+5. **Cambiar las `DATABASE_URL_<DESTINO>`** (o `DATABASE_URL` de cada servicio
+   según el compose) al restore y reiniciar servicios, o renombrar las bases en
+   una ventana controlada.
 6. **Reabrir tráfico**, ejecutar smoke y registrar el incidente.
 7. **Preservar** la base dañada para análisis; no borrarla hasta cerrar el
    postmortem.
