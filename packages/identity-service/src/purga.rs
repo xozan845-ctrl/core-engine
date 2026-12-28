@@ -7,6 +7,7 @@
 
 use crate::errors::ApiError;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::time::Duration;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,15 +39,15 @@ impl ServicioPurga {
 
 pub struct PurgaExterna {
     servicios: Vec<ServicioPurga>,
-    clave: Option<String>,
+    claves: HashMap<String, String>,
     cliente: reqwest::Client,
 }
 
 impl PurgaExterna {
-    pub fn nueva(servicios: Vec<ServicioPurga>, clave: Option<String>) -> Self {
+    pub fn nueva(servicios: Vec<ServicioPurga>, claves: HashMap<String, String>) -> Self {
         Self {
             servicios,
-            clave,
+            claves,
             cliente: reqwest::Client::builder()
                 .timeout(Duration::from_secs(15))
                 .build()
@@ -55,7 +56,11 @@ impl PurgaExterna {
     }
 
     pub fn vacia() -> Self {
-        Self::nueva(Vec::new(), None)
+        Self::nueva(Vec::new(), HashMap::new())
+    }
+
+    fn clave_para(&self, servicio: &ServicioPurga) -> Option<&str> {
+        self.claves.get(&servicio.nombre).map(String::as_str)
     }
 
     pub fn servicios(&self) -> &[ServicioPurga] {
@@ -113,7 +118,7 @@ impl PurgaExterna {
             "negocio_ids": negocio_ids,
             "usuario_ids": usuario_ids,
         }));
-        if let Some(clave) = &self.clave {
+        if let Some(clave) = self.clave_para(servicio) {
             peticion = peticion.header("x-internal-key", clave);
         }
         match peticion.send().await {
@@ -154,7 +159,7 @@ impl PurgaExterna {
             "negocio_ids": negocio_ids,
             "usuario_ids": usuario_ids,
         }));
-        if let Some(clave) = &self.clave {
+        if let Some(clave) = self.clave_para(servicio) {
             peticion = peticion.header("x-internal-key", clave);
         }
         match peticion.send().await {

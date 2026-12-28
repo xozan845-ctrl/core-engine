@@ -14,8 +14,6 @@
     "cross-schema:orders-service:identity",
     "cross-schema:pricing-service:item",
     "cross-schema:stores-service:identity",
-    "env:item-service:productos/helpers.rs",
-    "env:item-service:productos/mod.rs",
     "env:orders-service:pagos/configuracion.rs",
     "env:orders-service:pagos/webhooks.rs",
     "env:orders-service:pasarelas/pagadito.rs",

@@ -72,13 +72,13 @@ async fn main() {
 
     let orders: Arc<dyn logistics_service::clients::Orders> = Arc::new(OrdersHttp::nueva(
         config.orders_service_url.clone(),
-        config.internal_api_key.clone(),
+        config.clave_interna("orders"),
         config.internal_request_timeout_ms,
     ));
     let capacidades: Arc<dyn logistics_service::auth::Capacidades> =
         Arc::new(CapacidadesHttp::nueva(
             config.identity_service_url.clone(),
-            config.internal_api_key.clone(),
+            config.clave_interna("identity"),
             config.internal_request_timeout_ms,
         ));
     let envios = Arc::new(Envios::nueva(

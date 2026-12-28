@@ -14,6 +14,7 @@ import {
   DATABASE_URL_VARS,
   IDENTITY_SIGNING_KEYS,
   INFRA_ENV_ALLOWLIST,
+  INTERNAL_KEY_VARS_BY_SERVICE,
   SECRETS_ONLY_IN,
 } from '../../config/env-allowlist.mjs';
 
@@ -177,11 +178,15 @@ function checkComposeEnvIsolation(name, content, problems) {
       const required =
         service === 'gateway'
           ? IDENTITY_SIGNING_KEYS
-          : ['IDENTITY_SIGNING_KEY', 'DATABASE_URL'];
+          : [
+              'IDENTITY_SIGNING_KEY',
+              'DATABASE_URL',
+              ...(INTERNAL_KEY_VARS_BY_SERVICE[service] ?? []),
+            ];
       for (const key of required) {
         if (!info.env.has(key)) {
           problems.push(
-            `${name}: ${service} debe declarar ${key} para firmar/verificar identidad y conectar a su rol`,
+            `${name}: ${service} debe declarar ${key} para firmar/verificar identidad, conectar a su rol y autenticar llamadas internas`,
           );
         }
       }

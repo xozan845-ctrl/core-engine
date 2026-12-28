@@ -47,7 +47,7 @@ async fn main() {
 
     let ordenes: Arc<dyn Ordenes> = Arc::new(OrdenesHttp::nueva(
         config.orders_service_url.clone(),
-        config.internal_api_key.clone(),
+        config.clave_interna("orders"),
         config.internal_request_timeout_ms,
     ));
 
@@ -93,7 +93,7 @@ async fn main() {
     let metrics = Arc::new(Metrics::nueva(servicio.clone()));
     let capacidades: Arc<dyn Capacidades> = Arc::new(CapacidadesHttp::nueva(
         config.identity_service_url.clone(),
-        config.internal_api_key.clone(),
+        config.clave_interna("identity"),
         config.internal_request_timeout_ms,
     ));
     let tarea_reportes = iniciar_reportes(Arc::clone(&db));
