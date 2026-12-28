@@ -325,6 +325,27 @@ async fn no_encontrado() -> Response {
 
 /// ID de correlación y logs de petición (equivalente a `TrazabilidadInterceptor`).
 async fn correlacion(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    if !crate::auth::firma_identidad_valida_request(
+        request.headers(),
+        state.config.identity_signing_key.as_deref(),
+        state.config.identidad_firma_obligatoria,
+        request.method().as_str(),
+        request
+            .uri()
+            .path_and_query()
+            .map(|valor| valor.as_str())
+            .unwrap_or("/"),
+    ) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({
+                "codigo": "NO_AUTORIZADO",
+                "mensaje": "Firma de identidad invalida o expirada."
+            })),
+        )
+            .into_response();
+    }
+
     let request_id = request
         .headers()
         .get("x-request-id")

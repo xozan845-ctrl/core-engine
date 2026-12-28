@@ -253,6 +253,21 @@ where
 
 /// ID de correlación, logs de petición y contexto para RLS.
 async fn correlacion(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    if !crate::auth::firma_identidad_valida_request(
+        request.headers(),
+        state.config.identity_signing_key.as_deref(),
+        state.config.identidad_firma_obligatoria,
+        request.method().as_str(),
+        request
+            .uri()
+            .path_and_query()
+            .map(|valor| valor.as_str())
+            .unwrap_or("/"),
+    ) {
+        return crate::errors::ApiError::no_autorizado("Firma de identidad invalida o expirada.")
+            .into_response();
+    }
+
     let request_id = request
         .headers()
         .get("x-request-id")

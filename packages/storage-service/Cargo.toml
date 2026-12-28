@@ -13,6 +13,9 @@ path = "src/main.rs"
 [dependencies]
 aws-sdk-s3 = { version = "1", default-features = false, features = ["rustls", "rt-tokio"] }
 axum = "0.8"
+hex = "0.4"
+hmac = "0.13"
+sha2 = "0.11"
 base64 = "0.23"
 async-trait = "0.1"
 chrono = { version = "0.4", features = ["serde"] }
