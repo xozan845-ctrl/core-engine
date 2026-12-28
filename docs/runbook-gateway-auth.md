@@ -66,7 +66,7 @@ Reglas de uso:
 - La key **nunca** va al navegador ni a un microservicio; solo al endpoint de
   intercambio por TLS.
 - Roles permitidos: `empresario`, `vendedor`, `logistica`, `coordinador`,
-  `supervisor`, `operativo`. Nunca `admin`/`super_admin`.
+  `supervisor`, `operativo`. Nunca `admin`/`super_admin`/`platform_admin`.
 - Rotación: crear una key nueva, desplegar el cliente con ella y revocar la
   anterior. Los JWT ya emitidos caducan en el TTL.
 - El endpoint de intercambio comparte el límite estricto de 10/min con login.
