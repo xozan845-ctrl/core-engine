@@ -227,5 +227,39 @@ export default defineSuite({
         '.gitignore debe re-incluir las plantillas `*.example`',
       );
     });
+
+    test('R-CD-7/R-CD-9: compose segmenta redes y solo gateway/MinIO publican puertos', () => {
+      for (const rel of ['docker-compose.yml', 'docker-compose.stage.yml']) {
+        const content = read(rel);
+        assert.ok(!content.includes('env_file:'), `${rel}: no debe usar env_file global`);
+        assert.match(
+          content,
+          /^networks:\n {2}core-engine:\n {4}internal: true\n {2}edge: \{\}\n {2}egress: \{\}/m,
+          `${rel}: core-engine debe ser interna y edge/egress deben existir`,
+        );
+        assert.equal(
+          (content.match(/^ {4}ports:/gm) ?? []).length,
+          2,
+          `${rel}: solo gateway y MinIO deben publicar puertos`,
+        );
+      }
+      const dev = read('docker-compose.dev.yml');
+      assert.ok(!dev.includes('env_file:'), 'dev no debe usar env_file global');
+      assert.match(
+        dev,
+        /^networks:\n {2}core-engine:\n {4}internal: true\n {2}edge: \{\}\n {2}egress: \{\}/m,
+        'dev debe conservar la segmentación de redes',
+      );
+      assert.match(
+        read('docker-compose.yml'),
+        / {2}gateway:[\s\S]*? {4}networks:\n {6}- core-engine\n {6}- edge/,
+        'el gateway debe ser la entrada desde edge a la red interna',
+      );
+      assert.match(
+        read('docker-compose.yml'),
+        / {2}postgres:[\s\S]*? {4}networks:\n {6}- core-engine\n\n/,
+        'postgres no debe exponerse en edge/egress en producción',
+      );
+    });
   },
 });
