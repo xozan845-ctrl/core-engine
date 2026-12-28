@@ -34,7 +34,7 @@ Es la capacidad `operacion_campo` de las verticales de distribución, flota,
 | `DATABASE_URL` | **Sí** | — | PostgreSQL |
 | `PORT` | No | `3008` | Puerto |
 | `SERVICIO` | No | `field-service` | Etiqueta |
-| `INTERNAL_API_KEY` | Recomendada | — | Validación de partes |
+| `INTERNAL_API_KEY_FIELD` | Recomendada | — | Validación de partes |
 | `IDENTITY_SERVICE_URL` | No | `http://identity-service:3001` | Partes/capacidades |
 | `INTERNAL_REQUEST_TIMEOUT_MS` | No | `3000` | Timeout interno |
 

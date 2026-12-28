@@ -62,7 +62,7 @@ capacidades, tenants, temas o partes).
 | `FRONTEND_URL` | No | `http://localhost:5173` | Enlaces de invitación/reset/verificación |
 | `STORAGE_SERVICE_URL` | No | `http://storage-service:3010` | Validar medios |
 | `STORES_SERVICE_URL` | No | `http://stores-service:3003` | Validar tiendas |
-| `INTERNAL_API_KEY` | Recomendada | — | Protege `/internal/**` y llamadas salientes |
+| `INTERNAL_API_KEY_IDENTITY` | Recomendada | — | Protege `/internal/**` y llamadas salientes |
 | `PLATFORM_TENANT_ID` | No | — (sin default) | Tenant de assets de plataforma; sin él, la configuración de sitio no puede resolver medios de plataforma (`PLATFORM_TENANT_ID_NO_CONFIGURADO`) |
 | `PLATFORM_LOGISTICS_TENANT_ID` | No | `00000000-0000-4000-8000-000000000001` (aplicado por el seed) | Flota global |
 | `EMAIL_MODE` | No | `log` | `log` o `smtp` |

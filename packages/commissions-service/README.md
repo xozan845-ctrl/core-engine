@@ -42,7 +42,7 @@ dispersa diariamente.
 | `OUTBOX_TABLA` | No | `outbox` (en compose se define `commissions.outbox`) | Outbox |
 | `PORT` | No | `3006` | Puerto |
 | `SERVICIO` | No | `commissions-service` | Etiqueta |
-| `INTERNAL_API_KEY` | Recomendada | — | Clientes internos |
+| `INTERNAL_API_KEY_COMMISSIONS` | Recomendada | — | Clientes internos |
 | `COMMISSION_RATE` | No | `0.12` | Tasa de plataforma (se interpreta como número JS) |
 | `ORDERS_SERVICE_URL` | No | `http://orders-service:3004` | Órdenes |
 | `INVENTORY_SERVICE_URL` | No | `http://inventory-service:3013` | KPIs de inventario |

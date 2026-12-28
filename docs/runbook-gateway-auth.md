@@ -121,7 +121,25 @@ producción (`NODE_ENV=production`) la clave es obligatoria al arrancar.
   provenga de una petición pública; los servicios internos no deben exponerse
   fuera de la red interna.
 
-## 5. Rollback
+## 5. Claves internas servicio→servicio (ADR-0063)
+
+Los endpoints `/internal/*` de cada microservicio validan `x-internal-key`
+contra su propia clave `INTERNAL_API_KEY_<DESTINO>`. Los emisores reciben solo
+las claves de los destinos que llaman (allowlist en
+`scripts/config/env-allowlist.mjs`); `INTERNAL_API_KEY` es únicamente la clave
+de diagnóstico del gateway (`/ready`, `/docs*`, `/metrics`) y no autentica
+llamadas a microservicios.
+
+- Ante compromiso de un servicio, rotar solo las claves `INTERNAL_API_KEY_*`
+  de los destinos que ese servicio podía llamar, redesplegando destino y
+  emisores coordinadamente.
+- En producción el arranque falla si falta la clave propia o de un destino
+  declarado; `npm run env:check` valida la allowlist antes del despliegue.
+- Una clave de otro destino o la clave del gateway debe responder `403` en un
+  microservicio; verificar tras rotaciones con un `curl` sin sesión a un
+  endpoint `/internal/*`.
+
+## 6. Rollback
 
 Revertir el PR de ADR-0005 restaura Basic y `/api-proxy`, y exige volver a
 configurar `EDGE_BASIC_AUTH` en `staging`. No se recomienda: reintroduce el
