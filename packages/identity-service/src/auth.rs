@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 pub const ROLES: [&str; 9] = [
     "super_admin",
-    "admin",
+    "platform_admin",
     "empresario",
     "vendedor",
     "comprador",
@@ -26,7 +26,7 @@ pub const ROLES_REGISTRABLES: [&str; 2] = ["empresario", "comprador"];
 
 pub const ROLES_LOGISTICA: [&str; 6] = [
     "empresario",
-    "admin",
+    "platform_admin",
     "logistica",
     "coordinador",
     "supervisor",
@@ -389,7 +389,7 @@ impl UsuarioContexto {
     }
 
     pub fn es_admin_global(&self) -> bool {
-        matches!(self.rol.as_str(), "super_admin" | "admin")
+        matches!(self.rol.as_str(), "super_admin" | "platform_admin")
     }
 
     pub fn tenant(&self) -> Result<&str, ApiError> {

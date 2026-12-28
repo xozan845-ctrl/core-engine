@@ -11,8 +11,9 @@ pub const SLUG_MIN_LENGTH: usize = 2;
 pub const SLUG_MAX_LENGTH: usize = 80;
 
 /// Palabras que colisionarían con rutas, roles o recursos del API.
-pub const SLUGS_RESERVADOS: [&str; 35] = [
+pub const SLUGS_RESERVADOS: [&str; 36] = [
     "admin",
+    "platform_admin",
     "administrador",
     "api",
     "app",

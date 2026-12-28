@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 const ROLES_ACCESO: [&str; 7] = [
     "super_admin",
-    "admin",
+    "platform_admin",
     "empresario",
     "vendedor",
     "coordinador",

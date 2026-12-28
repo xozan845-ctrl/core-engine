@@ -12,7 +12,7 @@ use std::time::Duration;
 
 pub const ROLES: [&str; 9] = [
     "super_admin",
-    "admin",
+    "platform_admin",
     "empresario",
     "vendedor",
     "comprador",
@@ -24,8 +24,8 @@ pub const ROLES: [&str; 9] = [
 
 pub const TENANT_HEADER: &str = "x-tenant";
 
-pub const ROLES_PRECIOS: &[&str] = &["super_admin", "admin", "empresario"];
-pub const ROLES_PRECIOS_ADMIN: &[&str] = &["super_admin", "admin"];
+pub const ROLES_PRECIOS: &[&str] = &["super_admin", "platform_admin", "empresario"];
+pub const ROLES_PRECIOS_ADMIN: &[&str] = &["super_admin", "platform_admin"];
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UsuarioContexto {
@@ -100,7 +100,7 @@ impl UsuarioContexto {
     }
 
     pub fn es_administrador_global(&self) -> bool {
-        matches!(self.rol.as_str(), "super_admin" | "admin")
+        matches!(self.rol.as_str(), "super_admin" | "platform_admin")
     }
 }
 
@@ -529,7 +529,9 @@ mod tests {
             ("x-user-rol", "hacker"),
         ]))
         .is_none());
-        assert!(UsuarioContexto::desde_headers(&headers(&[("x-user-rol", "admin")])).is_none());
+        assert!(
+            UsuarioContexto::desde_headers(&headers(&[("x-user-rol", "platform_admin")])).is_none()
+        );
     }
 
     #[test]

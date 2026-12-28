@@ -43,7 +43,7 @@ const CREAR_USUARIO: &[ReglaCampo] = &[
         &[Regla::En(&[
             "empresario",
             "comprador",
-            "admin",
+            "platform_admin",
             "logistica",
             "coordinador",
             "supervisor",
@@ -529,7 +529,7 @@ mod tests {
                 "nombre": "Ana",
                 "correo": "ana@tienda.test",
                 "contrasena": "ClaveSegura2026!",
-                "rol": "admin"
+                "rol": "platform_admin"
             }),
         )
         .expect_err("rol");
@@ -570,6 +570,6 @@ mod tests {
     #[test]
     fn debe_conservar_los_roles_del_alta() {
         assert_eq!(roles_del_alta().len(), 7);
-        assert!(roles_del_alta().contains(&"admin"));
+        assert!(roles_del_alta().contains(&"platform_admin"));
     }
 }

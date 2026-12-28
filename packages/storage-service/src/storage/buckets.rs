@@ -52,6 +52,8 @@ impl Buckets {
             .asegurar_bucket(&bucket)
             .await
             .map_err(error_almacen)?;
+        let mut __rls_tx_1 = self.db.transaccion().await.map_err(error_db)?;
+
         sqlx::query(
             "INSERT INTO storage.buckets (tenant_id, bucket, cuota_bytes, creado_en, actualizado_en)
              VALUES ($1, $2, $3, NOW(), NOW())
@@ -60,21 +62,25 @@ impl Buckets {
         .bind(uuid::Uuid::parse_str(tenant_id).map_err(|_| ApiError::interno())?)
         .bind(&bucket)
         .bind(self.config.cuota_default_bytes)
-        .execute(self.db.pool())
+        .execute(&mut *__rls_tx_1)
         .await
         .map_err(error_db)?;
+        __rls_tx_1.commit().await.map_err(error_db)?;
         self.estado(tenant_id).await
     }
 
     pub async fn estado(&self, tenant_id: &str) -> Result<EstadoBucket, ApiError> {
+        let mut __rls_tx_2 = self.db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query(&format!(
             "SELECT {COLUMNAS} FROM storage.buckets b WHERE b.tenant_id = $1"
         ))
         .bind(uuid::Uuid::parse_str(tenant_id).map_err(|_| ApiError::interno())?)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_2)
         .await
         .map_err(error_db)?
         .ok_or_else(|| ApiError::no_encontrado("Bucket del tenant", tenant_id))?;
+        __rls_tx_2.commit().await.map_err(error_db)?;
         serializar(&fila)
     }
 
@@ -100,19 +106,25 @@ impl Buckets {
         limite: Option<i64>,
     ) -> Result<Pagina<EstadoBucket>, ApiError> {
         let (pagina, limite) = parsear_paginacion(pagina, limite);
+        let mut __rls_tx_3 = self.db.transaccion().await.map_err(error_db)?;
+
         let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM storage.buckets")
-            .fetch_one(self.db.pool())
+            .fetch_one(&mut *__rls_tx_3)
             .await
             .map_err(error_db)?;
+        __rls_tx_3.commit().await.map_err(error_db)?;
+        let mut __rls_tx_4 = self.db.transaccion().await.map_err(error_db)?;
+
         let filas = sqlx::query(&format!(
             "SELECT {COLUMNAS} FROM storage.buckets b
              ORDER BY b.creado_en DESC LIMIT $1 OFFSET $2"
         ))
         .bind(limite)
         .bind((pagina - 1) * limite)
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_4)
         .await
         .map_err(error_db)?;
+        __rls_tx_4.commit().await.map_err(error_db)?;
         let items = filas
             .iter()
             .map(serializar)
@@ -132,6 +144,8 @@ impl Buckets {
             ));
         }
         let actual = self.estado(tenant_id).await?;
+        let mut __rls_tx_5 = self.db.transaccion().await.map_err(error_db)?;
+
         if cuota_bytes < actual.usado_bytes {
             return Err(ApiError::dominio(
                 "CUOTA_MENOR_AL_USO",
@@ -148,9 +162,10 @@ impl Buckets {
         )
         .bind(uuid::Uuid::parse_str(tenant_id).map_err(|_| ApiError::interno())?)
         .bind(cuota_bytes)
-        .execute(self.db.pool())
+        .execute(&mut *__rls_tx_5)
         .await
         .map_err(error_db)?;
+        __rls_tx_5.commit().await.map_err(error_db)?;
         self.estado(tenant_id).await
     }
 
@@ -160,15 +175,18 @@ impl Buckets {
         estado: &str,
     ) -> Result<EstadoBucket, ApiError> {
         self.estado(tenant_id).await?;
+        let mut __rls_tx_6 = self.db.transaccion().await.map_err(error_db)?;
+
         sqlx::query(
             "UPDATE storage.buckets SET estado = $2, actualizado_en = NOW()
              WHERE tenant_id = $1",
         )
         .bind(uuid::Uuid::parse_str(tenant_id).map_err(|_| ApiError::interno())?)
         .bind(estado)
-        .execute(self.db.pool())
+        .execute(&mut *__rls_tx_6)
         .await
         .map_err(error_db)?;
+        __rls_tx_6.commit().await.map_err(error_db)?;
         self.estado(tenant_id).await
     }
 
@@ -235,6 +253,8 @@ impl Buckets {
     }
 
     pub async fn recalcular_uso(&self, tenant_id: &str) -> Result<EstadoBucket, ApiError> {
+        let mut __rls_tx_7 = self.db.transaccion().await.map_err(error_db)?;
+
         sqlx::query(
             "UPDATE storage.buckets b
                 SET usado_bytes = COALESCE((
@@ -244,9 +264,10 @@ impl Buckets {
               WHERE b.tenant_id = $1",
         )
         .bind(uuid::Uuid::parse_str(tenant_id).map_err(|_| ApiError::interno())?)
-        .execute(self.db.pool())
+        .execute(&mut *__rls_tx_7)
         .await
         .map_err(error_db)?;
+        __rls_tx_7.commit().await.map_err(error_db)?;
         self.estado(tenant_id).await
     }
 }

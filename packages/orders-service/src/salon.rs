@@ -131,6 +131,8 @@ impl Salon {
         let empresa_uuid = parsear_uuid(empresa_id)?;
         let zona = filtros.zona.as_deref().filter(|valor| !valor.is_empty());
         let estado = filtros.estado.as_deref().filter(|valor| !valor.is_empty());
+        let mut __rls_tx_1 = self.db.transaccion().await.map_err(error_db)?;
+
         let filas = sqlx::query(&format!(
             "SELECT {COLUMNAS_MESA}
                FROM orders.mesas
@@ -142,9 +144,10 @@ impl Salon {
         .bind(empresa_uuid)
         .bind(zona)
         .bind(estado)
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_1)
         .await
         .map_err(error_db)?;
+        __rls_tx_1.commit().await.map_err(error_db)?;
         filas.iter().map(mesa_de_fila).collect()
     }
 
@@ -160,6 +163,7 @@ impl Salon {
         let zona = normalizar_zona(input.zona.as_deref());
         let estado = validar_estado_mesa(input.estado.as_deref().unwrap_or("libre"))?;
 
+        let mut __rls_tx_2 = self.db.transaccion().await.map_err(error_db)?;
         let resultado = sqlx::query(&format!(
             "INSERT INTO orders.mesas
                (empresa_id, codigo, nombre, capacidad, zona, estado)
@@ -172,8 +176,9 @@ impl Salon {
         .bind(capacidad_como_i32(capacidad)?)
         .bind(&zona)
         .bind(&estado)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_2)
         .await;
+        __rls_tx_2.commit().await.map_err(error_db)?;
 
         let fila = match resultado {
             Ok(Some(fila)) => fila,
@@ -224,6 +229,7 @@ impl Salon {
             None => actual.estado,
         };
 
+        let mut __rls_tx_3 = self.db.transaccion().await.map_err(error_db)?;
         let resultado = sqlx::query(&format!(
             "UPDATE orders.mesas
                 SET codigo = $3, nombre = $4, capacidad = $5, zona = $6,
@@ -238,8 +244,9 @@ impl Salon {
         .bind(capacidad_como_i32(capacidad)?)
         .bind(&zona)
         .bind(&estado)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_3)
         .await;
+        __rls_tx_3.commit().await.map_err(error_db)?;
 
         let fila = match resultado {
             Ok(Some(fila)) => fila,
@@ -272,6 +279,8 @@ impl Salon {
             None => None,
         };
 
+        let mut __rls_tx_4 = self.db.transaccion().await.map_err(error_db)?;
+
         let filas = sqlx::query(&format!(
             "SELECT {COLUMNAS_COMANDA}
                FROM orders.comandas
@@ -286,9 +295,10 @@ impl Salon {
         .bind(estado)
         .bind(estacion)
         .bind(mesa_uuid)
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_4)
         .await
         .map_err(error_db)?;
+        __rls_tx_4.commit().await.map_err(error_db)?;
         filas.iter().map(comanda_de_fila).collect()
     }
 
@@ -326,11 +336,14 @@ impl Salon {
             None => Vec::new(),
         };
         if let Some(order_uuid) = order_uuid {
+            let mut __rls_tx_5 = self.db.transaccion().await.map_err(error_db)?;
+
             let orden = sqlx::query("SELECT items_json FROM orders.orden_vista WHERE id = $1")
                 .bind(order_uuid)
-                .fetch_optional(self.db.pool())
+                .fetch_optional(&mut *__rls_tx_5)
                 .await
                 .map_err(error_db)?;
+            __rls_tx_5.commit().await.map_err(error_db)?;
             let Some(orden) = orden else {
                 return Err(ApiError::no_encontrado(
                     "Orden",
@@ -357,6 +370,8 @@ impl Salon {
         }
 
         let items_json = serde_json::to_value(&items).map_err(|_| ApiError::interno())?;
+        let mut __rls_tx_6 = self.db.transaccion().await.map_err(error_db)?;
+
         let resultado = sqlx::query(&format!(
             "INSERT INTO orders.comandas
                (empresa_id, order_id, mesa_id, estacion, notas, items_json)
@@ -369,9 +384,10 @@ impl Salon {
         .bind(&estacion)
         .bind(&notas)
         .bind(sqlx::types::Json(items_json))
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_6)
         .await
         .map_err(error_db)?;
+        __rls_tx_6.commit().await.map_err(error_db)?;
         let Some(fila) = resultado else {
             return Err(ApiError::dominio(
                 "COMANDA_NO_CREADA",
@@ -380,6 +396,8 @@ impl Salon {
         };
 
         if let Some(mesa_uuid) = mesa_uuid {
+            let mut __rls_tx_7 = self.db.transaccion().await.map_err(error_db)?;
+
             sqlx::query(
                 "UPDATE orders.mesas
                     SET estado = 'ocupada', actualizado_en = NOW()
@@ -388,9 +406,10 @@ impl Salon {
             )
             .bind(mesa_uuid)
             .bind(empresa_uuid)
-            .execute(self.db.pool())
+            .execute(&mut *__rls_tx_7)
             .await
             .map_err(error_db)?;
+            __rls_tx_7.commit().await.map_err(error_db)?;
         }
         comanda_de_fila(&fila)
     }
@@ -414,6 +433,8 @@ impl Salon {
             None => actual.notas,
         };
 
+        let mut __rls_tx_8 = self.db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query(&format!(
             "UPDATE orders.comandas
                 SET estado = $3, notas = $4,
@@ -429,9 +450,10 @@ impl Salon {
         .bind(empresa_uuid)
         .bind(&estado)
         .bind(&notas)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_8)
         .await
         .map_err(error_db)?;
+        __rls_tx_8.commit().await.map_err(error_db)?;
         let Some(fila) = fila else {
             return Err(ApiError::no_encontrado("Comanda", id));
         };
@@ -446,6 +468,8 @@ impl Salon {
         mesa_uuid: Uuid,
         mesa_id: &str,
     ) -> Result<Mesa, ApiError> {
+        let mut __rls_tx_9 = self.db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query(&format!(
             "SELECT {COLUMNAS_MESA}
                FROM orders.mesas
@@ -453,9 +477,10 @@ impl Salon {
         ))
         .bind(mesa_uuid)
         .bind(empresa_uuid)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_9)
         .await
         .map_err(error_db)?;
+        __rls_tx_9.commit().await.map_err(error_db)?;
         match fila {
             Some(fila) => mesa_de_fila(&fila),
             None => Err(ApiError::no_encontrado("Mesa", mesa_id)),
@@ -468,6 +493,8 @@ impl Salon {
         comanda_uuid: Uuid,
         comanda_id: &str,
     ) -> Result<Comanda, ApiError> {
+        let mut __rls_tx_10 = self.db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query(&format!(
             "SELECT {COLUMNAS_COMANDA}
                FROM orders.comandas
@@ -475,9 +502,10 @@ impl Salon {
         ))
         .bind(comanda_uuid)
         .bind(empresa_uuid)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_10)
         .await
         .map_err(error_db)?;
+        __rls_tx_10.commit().await.map_err(error_db)?;
         match fila {
             Some(fila) => comanda_de_fila(&fila),
             None => Err(ApiError::no_encontrado("Comanda", comanda_id)),

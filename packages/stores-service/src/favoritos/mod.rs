@@ -17,6 +17,8 @@ impl Favoritos {
     }
 
     pub async fn listar(&self, comprador_id: &str) -> Result<Vec<Value>, ApiError> {
+        let mut __rls_tx_1 = self.db.transaccion().await.map_err(crate::db::interno)?;
+
         let filas = sqlx::query(
             "SELECT f.item_id, f.empresa_id, f.creado_en
                FROM stores.favoritos f
@@ -24,9 +26,10 @@ impl Favoritos {
               ORDER BY f.creado_en DESC LIMIT 200",
         )
         .bind(comprador_id)
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_1)
         .await
         .map_err(crate::db::interno)?;
+        __rls_tx_1.commit().await.map_err(crate::db::interno)?;
         filas
             .iter()
             .map(|fila| crate::db::fila_a_json(fila).map_err(crate::db::interno))
@@ -39,6 +42,8 @@ impl Favoritos {
             .item(item_id)
             .await
             .ok_or_else(|| ApiError::no_encontrado("Item", item_id))?;
+        let mut __rls_tx_2 = self.db.transaccion().await.map_err(crate::db::interno)?;
+
         sqlx::query(
             "INSERT INTO stores.favoritos (comprador_id, item_id, empresa_id)
              VALUES ($1::uuid, $2::uuid, $3::uuid)
@@ -47,22 +52,26 @@ impl Favoritos {
         .bind(comprador_id)
         .bind(item_id)
         .bind(&item.empresa_id)
-        .execute(self.db.pool())
+        .execute(&mut *__rls_tx_2)
         .await
         .map_err(crate::db::interno)?;
+        __rls_tx_2.commit().await.map_err(crate::db::interno)?;
         Ok(())
     }
 
     pub async fn eliminar(&self, comprador_id: &str, item_id: &str) -> Result<(), ApiError> {
+        let mut __rls_tx_3 = self.db.transaccion().await.map_err(crate::db::interno)?;
+
         sqlx::query(
             "DELETE FROM stores.favoritos
               WHERE comprador_id = $1::uuid AND item_id = $2::uuid",
         )
         .bind(comprador_id)
         .bind(item_id)
-        .execute(self.db.pool())
+        .execute(&mut *__rls_tx_3)
         .await
         .map_err(crate::db::interno)?;
+        __rls_tx_3.commit().await.map_err(crate::db::interno)?;
         Ok(())
     }
 }

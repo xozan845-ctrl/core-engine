@@ -44,14 +44,27 @@ impl Resenas {
             return Err(ApiError::no_encontrado("Item", item_id));
         }
         let paginacion = parsear_paginacion(pagina, limite);
+        let mut __rls_tx_1 = self
+            .db
+            .transaccion_publica()
+            .await
+            .map_err(crate::db::interno)?;
+
         let total: i64 = sqlx::query_scalar(
             "SELECT COUNT(*)::bigint FROM stores.resenas
               WHERE item_id = $1::uuid AND estado = 'publicada'",
         )
         .bind(item_id)
-        .fetch_one(self.db.pool())
+        .fetch_one(&mut *__rls_tx_1)
         .await
         .map_err(crate::db::interno)?;
+        __rls_tx_1.commit().await.map_err(crate::db::interno)?;
+        let mut __rls_tx_2 = self
+            .db
+            .transaccion_publica()
+            .await
+            .map_err(crate::db::interno)?;
+
         let filas = sqlx::query(&format!(
             "SELECT {COLUMNAS} FROM stores.resenas
               WHERE item_id = $1::uuid AND estado = 'publicada'
@@ -60,21 +73,29 @@ impl Resenas {
         .bind(item_id)
         .bind(paginacion.limite)
         .bind((paginacion.pagina - 1) * paginacion.limite)
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_2)
         .await
         .map_err(crate::db::interno)?;
+        __rls_tx_2.commit().await.map_err(crate::db::interno)?;
         let items = filas
             .iter()
             .map(fila_a_json)
             .collect::<Result<Vec<_>, _>>()?;
+        let mut __rls_tx_3 = self
+            .db
+            .transaccion_publica()
+            .await
+            .map_err(crate::db::interno)?;
+
         let promedio: Option<f64> = sqlx::query_scalar(
             "SELECT AVG(calificacion)::float8 FROM stores.resenas
               WHERE item_id = $1::uuid AND estado = 'publicada'",
         )
         .bind(item_id)
-        .fetch_one(self.db.pool())
+        .fetch_one(&mut *__rls_tx_3)
         .await
         .map_err(crate::db::interno)?;
+        __rls_tx_3.commit().await.map_err(crate::db::interno)?;
         let mut pagina_json = crear_pagina(items, total, paginacion);
         if let Some(objeto) = pagina_json.as_object_mut() {
             objeto.insert(
@@ -88,14 +109,17 @@ impl Resenas {
     }
 
     pub async fn listar_comprador(&self, comprador_id: &str) -> Result<Vec<Value>, ApiError> {
+        let mut __rls_tx_4 = self.db.transaccion().await.map_err(crate::db::interno)?;
+
         let filas = sqlx::query(&format!(
             "SELECT {COLUMNAS} FROM stores.resenas
               WHERE comprador_id = $1::uuid ORDER BY creado_en DESC LIMIT 100"
         ))
         .bind(comprador_id)
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_4)
         .await
         .map_err(crate::db::interno)?;
+        __rls_tx_4.commit().await.map_err(crate::db::interno)?;
         filas.iter().map(fila_a_json).collect()
     }
 
@@ -138,6 +162,8 @@ impl Resenas {
             (false, None)
         };
         let (calificacion, titulo, comentario) = validar(datos)?;
+        let mut __rls_tx_5 = self.db.transaccion().await.map_err(conflicto_o_interno)?;
+
         let fila = sqlx::query(&format!(
             "INSERT INTO stores.resenas
                (empresa_id, item_id, comprador_id, calificacion, titulo, comentario,
@@ -153,10 +179,11 @@ impl Resenas {
         .bind(&comentario)
         .bind(compra_verificada)
         .bind(order_id)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_5)
         .await
         .map_err(conflicto_o_interno)?
         .ok_or_else(|| ApiError::conflicto("No se pudo crear la reseña."))?;
+        __rls_tx_5.commit().await.map_err(conflicto_o_interno)?;
         fila_a_json(&fila)
     }
 
@@ -168,6 +195,8 @@ impl Resenas {
     ) -> Result<Value, ApiError> {
         let actual = self.obtener(id, Some(comprador_id)).await?;
         let (calificacion, titulo, comentario) = validar_combinado(&actual, datos)?;
+        let mut __rls_tx_6 = self.db.transaccion().await.map_err(crate::db::interno)?;
+
         let fila = sqlx::query(&format!(
             "UPDATE stores.resenas
                 SET calificacion = $2, titulo = $3, comentario = $4,
@@ -180,14 +209,17 @@ impl Resenas {
         .bind(&titulo)
         .bind(&comentario)
         .bind(comprador_id)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_6)
         .await
         .map_err(crate::db::interno)?
         .ok_or_else(|| ApiError::no_encontrado("Resena", id))?;
+        __rls_tx_6.commit().await.map_err(crate::db::interno)?;
         fila_a_json(&fila)
     }
 
     pub async fn eliminar(&self, id: &str, comprador_id: &str) -> Result<(), ApiError> {
+        let mut __rls_tx_7 = self.db.transaccion().await.map_err(crate::db::interno)?;
+
         let fila = sqlx::query(
             "DELETE FROM stores.resenas
               WHERE id = $1::uuid AND (comprador_id = $2::uuid OR $3::boolean)
@@ -196,9 +228,10 @@ impl Resenas {
         .bind(id)
         .bind(comprador_id)
         .bind(false)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_7)
         .await
         .map_err(crate::db::interno)?;
+        __rls_tx_7.commit().await.map_err(crate::db::interno)?;
         if fila.is_none() {
             return Err(ApiError::no_encontrado("Resena", id));
         }
@@ -206,6 +239,8 @@ impl Resenas {
     }
 
     pub async fn moderar(&self, id: &str, estado: &str) -> Result<Value, ApiError> {
+        let mut __rls_tx_8 = self.db.transaccion().await.map_err(crate::db::interno)?;
+
         if !["publicada", "rechazada", "pendiente"].contains(&estado) {
             return Err(ApiError::dominio(
                 "ESTADO_RESENA_INVALIDO",
@@ -218,24 +253,28 @@ impl Resenas {
         ))
         .bind(id)
         .bind(estado)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_8)
         .await
         .map_err(crate::db::interno)?
         .ok_or_else(|| ApiError::no_encontrado("Resena", id))?;
+        __rls_tx_8.commit().await.map_err(crate::db::interno)?;
         fila_a_json(&fila)
     }
 
     async fn obtener(&self, id: &str, comprador_id: Option<&str>) -> Result<Value, ApiError> {
+        let mut __rls_tx_9 = self.db.transaccion().await.map_err(crate::db::interno)?;
+
         let fila = sqlx::query(&format!(
             "SELECT {COLUMNAS} FROM stores.resenas
               WHERE id = $1::uuid AND ($2::uuid IS NULL OR comprador_id = $2::uuid)"
         ))
         .bind(id)
         .bind(comprador_id)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_9)
         .await
         .map_err(crate::db::interno)?
         .ok_or_else(|| ApiError::no_encontrado("Resena", id))?;
+        __rls_tx_9.commit().await.map_err(crate::db::interno)?;
         fila_a_json(&fila)
     }
 }

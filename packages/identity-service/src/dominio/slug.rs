@@ -9,8 +9,9 @@ use unicode_normalization::UnicodeNormalization;
 pub const SLUG_MIN_LENGTH: usize = 2;
 pub const SLUG_MAX_LENGTH: usize = 80;
 
-pub const SLUGS_RESERVADOS: [&str; 37] = [
+pub const SLUGS_RESERVADOS: [&str; 38] = [
     "admin",
+    "platform_admin",
     "administrador",
     "api",
     "app",

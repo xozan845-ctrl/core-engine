@@ -396,7 +396,11 @@ impl Ofertas {
     }
 
     pub async fn de_tienda(&self, tienda_id: &str) -> Result<Vec<Value>, ApiError> {
-        let mut tx = self.db.transaccion().await.map_err(crate::db::interno)?;
+        let mut tx = self
+            .db
+            .transaccion_publica()
+            .await
+            .map_err(crate::db::interno)?;
         let filas = sqlx::query(&format!(
             "SELECT {COLUMNAS_OFERTA}
                FROM stores.ofertas o

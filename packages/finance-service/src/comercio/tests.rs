@@ -41,7 +41,7 @@ fn debe_resolver_el_ambito_de_cada_rol() {
 
     assert_eq!(empresario.tenant_id.as_deref(), Some("t-1"));
 
-    let admin = Comercio::ambito("gastos", &usuario("admin", None), Some("t-9")).unwrap();
+    let admin = Comercio::ambito("gastos", &usuario("platform_admin", None), Some("t-9")).unwrap();
 
     assert_eq!(admin.tenant_id.as_deref(), Some("t-9"));
 

@@ -51,27 +51,33 @@ impl Carrito {
     }
 
     async fn purgar_expirados(&self) -> Result<(), ApiError> {
+        let mut __rls_tx_1 = self.db.transaccion().await.map_err(error_db)?;
+
         sqlx::query(
             "DELETE FROM orders.carritos
              WHERE actualizado_en < NOW() - ($1::int * INTERVAL '1 millisecond')",
         )
         .bind(CARRITO_EXPIRACION_MS)
-        .execute(self.db.pool())
+        .execute(&mut *__rls_tx_1)
         .await
         .map_err(error_db)?;
+        __rls_tx_1.commit().await.map_err(error_db)?;
         Ok(())
     }
 
     pub async fn obtener(&self, comprador_id: &str) -> Result<CarritoVista, ApiError> {
         self.purgar_expirados().await?;
+        let mut __rls_tx_2 = self.db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query(
             "SELECT comprador_id, items_json, total_cents, actualizado_en
              FROM orders.carritos WHERE comprador_id = $1",
         )
         .bind(crate::event_store::parsear_uuid(comprador_id)?)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_2)
         .await
         .map_err(error_db)?;
+        __rls_tx_2.commit().await.map_err(error_db)?;
         match fila {
             None => Ok(vista_vacia()),
             Some(fila) => self.enriquecer(&fila).await,
@@ -166,11 +172,14 @@ impl Carrito {
 
     pub async fn vaciar(&self, comprador_id: &str) -> Result<CarritoVista, ApiError> {
         self.purgar_expirados().await?;
+        let mut __rls_tx_3 = self.db.transaccion().await.map_err(error_db)?;
+
         sqlx::query("DELETE FROM orders.carritos WHERE comprador_id = $1")
             .bind(crate::event_store::parsear_uuid(comprador_id)?)
-            .execute(self.db.pool())
+            .execute(&mut *__rls_tx_3)
             .await
             .map_err(error_db)?;
+        __rls_tx_3.commit().await.map_err(error_db)?;
         Ok(vista_vacia())
     }
 
@@ -196,11 +205,14 @@ impl Carrito {
     }
 
     async fn items_de(&self, comprador_id: &str) -> Result<Vec<ItemCarrito>, ApiError> {
+        let mut __rls_tx_4 = self.db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query("SELECT items_json FROM orders.carritos WHERE comprador_id = $1")
             .bind(crate::event_store::parsear_uuid(comprador_id)?)
-            .fetch_optional(self.db.pool())
+            .fetch_optional(&mut *__rls_tx_4)
             .await
             .map_err(error_db)?;
+        __rls_tx_4.commit().await.map_err(error_db)?;
         Ok(fila
             .and_then(|fila| fila.try_get::<Value, _>("items_json").ok())
             .and_then(|valor| serde_json::from_value(valor).ok())
@@ -218,6 +230,8 @@ impl Carrito {
             ofertas.iter().map(|o| (o.id.as_str(), o)).collect();
         let mut total = 0_i64;
         let mut validos = Vec::new();
+        let mut __rls_tx_5 = self.db.transaccion().await.map_err(error_db)?;
+
         for item in items {
             let Some(oferta) = por_id.get(item.oferta_id.as_str()) else {
                 continue;
@@ -236,9 +250,10 @@ impl Carrito {
         .bind(crate::event_store::parsear_uuid(comprador_id)?)
         .bind(sqlx::types::Json(&validos))
         .bind(total)
-        .execute(self.db.pool())
+        .execute(&mut *__rls_tx_5)
         .await
         .map_err(error_db)?;
+        __rls_tx_5.commit().await.map_err(error_db)?;
         self.obtener(comprador_id).await
     }
 

@@ -74,6 +74,8 @@ impl OrderViewRepository {
         db: &crate::db::Db,
         id: &str,
     ) -> Result<Option<OrderView>, ApiError> {
+        let mut __rls_tx_1 = db.transaccion().await.map_err(error_db)?;
+
         if !es_uuid(id) {
             return Ok(None);
         }
@@ -81,9 +83,10 @@ impl OrderViewRepository {
             "SELECT {COLUMNAS} FROM orders.orden_vista WHERE id = $1"
         ))
         .bind(crate::event_store::parsear_uuid(id)?)
-        .fetch_optional(db.pool())
+        .fetch_optional(&mut *__rls_tx_1)
         .await
         .map_err(error_db)?;
+        __rls_tx_1.commit().await.map_err(error_db)?;
         fila.as_ref().map(serializar).transpose()
     }
 
@@ -93,6 +96,8 @@ impl OrderViewRepository {
         cliente_id: &str,
         estado: Option<&str>,
     ) -> Result<Vec<OrderView>, ApiError> {
+        let mut __rls_tx_2 = db.transaccion().await.map_err(error_db)?;
+
         let filas = sqlx::query(&format!(
             "SELECT {COLUMNAS} FROM orders.orden_vista
              WHERE comprador_id = $1 AND ($2::text IS NULL OR estado = $2)
@@ -100,9 +105,10 @@ impl OrderViewRepository {
         ))
         .bind(crate::event_store::parsear_uuid(cliente_id)?)
         .bind(estado)
-        .fetch_all(db.pool())
+        .fetch_all(&mut *__rls_tx_2)
         .await
         .map_err(error_db)?;
+        __rls_tx_2.commit().await.map_err(error_db)?;
         filas.iter().map(serializar).collect()
     }
 
@@ -112,6 +118,8 @@ impl OrderViewRepository {
         vendedor_id: &str,
         estado: Option<&str>,
     ) -> Result<Vec<OrderView>, ApiError> {
+        let mut __rls_tx_3 = db.transaccion().await.map_err(error_db)?;
+
         let filas = sqlx::query(&format!(
             "SELECT {COLUMNAS} FROM orders.orden_vista
              WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(items_json) item
@@ -121,9 +129,10 @@ impl OrderViewRepository {
         ))
         .bind(vendedor_id)
         .bind(estado)
-        .fetch_all(db.pool())
+        .fetch_all(&mut *__rls_tx_3)
         .await
         .map_err(error_db)?;
+        __rls_tx_3.commit().await.map_err(error_db)?;
         filas.iter().map(serializar).collect()
     }
 
@@ -136,6 +145,8 @@ impl OrderViewRepository {
         empresa_id: Option<&str>,
         negocio_id: Option<&str>,
     ) -> Result<Vec<OrderView>, ApiError> {
+        let mut __rls_tx_4 = db.transaccion().await.map_err(error_db)?;
+
         let filas = sqlx::query(&format!(
             "SELECT {COLUMNAS} FROM orders.orden_vista
              WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(items_json) item
@@ -151,9 +162,10 @@ impl OrderViewRepository {
         .bind(vendedor_id)
         .bind(estado)
         .bind(negocio_id)
-        .fetch_all(db.pool())
+        .fetch_all(&mut *__rls_tx_4)
         .await
         .map_err(error_db)?;
+        __rls_tx_4.commit().await.map_err(error_db)?;
         filas.iter().map(serializar).collect()
     }
 
@@ -166,6 +178,8 @@ impl OrderViewRepository {
         negocio_id: Option<&str>,
         limite: Option<i64>,
     ) -> Result<Vec<OrderView>, ApiError> {
+        let mut __rls_tx_5 = db.transaccion().await.map_err(error_db)?;
+
         let filas = sqlx::query(&format!(
             "SELECT {COLUMNAS} FROM orders.orden_vista
              WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(items_json) item
@@ -180,9 +194,10 @@ impl OrderViewRepository {
         .bind(negocio_id)
         .bind(estado)
         .bind(limite.unwrap_or(100))
-        .fetch_all(db.pool())
+        .fetch_all(&mut *__rls_tx_5)
         .await
         .map_err(error_db)?;
+        __rls_tx_5.commit().await.map_err(error_db)?;
         filas.iter().map(serializar).collect()
     }
 
@@ -194,6 +209,8 @@ impl OrderViewRepository {
         desde: Option<&str>,
         hasta: Option<&str>,
     ) -> Result<Vec<Value>, ApiError> {
+        let mut __rls_tx_6 = db.transaccion().await.map_err(error_db)?;
+
         let filas = sqlx::query(
             "WITH lineas AS (
                SELECT o.id AS order_id,
@@ -220,9 +237,10 @@ impl OrderViewRepository {
         .bind(negocio_id)
         .bind(desde)
         .bind(hasta)
-        .fetch_all(db.pool())
+        .fetch_all(&mut *__rls_tx_6)
         .await
         .map_err(error_db)?;
+        __rls_tx_6.commit().await.map_err(error_db)?;
         filas
             .iter()
             .map(|fila| {
@@ -242,6 +260,8 @@ impl OrderViewRepository {
         estado: Option<&str>,
         limite: Option<i64>,
     ) -> Result<Vec<OrderView>, ApiError> {
+        let mut __rls_tx_7 = db.transaccion().await.map_err(error_db)?;
+
         let filas = sqlx::query(&format!(
             "SELECT {COLUMNAS} FROM orders.orden_vista
              WHERE ($1::text IS NULL OR estado = $1)
@@ -249,9 +269,10 @@ impl OrderViewRepository {
         ))
         .bind(estado)
         .bind(limite.unwrap_or(200))
-        .fetch_all(db.pool())
+        .fetch_all(&mut *__rls_tx_7)
         .await
         .map_err(error_db)?;
+        __rls_tx_7.commit().await.map_err(error_db)?;
         filas.iter().map(serializar).collect()
     }
 
@@ -260,14 +281,17 @@ impl OrderViewRepository {
         db: &crate::db::Db,
         order_id: &str,
     ) -> Result<Vec<TimelineEvento>, ApiError> {
+        let mut __rls_tx_8 = db.transaccion().await.map_err(error_db)?;
+
         let filas = sqlx::query(
             "SELECT id, tipo, payload, version, creado_en
              FROM orders.orden_timeline WHERE order_id = $1 ORDER BY version",
         )
         .bind(crate::event_store::parsear_uuid(order_id)?)
-        .fetch_all(db.pool())
+        .fetch_all(&mut *__rls_tx_8)
         .await
         .map_err(error_db)?;
+        __rls_tx_8.commit().await.map_err(error_db)?;
         Ok(filas
             .iter()
             .map(|fila| TimelineEvento {

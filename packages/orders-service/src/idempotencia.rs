@@ -55,6 +55,8 @@ impl Idempotencia {
         ruta: &str,
         hash: &str,
     ) -> Result<Inicio, ApiError> {
+        let mut __rls_tx_1 = self.db.transaccion().await.map_err(error_db)?;
+
         let insertado = sqlx::query(
             "INSERT INTO orders.idempotencia_http
                (actor_id, clave, metodo, ruta, request_hash, estado)
@@ -66,9 +68,12 @@ impl Idempotencia {
         .bind(metodo)
         .bind(ruta)
         .bind(hash)
-        .execute(self.db.pool())
+        .execute(&mut *__rls_tx_1)
         .await
         .map_err(error_db)?;
+        __rls_tx_1.commit().await.map_err(error_db)?;
+        let mut __rls_tx_2 = self.db.transaccion().await.map_err(error_db)?;
+
         if insertado.rows_affected() == 1 {
             return Ok(Inicio::Nueva);
         }
@@ -80,9 +85,10 @@ impl Idempotencia {
         )
         .bind(actor)
         .bind(clave)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_2)
         .await
         .map_err(error_db)?;
+        __rls_tx_2.commit().await.map_err(error_db)?;
         let Some(fila) = fila else {
             // La limpieza borró la fila entre el INSERT y el SELECT.
             return Err(ApiError::interno());
@@ -126,6 +132,8 @@ impl Idempotencia {
         content_type: &str,
         cuerpo: &[u8],
     ) -> Result<(), ApiError> {
+        let mut __rls_tx_3 = self.db.transaccion().await.map_err(error_db)?;
+
         sqlx::query(
             "UPDATE orders.idempotencia_http
                 SET estado = 'completada',
@@ -140,28 +148,34 @@ impl Idempotencia {
         .bind(status.as_u16() as i32)
         .bind(content_type)
         .bind(cuerpo)
-        .execute(self.db.pool())
+        .execute(&mut *__rls_tx_3)
         .await
         .map_err(error_db)?;
+        __rls_tx_3.commit().await.map_err(error_db)?;
         Ok(())
     }
 
     async fn abortar(&self, actor: &str, clave: &str) -> Result<(), ApiError> {
+        let mut __rls_tx_4 = self.db.transaccion().await.map_err(error_db)?;
+
         sqlx::query(
             "DELETE FROM orders.idempotencia_http
               WHERE actor_id = $1 AND clave = $2 AND estado = 'en_proceso'",
         )
         .bind(actor)
         .bind(clave)
-        .execute(self.db.pool())
+        .execute(&mut *__rls_tx_4)
         .await
         .map_err(error_db)?;
+        __rls_tx_4.commit().await.map_err(error_db)?;
         Ok(())
     }
 
     /// Borra respuestas antiguas y solicitudes que quedaron `en_proceso`
     /// (proceso caído). Se ejecuta periódicamente desde `main`.
     pub async fn limpiar(&self) -> Result<u64, ApiError> {
+        let mut __rls_tx_5 = self.db.transaccion().await.map_err(error_db)?;
+
         let resultado = sqlx::query(
             "DELETE FROM orders.idempotencia_http
               WHERE (estado = 'completada'
@@ -171,9 +185,10 @@ impl Idempotencia {
         )
         .bind(RETENCION_DIAS)
         .bind(PROCESO_TTL_MINUTOS)
-        .execute(self.db.pool())
+        .execute(&mut *__rls_tx_5)
         .await
         .map_err(error_db)?;
+        __rls_tx_5.commit().await.map_err(error_db)?;
         Ok(resultado.rows_affected())
     }
 }

@@ -185,6 +185,8 @@ impl Contratos {
         sql.push_str(&format!(" OFFSET ${indice}"));
 
         let mut consulta = sqlx::query(&sql).bind(parsear_uuid(empresa_id)?);
+        let mut __rls_tx_1 = self.db.transaccion().await.map_err(error_db)?;
+
         if let Some(valor) = estado.as_deref() {
             consulta = consulta.bind(valor);
         }
@@ -197,9 +199,10 @@ impl Contratos {
         let filas = consulta
             .bind(limite)
             .bind(offset)
-            .fetch_all(self.db.pool())
+            .fetch_all(&mut *__rls_tx_1)
             .await
             .map_err(error_db)?;
+        __rls_tx_1.commit().await.map_err(error_db)?;
         filas.iter().map(contrato_de_fila).collect()
     }
 
@@ -224,11 +227,14 @@ impl Contratos {
 
         let mut parte_final = parte_id;
         if let Some(order_id) = order_id {
+            let mut __rls_tx_2 = self.db.transaccion().await.map_err(error_db)?;
+
             let orden = sqlx::query("SELECT parte_id FROM orders.orden_vista WHERE id = $1")
                 .bind(order_id)
-                .fetch_optional(self.db.pool())
+                .fetch_optional(&mut *__rls_tx_2)
                 .await
                 .map_err(error_db)?;
+            __rls_tx_2.commit().await.map_err(error_db)?;
             let Some(orden) = orden else {
                 return Err(ApiError::no_encontrado(
                     "Orden",
@@ -249,6 +255,8 @@ impl Contratos {
                      $13::jsonb, $14)
              RETURNING {COLUMNAS}"
         );
+        let mut __rls_tx_3 = self.db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query(&sql)
             .bind(parsear_uuid(empresa_id)?)
             .bind(order_id)
@@ -264,9 +272,10 @@ impl Contratos {
             .bind(&moneda)
             .bind(sqlx::types::Json(&metadata))
             .bind(parsear_uuid(creado_por)?)
-            .fetch_optional(self.db.pool())
+            .fetch_optional(&mut *__rls_tx_3)
             .await
             .map_err(error_db)?;
+        __rls_tx_3.commit().await.map_err(error_db)?;
         let Some(fila) = fila else {
             return Err(ApiError::dominio(
                 "CONTRATO_NO_CREADO",
@@ -503,6 +512,8 @@ impl Contratos {
         id: &str,
     ) -> Result<Vec<ContratoEvento>, ApiError> {
         self.buscar_fila(empresa_id, id).await?;
+        let mut __rls_tx_4 = self.db.transaccion().await.map_err(error_db)?;
+
         let filas = sqlx::query(
             "SELECT id, contrato_id, tipo, monto_cents, motivo, creado_por, creado_en
                FROM orders.contrato_eventos
@@ -511,22 +522,26 @@ impl Contratos {
         )
         .bind(parsear_uuid(empresa_id)?)
         .bind(validar_uuid(id, "contrato")?)
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_4)
         .await
         .map_err(error_db)?;
+        __rls_tx_4.commit().await.map_err(error_db)?;
         filas.iter().map(evento_de_fila).collect()
     }
 
     async fn buscar_fila(&self, empresa_id: &str, id: &str) -> Result<PgRow, ApiError> {
         let contrato_id = validar_uuid(id, "contrato")?;
+        let mut __rls_tx_5 = self.db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query(&format!(
             "SELECT {COLUMNAS} FROM orders.contratos WHERE id = $1 AND empresa_id = $2"
         ))
         .bind(contrato_id)
         .bind(parsear_uuid(empresa_id)?)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_5)
         .await
         .map_err(error_db)?;
+        __rls_tx_5.commit().await.map_err(error_db)?;
         fila.ok_or_else(|| ApiError::no_encontrado("Contrato", id))
     }
 }

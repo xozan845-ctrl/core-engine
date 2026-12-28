@@ -33,7 +33,7 @@ async fn sembrar_admin(usuarios: &Usuarios, config: &Config) {
             nombre: "Administrador Core Engine".to_string(),
             correo: config.admin_email.clone(),
             contrasena: config.admin_password.clone(),
-            rol: "super_admin".to_string(),
+            rol: "platform_admin".to_string(),
             tenant_id: None,
             personal_id: None,
         })
@@ -90,7 +90,7 @@ async fn sembrar_tenant_plataforma(db: &Db, config: &Config) {
         }
     };
     let admin = match sqlx::query_scalar::<_, uuid::Uuid>(
-        "SELECT id FROM identity.usuarios WHERE rol = 'super_admin' ORDER BY creado_en ASC LIMIT 1",
+        "SELECT id FROM identity.usuarios WHERE rol IN ('platform_admin', 'super_admin') ORDER BY creado_en ASC LIMIT 1",
     )
     .fetch_optional(&mut *tx)
     .await

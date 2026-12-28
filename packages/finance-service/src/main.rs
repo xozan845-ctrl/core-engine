@@ -256,9 +256,22 @@ fn iniciar_planificador(tributacion: Arc<Tributacion>) -> tokio::task::JoinHandl
             }
             *guardado = Some(periodo);
             drop(guardado);
-            if let Err(error) = tributacion
-                .generar_declaraciones_del_mes_anterior(ahora.date_naive())
-                .await
+            let contexto = ContextoCorrelacion {
+                request_id: format!("finance-tributacion-{}", ahora.timestamp_millis()),
+                servicio: "finance-tributacion".to_string(),
+                usuario_id: Some("00000000-0000-0000-0000-000000000000".to_string()),
+                rol: Some("super_admin".to_string()),
+                tenant_id: None,
+                negocio_id: None,
+                rol_empresa_id: None,
+                tienda_id: None,
+                permisos: Vec::new(),
+            };
+            if let Err(error) = ejecutar_con_contexto(
+                contexto,
+                tributacion.generar_declaraciones_del_mes_anterior(ahora.date_naive()),
+            )
+            .await
             {
                 finance_service::logs::error(
                     "finance.tributacion",

@@ -281,7 +281,7 @@ export default defineSuite({
       assert.match(builder, /pub async fn crear_modelo/, 'falta POST /packs/modelos-operacion');
       assert.match(builder, /pub async fn crear\(/, 'falta POST /packs');
       assert.match(builder, /capacidades/, 'el pack no acepta capacidades arbitrarias');
-      assert.match(builder, /exigir_roles\(&\["super_admin", "admin"\]/, 'el alta de packs debe ser administrativa');
+      assert.match(builder, /exigir_roles\(&\["super_admin", "platform_admin"\]/, 'el alta de packs debe ser administrativa');
     });
   },
 });
