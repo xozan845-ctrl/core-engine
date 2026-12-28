@@ -164,7 +164,7 @@ pub async fn contexto(
     Ok(usuario)
 }
 
-/// `ClaveInternaGuard`: fail-closed sobre `INTERNAL_API_KEY`.
+/// `ClaveInternaGuard`: fail-closed sobre la clave del servicio destino.
 pub fn exigir_interna(state: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
     let esperada = state.config.internal_api_key.as_deref().unwrap_or_default();
     let recibida = headers
@@ -477,7 +477,7 @@ mod tests {
     #[tokio::test]
     async fn debe_rechazar_la_clave_interna_incorrecta() {
         let mut params = vec![("SERVICIO", "finance-service")];
-        params.push(("INTERNAL_API_KEY", "secreto"));
+        params.push(("INTERNAL_API_KEY_FINANCE", "secreto"));
         let config = Config::from_pairs(params).expect("config");
         let app = build_router(estado_de_prueba(config));
         let response = app
@@ -600,7 +600,7 @@ mod tests {
     async fn debe_validar_la_clave_interna_antes_del_cuerpo() {
         let config = Config::from_pairs([
             ("SERVICIO", "finance-service"),
-            ("INTERNAL_API_KEY", "secreto"),
+            ("INTERNAL_API_KEY_FINANCE", "secreto"),
         ])
         .expect("config");
         let app = build_router(estado_de_prueba(config));

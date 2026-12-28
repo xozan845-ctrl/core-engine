@@ -75,7 +75,7 @@ async fn main() {
     };
     let storage = Arc::new(Storage::nueva(
         config.storage_service_url.clone(),
-        config.internal_api_key.clone(),
+        config.clave_interna("storage"),
     ));
     let clave_mfa = match config.clave_mfa() {
         Ok(clave) => clave,
@@ -98,7 +98,7 @@ async fn main() {
     ));
     let purga = Arc::new(PurgaExterna::nueva(
         config.servicios_purga.clone(),
-        config.internal_api_key.clone(),
+        config.claves_internas.clone(),
     ));
     let regiones = Arc::new(Regiones::nueva(Arc::clone(&db)));
     let empresas = Arc::new(Empresas::nueva(
@@ -151,7 +151,7 @@ async fn main() {
     ));
     let stores = Arc::new(Stores::nueva(
         config.stores_service_url.clone(),
-        config.internal_api_key.clone(),
+        config.clave_interna("stores"),
         3000,
     ));
     let extensiones = Arc::new(Extensiones::nueva(Arc::clone(&db)));

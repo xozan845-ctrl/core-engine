@@ -13,7 +13,7 @@ use tower::ServiceExt;
 fn config() -> Config {
     Config::from_pairs([
         ("SERVICIO", "orders-service"),
-        ("INTERNAL_API_KEY", "clave-interna"),
+        ("INTERNAL_API_KEY_ORDERS", "clave-interna"),
     ])
     .expect("config")
 }

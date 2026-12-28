@@ -115,7 +115,7 @@ async fn main() {
     let capacidades: Arc<dyn market_intelligence_service::auth::Capacidades> =
         Arc::new(CapacidadesHttp::nueva(
             config.identity_service_url.clone(),
-            config.internal_api_key.clone(),
+            config.clave_interna("identity"),
             config.internal_request_timeout_ms,
         ));
     let estado = AppState::con_dependencias(config, metrics, inteligencia_port, capacidades)

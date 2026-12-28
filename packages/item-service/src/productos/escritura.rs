@@ -558,7 +558,7 @@ impl Productos {
                 self.stores_url,
                 urlencoding::encode(producto_id)
             ))
-            .header("x-internal-key", &self.clave_interna)
+            .header("x-internal-key", &self.clave_stores)
             .send()
             .await
             .map_err(|_| {
@@ -612,7 +612,7 @@ impl Productos {
                 self.identidad_url,
                 urlencoding::encode(empresa_id)
             ))
-            .header("x-internal-key", &self.clave_interna)
+            .header("x-internal-key", &self.clave_identidad)
             .send()
             .await
             .map_err(|_| {
@@ -677,7 +677,7 @@ impl Productos {
                 "{}/internal/empresas/capacidades",
                 self.identidad_url
             ))
-            .header("x-internal-key", &self.clave_interna)
+            .header("x-internal-key", &self.clave_identidad)
             .json(&json!({
                 "empresa_ids": [empresa_id],
                 "capacidades": ["catalogo_items"],

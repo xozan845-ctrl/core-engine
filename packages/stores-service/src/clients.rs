@@ -245,7 +245,9 @@ pub struct CatalogoHttp {
     item_url: String,
     pricing_url: String,
     inventory_url: String,
-    clave: String,
+    clave_item: String,
+    clave_pricing: String,
+    clave_inventory: String,
     timeout: Duration,
 }
 
@@ -282,14 +284,18 @@ impl CatalogoHttp {
         item_url: String,
         pricing_url: String,
         inventory_url: String,
-        clave: Option<String>,
+        clave_item: Option<String>,
+        clave_pricing: Option<String>,
+        clave_inventory: Option<String>,
         timeout_ms: u64,
     ) -> Self {
         Self {
             item_url,
             pricing_url,
             inventory_url,
-            clave: clave.unwrap_or_default(),
+            clave_item: clave_item.unwrap_or_default(),
+            clave_pricing: clave_pricing.unwrap_or_default(),
+            clave_inventory: clave_inventory.unwrap_or_default(),
             timeout: Duration::from_millis(timeout_ms),
         }
     }
@@ -298,7 +304,7 @@ impl CatalogoHttp {
         let respuesta = self
             .cliente()
             .post(format!("{}/internal/inventario/stock", self.inventory_url))
-            .header("x-internal-key", &self.clave)
+            .header("x-internal-key", &self.clave_inventory)
             .json(&serde_json::json!({
                 "empresa_id": empresa_id,
                 "skus": [sku],
@@ -336,7 +342,7 @@ impl Catalogo for CatalogoHttp {
                 self.item_url,
                 urlencoding::encode(item_id)
             ))
-            .header("x-internal-key", &self.clave)
+            .header("x-internal-key", &self.clave_item)
             .send()
             .await
             .ok()?;
@@ -352,7 +358,7 @@ impl Catalogo for CatalogoHttp {
                 urlencoding::encode(item_id),
                 urlencoding::encode(&item.empresa_id)
             ))
-            .header("x-internal-key", &self.clave)
+            .header("x-internal-key", &self.clave_pricing)
             .send()
             .await
             .ok()?;

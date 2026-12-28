@@ -57,7 +57,7 @@ async fn main() {
 
     let capacidades = Arc::new(CapacidadesHttp::nueva(
         config.identity_service_url.clone(),
-        config.internal_api_key.clone(),
+        config.clave_interna("identity"),
         config.internal_request_timeout_ms,
     ));
     let metrics = Arc::new(Metrics::nueva(servicio.clone()));

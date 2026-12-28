@@ -50,7 +50,7 @@ impl AppState {
         let ubicaciones = Arc::new(
             Ubicaciones::nueva(Arc::clone(&db), outbox.clone()).con_identity(
                 config.identity_service_url.clone(),
-                config.internal_api_key.clone(),
+                config.clave_interna("identity"),
                 config.internal_request_timeout_ms,
             ),
         );
