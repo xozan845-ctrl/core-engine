@@ -26,8 +26,8 @@ const SERVICE_URLS = [
   'STORES_SERVICE_URL',
 ];
 
-/** Nombres de las claves HMAC por destino que usa el gateway para firmar. */
-export const IDENTITY_SIGNING_DESTINOS = [
+/** Destinos lógicos de bases de datos por servicio (rol propio por destino). */
+export const SERVICE_DESTINOS = [
   'ORDERS',
   'IDENTITY',
   'STORAGE',
@@ -43,6 +43,14 @@ export const IDENTITY_SIGNING_DESTINOS = [
   'NOTIFICATIONS',
   'ANALYTICS',
 ];
+
+/** Variables `DATABASE_URL_<DESTINO>` con la URL del rol PostgreSQL propio. */
+export const DATABASE_URL_VARS = SERVICE_DESTINOS.map(
+  (destino) => `DATABASE_URL_${destino}`,
+);
+
+/** Nombres de las claves HMAC por destino que usa el gateway para firmar. */
+export const IDENTITY_SIGNING_DESTINOS = SERVICE_DESTINOS;
 
 export const IDENTITY_SIGNING_KEYS = IDENTITY_SIGNING_DESTINOS.map(
   (destino) => `IDENTITY_SIGNING_KEY_${destino}`,
@@ -327,6 +335,7 @@ export const INFRA_ENV_ALLOWLIST = {
     'PGPASSWORD',
     'CORE_ENGINE_APP_PASSWORD',
     'MIGRATIONS_DIR',
+    ...DATABASE_URL_VARS,
   ],
   'db-backup': [
     'PGHOST',
@@ -350,6 +359,7 @@ export const SECRETS_ONLY_IN = {
   POSTGRES_URL: ['db-backup'],
   POSTGRES_USER: ['postgres'],
   CORE_ENGINE_APP_PASSWORD: ['postgres', 'db-migrate'],
+  ...Object.fromEntries(DATABASE_URL_VARS.map((clave) => [clave, ['db-migrate']])),
   JWT_SECRET: ['gateway', 'identity-service'],
   MFA_ENCRYPTION_KEY: ['identity-service'],
   EXPORT_SIGNING_KEY: ['identity-service'],
