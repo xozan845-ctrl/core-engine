@@ -36,8 +36,65 @@ $PSQL -q -c "
     aplicado_en timestamptz NOT NULL DEFAULT NOW()
   );"
 
-# El rol de aplicación debe poder iniciar sesión; en bases creadas antes de
-# este runner podía quedar NOLOGIN (solo lo creaba 00_roles.sh).
+# `authenticated` agrupa las políticas RLS; los roles por servicio se crean y
+# actualizan a partir de `DATABASE_URL_<DESTINO>` (R-DB-2/R-CD-7).
+$PSQL -q -c "
+  DO \$\$
+  BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+      CREATE ROLE authenticated NOLOGIN;
+    END IF;
+  END \$\$;"
+
+actualizar_rol_servicio() {
+  _dest="$1"
+  _rol="$2"
+  eval "_url=\${DATABASE_URL_${_dest}:-}"
+  if [ -z "$_url" ]; then
+    echo "migraciones: falta DATABASE_URL_${_dest} para el rol $_rol" >&2
+    exit 1
+  fi
+  _resto="${_url#*://}"
+  _credenciales="${_resto%%@*}"
+  _pass="${_credenciales#*:}"
+  if [ "$_pass" = "$_credenciales" ] || [ -z "$_pass" ]; then
+    echo "migraciones: DATABASE_URL_${_dest} no incluye contraseña para $_rol" >&2
+    exit 1
+  fi
+  # Decodifica %XX de la URL (la contraseña puede venir URL-encoded) sin
+  # interpretar otros escapes del valor original.
+  _pass_escape="$(printf '%s' "$_pass" | sed 's/\\/\\\\/g; s/%/\\x/g')"
+  _pass_plano="$(printf '%b' "$_pass_escape")"
+  _pass_sql="$(printf '%s' "$_pass_plano" | sed "s/'/''/g")"
+  $PSQL -q -c "
+    DO \$\$
+    BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '$_rol') THEN
+        CREATE ROLE $_rol NOLOGIN;
+      END IF;
+    END \$\$;
+    GRANT authenticated TO $_rol;
+    ALTER ROLE $_rol LOGIN PASSWORD '$_pass_sql';
+    ALTER ROLE $_rol NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS INHERIT;"
+}
+
+actualizar_rol_servicio ANALYTICS core_engine_analytics
+actualizar_rol_servicio COMMISSIONS core_engine_commissions
+actualizar_rol_servicio FIELD core_engine_field
+actualizar_rol_servicio FINANCE core_engine_finance
+actualizar_rol_servicio IDENTITY core_engine_identity
+actualizar_rol_servicio INTELLIGENCE core_engine_intelligence
+actualizar_rol_servicio INVENTORY core_engine_inventory
+actualizar_rol_servicio ITEM core_engine_item
+actualizar_rol_servicio LOGISTICS core_engine_logistics
+actualizar_rol_servicio NOTIFICATIONS core_engine_notifications
+actualizar_rol_servicio ORDERS core_engine_orders
+actualizar_rol_servicio PRICING core_engine_pricing
+actualizar_rol_servicio STORAGE core_engine_storage
+actualizar_rol_servicio STORES core_engine_stores
+
+# El rol legado de aplicación debe poder iniciar sesión solo si se pide de
+# forma explícita (dev/tests RLS); en stage/prod queda deshabilitado.
 if [ -n "${CORE_ENGINE_APP_PASSWORD:-}" ]; then
   APP_PWD="$(printf '%s' "$CORE_ENGINE_APP_PASSWORD" | sed "s/'/''/g")"
   $PSQL -q -c "
@@ -46,13 +103,18 @@ if [ -n "${CORE_ENGINE_APP_PASSWORD:-}" ]; then
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'core_engine_app') THEN
         CREATE ROLE core_engine_app NOLOGIN;
       END IF;
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
-        CREATE ROLE authenticated NOLOGIN;
-      END IF;
       GRANT authenticated TO core_engine_app;
     END \$\$;"
   printf "ALTER ROLE core_engine_app LOGIN PASSWORD '%s';\n" "$APP_PWD" | $PSQL -q
   $PSQL -q -c "ALTER ROLE core_engine_app NOSUPERUSER NOBYPASSRLS;"
+else
+  $PSQL -q -c "
+    DO \$\$
+    BEGIN
+      IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'core_engine_app') THEN
+        ALTER ROLE core_engine_app NOLOGIN;
+      END IF;
+    END \$\$;"
 fi
 
 if [ ! -d "$INIT_DIR" ]; then

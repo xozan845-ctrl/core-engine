@@ -129,6 +129,20 @@ jobs:
       MIGRATIONS_DIR: ${{ github.workspace }}/infra/db
       RLS_TEST_DATABASE_URL: postgres://core_engine:test_only@127.0.0.1:5432/rls_test
       RLS_TEST_APP_URL: postgres://core_engine_app:probe_app_pw@127.0.0.1:5432/rls_test
+      DATABASE_URL_ANALYTICS: postgres://core_engine_analytics:probe_analytics_pw@127.0.0.1:5432/rls_test
+      DATABASE_URL_COMMISSIONS: postgres://core_engine_commissions:probe_commissions_pw@127.0.0.1:5432/rls_test
+      DATABASE_URL_FIELD: postgres://core_engine_field:probe_field_pw@127.0.0.1:5432/rls_test
+      DATABASE_URL_FINANCE: postgres://core_engine_finance:probe_finance_pw@127.0.0.1:5432/rls_test
+      DATABASE_URL_IDENTITY: postgres://core_engine_identity:probe_identity_pw@127.0.0.1:5432/rls_test
+      DATABASE_URL_INTELLIGENCE: postgres://core_engine_intelligence:probe_intelligence_pw@127.0.0.1:5432/rls_test
+      DATABASE_URL_INVENTORY: postgres://core_engine_inventory:probe_inventory_pw@127.0.0.1:5432/rls_test
+      DATABASE_URL_ITEM: postgres://core_engine_item:probe_item_pw@127.0.0.1:5432/rls_test
+      DATABASE_URL_LOGISTICS: postgres://core_engine_logistics:probe_logistics_pw@127.0.0.1:5432/rls_test
+      DATABASE_URL_NOTIFICATIONS: postgres://core_engine_notifications:probe_notifications_pw@127.0.0.1:5432/rls_test
+      DATABASE_URL_ORDERS: postgres://core_engine_orders:probe_orders_pw@127.0.0.1:5432/rls_test
+      DATABASE_URL_PRICING: postgres://core_engine_pricing:probe_pricing_pw@127.0.0.1:5432/rls_test
+      DATABASE_URL_STORAGE: postgres://core_engine_storage:probe_storage_pw@127.0.0.1:5432/rls_test
+      DATABASE_URL_STORES: postgres://core_engine_stores:probe_stores_pw@127.0.0.1:5432/rls_test
       TZ: America/Managua
     needs: security-gate
     steps:
@@ -147,6 +161,8 @@ jobs:
         run: sh infra/db/apply.sh
       - name: RLS A/B negative tests (users, orders, finance, storage)
         run: npm run test:rls
+      - name: Roles PostgreSQL por servicio (privilegios minimos)
+        run: npm run test:roles
 
   matrix:
     name: Service matrix (service.json)
