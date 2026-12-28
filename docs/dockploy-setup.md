@@ -45,11 +45,12 @@ ramas es la barrera.
 - Verificar que el repo tiene los composes por entorno (`docker-compose.yml` de
   producción, `docker-compose.stage.yml`) que consumen las imágenes de GHCR.
 - Tener a mano `.env.stage.example` / `.env.production.example` → variables por
-  entorno (`DATABASE_URL`, `RABBITMQ_URL`, `JWT_SECRET`, `INTERNAL_API_KEY`,
-  `ADMIN_EMAIL/ADMIN_PASSWORD`, `COMMISSION_RATE`, `OUTBOX_TABLA`, `*_SERVICE_URL`,
-  `CORS_ORIGINS`, `LOG_LEVEL` y las 14 claves `IDENTITY_SIGNING_KEY_*`). En
-  Dockploy van a la pestaña *Environment* del environment; el compose las lee del
-  `.env` que Dockploy escribe.
+  entorno (`DATABASE_URL_ANALYTICS`…`DATABASE_URL_STORES` —una URL con rol
+  PostgreSQL propio por microservicio—, `RABBITMQ_URL`, `JWT_SECRET`,
+  `INTERNAL_API_KEY`, `ADMIN_EMAIL/ADMIN_PASSWORD`, `COMMISSION_RATE`,
+  `OUTBOX_TABLA`, `*_SERVICE_URL`, `CORS_ORIGINS`, `LOG_LEVEL` y las 14 claves
+  `IDENTITY_SIGNING_KEY_*`). En Dockploy van a la pestaña *Environment* del
+  environment; el compose las lee del `.env` que Dockploy escribe.
 
 ## 2. Un solo proyecto con dos environments (Dockploy multi-tenancy)
 
@@ -95,6 +96,14 @@ Pasos:
    servicio destino, única por entorno; no reutilizar la de dev): el gateway
    firma con ellas las cabeceras `x-user-*` y cada microservicio verifica solo
    la suya. En producción el arranque falla si falta su clave.
+   **Un rol PostgreSQL por microservicio (ADR-0062):** cada servicio recibe
+   solo su `DATABASE_URL`, interpolada desde su `DATABASE_URL_<DESTINO>`; los
+   roles `core_engine_*` tienen DML solo en su esquema y lecturas cruzadas
+   mínimas. `db-migrate` recibe las 14 URLs únicamente para crear/actualizar el
+   `LOGIN` y la contraseña de cada rol antes de arrancar los servicios. El rol
+   legado `core_engine_app` no se entrega a ningún servicio y queda `NOLOGIN`
+   en stage/producción (`CORE_ENGINE_APP_PASSWORD` vacío; solo dev/CI lo usan
+   para las pruebas RLS A/B).
    `GRAFANA_ADMIN_PASSWORD` solo hace falta si se activa la capa de
    observabilidad.
 6. **Puertos/red**: el gateway se publica **solo en loopback**
@@ -198,8 +207,8 @@ Migraciones solo hacia adelante.
 
 - **`CORS_ORIGINS`** con los dominios reales del frontend, **nunca `*`** en producción (R-DS).
 - **Rotar `ADMIN_PASSWORD`** tras el primer arranque (identity-service crea el admin en el primer inicio).
-- **Secretos únicos por entorno**: `POSTGRES_PASSWORD`, `JWT_SECRET`, `INTERNAL_API_KEY`, `IDENTITY_SIGNING_KEY_*` (una por servicio destino) y `RABBITMQ_PASSWORD` distintos en `staging` y `produccion`; **jamás** los valores de `.env.example` (dev). Plantilla: `.env.production.example`.
-- **Sin secretos cruzados**: `npm run env:check` valida la allowlist por servicio y prohíbe que el gateway o un microservicio reciba credenciales de owner/BD de otros, `MINIO_ROOT_*` fuera de storage/minio o claves de pasarela fuera de su consumidor. `docker inspect` de un servicio de bajo privilegio no debe mostrar `POSTGRES_PASSWORD`, `POSTGRES_URL`, `JWT_SECRET` (salvo gateway/identity) ni `MFA_ENCRYPTION_KEY` (salvo identity).
+- **Secretos únicos por entorno**: `POSTGRES_PASSWORD`, `DATABASE_URL_*` (una contraseña única por rol de servicio), `JWT_SECRET`, `INTERNAL_API_KEY`, `IDENTITY_SIGNING_KEY_*` (una por servicio destino) y `RABBITMQ_PASSWORD` distintos en `staging` y `produccion`; **jamás** los valores de `.env.example` (dev). Plantilla: `.env.production.example`. Usa contraseñas URL-safe (por ejemplo `openssl rand -hex 24`) o codifica los caracteres especiales en la URL.
+- **Sin secretos cruzados**: `npm run env:check` valida la allowlist por servicio y prohíbe que el gateway o un microservicio reciba credenciales de owner/BD de otros, `MINIO_ROOT_*` fuera de storage/minio o claves de pasarela fuera de su consumidor. `docker inspect` de un microservicio solo debe mostrar su propia `DATABASE_URL` (no `POSTGRES_PASSWORD`, `POSTGRES_URL`, otras `DATABASE_URL_*`, `JWT_SECRET` salvo gateway/identity, ni `MFA_ENCRYPTION_KEY` salvo identity). `npm run test:roles` verifica además en CI los privilegios mínimos de cada rol.
 - **Credencial de RabbitMQ**: ya **no** está en el repo; se inyecta por entorno desde `RABBITMQ_USER`/`RABBITMQ_PASSWORD` (ADR-21). Debe ser **única por entorno**. En un volumen ya inicializado, cambiar la variable **no** re-crea el usuario: rota la credencial por la gestión de RabbitMQ o recrea el volumen.
 - **Nombre del proyecto/app**: debe ser `core-engine` con environments `staging`/`produccion` (R-CD-9). Si la app arrastra el nombre de otro proyecto (p. ej. `kb-coleccion-...`), renómbrala o recrea el proyecto para no mezclar entornos ajenos.
 - **Coexistencia de entornos**: `docker-compose.yml` **no** fija `container_name`, así que `staging` y `produccion` pueden correr a la vez en el mismo VPS sin colisionar.
@@ -242,10 +251,12 @@ Con los dos environments operativos y la tabla §4 completa:
   `POSTGRES_PASSWORD`. Dockploy escribe la pestaña *Environment* al `.env` que
   consume el compose: añade ahí las variables de `.env.production.example`
   (mínimo `POSTGRES_PASSWORD`; y para que arranquen los servicios:
-  `DATABASE_URL`, `RABBITMQ_URL`, `JWT_SECRET`, `INTERNAL_API_KEY`,
-  `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `CORS_ORIGINS`). Valor fuerte y **único por
-  entorno** (R-CD-7). No hay default a propósito: mejor fallar al inicio que
-  arrancar con una contraseña débil.
+  `DATABASE_URL_ANALYTICS`…`DATABASE_URL_STORES`, `RABBITMQ_URL`, `JWT_SECRET`,
+  `INTERNAL_API_KEY`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `CORS_ORIGINS`). Valor
+  fuerte y **único por entorno** (R-CD-7). No hay default a propósito: mejor
+  fallar al inicio que arrancar con una contraseña débil. Si falta una
+  `DATABASE_URL_<DESTINO>`, el compose también falla al interpolar con un mensaje
+  explícito.
 - **`env file ./.env.stage not found`** — el compose exigía un archivo que
   Dockploy **no** escribe: su pestaña *Environment* va a `.env`, y además
   Dockploy **re-clona** el repo en cada deploy, así que un archivo creado a mano

@@ -3,7 +3,13 @@
 - **Fecha:** 2026-11-25
 - **Estado:** Aceptado (implementado)
 - **Relacionado:** [ADR-0035](./0035-eliminacion-tenant.md),
-  [ADR-0053](./0053-cobro-centralizado-dispersion-diaria.md)
+  [ADR-0053](./0053-cobro-centralizado-dispersion-diaria.md),
+  [ADR-0062](./0062-roles-postgresql-por-servicio.md)
+
+> **Nota (ADR-0062):** la app dejó de usar un único `core_engine_app`; cada
+> microservicio tiene su propio rol NOSUPERUSER/NOBYPASSRLS, miembro de
+> `authenticated`, con DML solo en su esquema. Las políticas RLS de este ADR
+> siguen siendo la última línea de defensa y aplican igual a esos roles.
 
 ## Contexto
 
