@@ -147,10 +147,11 @@ La suite comprueba que:
 - Toda tabla nueva: RLS habilitado + política en `infra/db/supabase/99_rls.sql`,
   `99z_rls_hardening.sql` o una migración nueva de
   `infra/db/supabase/migrations/` (R-SB-2), con `FORCE RLS` y sin `USING (true)`.
-- Los archivos de `99_rls.sql` y `99z_rls_hardening.sql` son inmutables una vez
-  aplicados. Cualquier ajuste posterior va en
-  `infra/db/supabase/migrations/AAAAMMDD_NN_tema.sql`; el manifiesto de hashes
-  cubre ambos directorios y falla si se edita una migración aplicada.
+- `99_rls.sql` es inmutable una vez aplicado; los ajustes posteriores van en
+  `infra/db/supabase/migrations/AAAAMMDD_NN_tema.sql`. `99z_rls_hardening.sql`
+  es un script idempotente que `apply.sh` reaplica antes y después de las
+  migraciones (ADR-0064); el manifiesto de hashes cubre `init/` y
+  `supabase/migrations/` y falla si se edita una migración aplicada.
 - Añadir la tabla al escenario A/B de `scripts/tools/rls-ab-test.mjs` si es
   sensible o se relaciona indirectamente con un tenant.
 - Índices para FKs lógicas y filtros frecuentes (R-DB-4).

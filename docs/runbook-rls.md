@@ -1,11 +1,16 @@
 # Runbook — RLS obligatorio en stage/producción
 
 Desde ADR-0054, `apply.sh` aplica **siempre** `99_rls.sql` y
-`99z_rls_hardening.sql`. Ya no existe `APPLY_RLS=false`. Desde ADR-0062 cada
+`99z_rls_hardening.sql`; desde ADR-0064 el endurecimiento se reaplica **también
+después** de las migraciones incrementales (actualizando su checksum en el
+ledger sin drift). Ya no existe `APPLY_RLS=false`. Desde ADR-0062 cada
 microservicio se conecta con su propio rol `core_engine_<dominio>`
 (`NOSUPERUSER NOBYPASSRLS`, miembro de `authenticated`), con DML solo en su
-esquema y lecturas cruzadas mínimas; cada conexión recibe un claim de servicio
-y las peticiones HTTP lo sobrescriben con el usuario real.
+esquema y lecturas cruzadas mínimas. Desde ADR-0064 la conexión arranca con
+claims `anon` y `Db::transaccion()` es fail-closed: los jobs usan
+`transaccion_servicio()` y las rutas públicas `transaccion_publica()`. El rol
+global humano es `platform_admin`; `admin` quedó retirado de las políticas y
+`super_admin` está reservado a claims de servicio/migración.
 
 ## 1. Prerrequisitos
 
@@ -26,11 +31,14 @@ partir de `DATABASE_URL_<DESTINO>` y aplica en orden:
 
 1. migraciones `infra/db/init/*.sql`;
 2. `supabase/99_rls.sql`;
-3. `supabase/99z_rls_hardening.sql`;
-4. migraciones incrementales `supabase/migrations/*.sql`, incluida
-   `20261228_01_roles_por_servicio.sql` (roles, grants mínimos, `REVOKE` de
-   funciones de dominio a `PUBLIC` y dueño de las vistas materializadas de
-   intelligence).
+3. `supabase/99z_rls_hardening.sql` (primera pasada, registrada/actualizada en
+   el ledger sin fallar por drift);
+4. migraciones incrementales `supabase/migrations/*.sql`, incluidas
+   `20261228_01_roles_por_servicio.sql`,
+   `20261228_02_platform_admin_rls.sql` y
+   `20261228_03_finance_tenant_rls.sql`;
+5. reaplicación idempotente de `supabase/99z_rls_hardening.sql` para cubrir
+   tablas creadas por migraciones y normalizar políticas de `platform_admin`.
 
 Si una base existente no tiene ledger, el runner registra el baseline y luego
 aplica RLS. No ejecutes los archivos a mano salvo emergencia documentada. En
@@ -94,7 +102,10 @@ Comprobaciones funcionales:
 - `GET /api/v2/orders/empresa/resumen` con token de A no debe ver B.
 - Checkout, pedidos, finanzas y storage del tenant A funcionan.
 - Un job de outbox sigue publicando (claim de servicio `super_admin`).
-- `/ready` sigue en verde.
+- `/ready` sigue en verde (`Db::ping()`, sin `.pool()`).
+- `npm run guard:pool` falla si reaparece `.pool()` en código de negocio.
+- Las pruebas HTTP de aislamiento con dos JWT (`finance`, `item`, `orders`,
+  `storage`) pasan con un rol `NOSUPERUSER NOBYPASSRLS`.
 
 ## 4. Rollback
 
@@ -122,6 +133,8 @@ Sobre PostgreSQL/PostGIS limpio:
    aislados A/B; `super_admin` ve ambos.
 4. Se hizo `pg_dump -Fc` de la base, `pg_restore` en una base nueva y se
    repitieron las tres consultas de cobertura y la prueba A/B: **verde**.
+5. Desde ADR-0064 `rls-ab-test.mjs` verifica además que `platform_admin` ve
+   ambos tenants y que el legado `admin` ya no tiene visibilidad global.
 
 ## 7. Despliegue real en stage
 
