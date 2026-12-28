@@ -25,7 +25,7 @@ impl Clientes {
             .http
             .post(format!("{}/internal/finance/creditos", self.finance_url))
             .header("content-type", "application/json")
-            .header("x-internal-key", &self.clave)
+            .header("x-internal-key", &self.clave_finance)
             .json(&cuerpo)
             .send()
             .await
@@ -50,7 +50,7 @@ impl Clientes {
                 self.finance_url,
                 urlencoding::encode(order_id)
             ))
-            .header("x-internal-key", &self.clave)
+            .header("x-internal-key", &self.clave_finance)
             .send()
             .await
             .ok()
@@ -69,7 +69,7 @@ impl Clientes {
         let respuesta = match self
             .http
             .post(format!("{}/internal/cupones/validar", self.pricing_url))
-            .header("x-internal-key", &self.clave)
+            .header("x-internal-key", &self.clave_pricing)
             .json(&json!({
                 "empresa_id": empresa_id,
                 "codigo": codigo,
@@ -115,7 +115,7 @@ impl Clientes {
         let respuesta = self
             .http
             .post(format!("{}/internal/cupones/canjear", self.pricing_url))
-            .header("x-internal-key", &self.clave)
+            .header("x-internal-key", &self.clave_pricing)
             .json(&json!({
                 "empresa_id": empresa_id,
                 "codigo": codigo,
@@ -135,7 +135,7 @@ impl Clientes {
         let _ = self
             .http
             .post(format!("{}/internal/cupones/liberar", self.pricing_url))
-            .header("x-internal-key", &self.clave)
+            .header("x-internal-key", &self.clave_pricing)
             .json(&json!({
                 "empresa_id": empresa_id,
                 "codigo": codigo,
@@ -156,7 +156,7 @@ impl Clientes {
                 "{}/internal/inventario/devolucion",
                 self.inventory_url
             ))
-            .header("x-internal-key", &self.clave)
+            .header("x-internal-key", &self.clave_inventory)
             .json(&json!({
                 "order_id": order_id,
                 "devolucion_id": devolucion_id,
@@ -175,7 +175,7 @@ impl Clientes {
                 "{}/internal/finance/notas-credito",
                 self.finance_url
             ))
-            .header("x-internal-key", &self.clave)
+            .header("x-internal-key", &self.clave_finance)
             .json(payload)
             .send()
             .await

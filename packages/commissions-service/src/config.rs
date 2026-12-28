@@ -4,7 +4,16 @@
 //! R-MS-5: las variables críticas se validan al arrancar y el proceso falla
 //! rápido si faltan.
 
+use std::collections::HashMap;
 use std::env;
+
+/// Destinos cuyas claves internas usa este servicio (R-DS-5).
+pub const INTERNAL_KEY_VARS: [(&str, &str); 4] = [
+    ("commissions", "INTERNAL_API_KEY_COMMISSIONS"),
+    ("identity", "INTERNAL_API_KEY_IDENTITY"),
+    ("inventory", "INTERNAL_API_KEY_INVENTORY"),
+    ("orders", "INTERNAL_API_KEY_ORDERS"),
+];
 
 pub const NOMBRE_SERVICIO: &str = "commissions-service";
 pub const PUERTO_COMMISSIONS: u16 = 3006;
@@ -18,6 +27,7 @@ pub struct Config {
     pub database_url: Option<String>,
     pub rabbitmq_url: Option<String>,
     pub internal_api_key: Option<String>,
+    pub claves_internas: HashMap<String, String>,
     pub identity_signing_key: Option<String>,
     pub identidad_firma_obligatoria: bool,
     pub orders_service_url: String,
@@ -70,12 +80,28 @@ impl Config {
             return Err(ConfigError::Faltante("IDENTITY_SIGNING_KEY"));
         }
 
+        let produccion_interna = leer("NODE_ENV")
+            .map(|valor| valor.eq_ignore_ascii_case("production"))
+            .unwrap_or(false);
+        let mut claves_internas = HashMap::new();
+        for (destino, variable) in INTERNAL_KEY_VARS {
+            match leer(variable) {
+                Some(valor) => {
+                    claves_internas.insert(destino.to_string(), valor);
+                }
+                None if produccion_interna => return Err(ConfigError::Faltante(variable)),
+                None => {}
+            }
+        }
+        let internal_api_key = claves_internas.get("commissions").cloned();
+
         Ok(Self {
             puerto,
             servicio: leer("SERVICIO").unwrap_or_else(|| NOMBRE_SERVICIO.to_string()),
             database_url: leer("DATABASE_URL"),
             rabbitmq_url: leer("RABBITMQ_URL"),
-            internal_api_key: leer("INTERNAL_API_KEY"),
+            internal_api_key,
+            claves_internas,
             identity_signing_key,
             identidad_firma_obligatoria,
             orders_service_url: leer("ORDERS_SERVICE_URL")
@@ -110,6 +136,11 @@ impl Config {
             None => TASA_COMISION_DEFAULT,
             Some(valor) => valor.parse::<f64>().unwrap_or(f64::NAN),
         }
+    }
+
+    /// Clave interna del destino (`INTERNAL_API_KEY_<DESTINO>`).
+    pub fn clave_interna(&self, destino: &str) -> Option<String> {
+        self.claves_internas.get(destino).cloned()
     }
 
     /// Verificación de arranque del servicio completo (equivalente a la de
@@ -252,5 +283,25 @@ mod tests {
     fn debe_aceptar_una_tasa_cero_para_venta_directa() {
         let config = Config::from_pairs([("COMMISSION_RATE", "0")]).expect("config");
         assert_eq!(config.tasa_comision(), 0.0);
+    }
+    #[test]
+    fn debe_leer_claves_internas_por_destino() {
+        let (destino, variable) = INTERNAL_KEY_VARS[0];
+        let config = Config::from_pairs([(variable, "clave-destino")]).expect("config");
+        assert_eq!(
+            config.clave_interna(destino).as_deref(),
+            Some("clave-destino")
+        );
+    }
+
+    #[test]
+    fn debe_exigir_claves_internas_por_destino_en_produccion() {
+        let error = Config::from_pairs([
+            ("NODE_ENV", "production"),
+            ("JWT_SECRET", "secreto"),
+            ("IDENTITY_SIGNING_KEY", "clave"),
+        ])
+        .expect_err("clave interna");
+        assert_eq!(error, ConfigError::Faltante(INTERNAL_KEY_VARS[0].1));
     }
 }

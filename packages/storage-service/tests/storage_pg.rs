@@ -466,7 +466,7 @@ async fn debe_servir_los_endpoints_internos_de_pdf_y_ciclo_de_vida() {
 
     let config = Config::from_pairs([
         ("SERVICIO", "storage-service"),
-        ("INTERNAL_API_KEY", "clave-interna"),
+        ("INTERNAL_API_KEY_STORAGE", "clave-interna"),
     ])
     .expect("config");
     let db = Arc::new(Db::conectar(&url).await.expect("db"));

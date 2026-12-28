@@ -848,7 +848,7 @@ async fn debe_servir_los_endpoints_internos_de_ciclo_de_vida() {
     };
     let config = commissions_service::config::Config::from_pairs([
         ("SERVICIO", "commissions-service"),
-        ("INTERNAL_API_KEY", "clave-interna"),
+        ("INTERNAL_API_KEY_COMMISSIONS", "clave-interna"),
     ])
     .expect("config");
     let estado = commissions_service::state::AppState::nueva(

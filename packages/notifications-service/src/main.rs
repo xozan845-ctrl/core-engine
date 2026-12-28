@@ -97,7 +97,8 @@ async fn main() {
     let clientes = Arc::new(ClientesHttp::nueva(
         config.orders_service_url.clone(),
         config.identity_service_url.clone(),
-        config.internal_api_key.clone(),
+        config.clave_interna("orders"),
+        config.clave_interna("identity"),
         config.internal_request_timeout_ms,
     ));
     let plantillas = Arc::new(Plantillas::nueva(Arc::clone(&db)));

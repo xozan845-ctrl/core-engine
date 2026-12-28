@@ -2559,7 +2559,7 @@ async fn router_completo(db: Arc<Db>, stock: i64) -> axum::Router {
     use orders_service::state::AppState;
     let config = Config::from_pairs([
         ("SERVICIO", "orders-service"),
-        ("INTERNAL_API_KEY", "clave-interna"),
+        ("INTERNAL_API_KEY_ORDERS", "clave-interna"),
         ("PAGO_WEBHOOK_SECRET", "webhook-secreto"),
     ])
     .expect("config");

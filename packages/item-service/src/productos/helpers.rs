@@ -2,16 +2,6 @@ use super::*;
 
 // ── helpers puros ─────────────────────────────────────────────────────────
 
-pub(super) fn variable(clave: &str, por_defecto: &str) -> String {
-    env::var(clave)
-        .ok()
-        .map(|valor| valor.trim().to_string())
-        .filter(|valor| !valor.is_empty())
-        .unwrap_or_else(|| por_defecto.to_string())
-        .trim_end_matches('/')
-        .to_string()
-}
-
 pub(super) fn texto(valor: &Value, clave: &str) -> String {
     valor
         .get(clave)
