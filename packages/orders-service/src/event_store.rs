@@ -35,6 +35,7 @@ impl OrderEventStore {
         payload: &Value,
     ) -> Result<EventoDeOrden, ApiError> {
         for intento in 0..INTENTOS_VERSION {
+            let mut __rls_tx_1 = db.transaccion().await.map_err(error_db)?;
             let resultado = sqlx::query(
                 "INSERT INTO orders.eventos (aggregate_id, aggregate_type, tipo, payload, metadata, version, creado_en)
                  SELECT $1, 'Order', $2, $3::jsonb, '{}'::jsonb, COALESCE(MAX(version), 0) + 1, NOW()
@@ -44,8 +45,9 @@ impl OrderEventStore {
             .bind(parsear_uuid(order_id)?)
             .bind(tipo)
             .bind(sqlx::types::Json(payload))
-            .fetch_one(db.pool())
+            .fetch_one(&mut *__rls_tx_1)
             .await;
+            __rls_tx_1.commit().await.map_err(error_db)?;
 
             match resultado {
                 Ok(fila) => return evento_de_fila(&fila),
@@ -111,14 +113,17 @@ impl OrderEventStore {
         order_id: &str,
     ) -> Result<Vec<EventoDeOrden>, ApiError> {
         let order_uuid = parsear_uuid(order_id)?;
+        let mut __rls_tx_2 = db.transaccion().await.map_err(error_db)?;
+
         let filas = sqlx::query(
             "SELECT event_id, aggregate_id, aggregate_type, tipo, payload, metadata, version, creado_en
              FROM orders.eventos WHERE aggregate_id = $1 ORDER BY version ASC",
         )
         .bind(order_uuid)
-        .fetch_all(db.pool())
+        .fetch_all(&mut *__rls_tx_2)
         .await
         .map_err(error_db)?;
+        __rls_tx_2.commit().await.map_err(error_db)?;
         filas
             .iter()
             .map(evento_de_fila)
@@ -131,14 +136,17 @@ impl OrderEventStore {
         order_id: &str,
     ) -> Result<Option<EventoDeOrden>, ApiError> {
         let order_uuid = parsear_uuid(order_id)?;
+        let mut __rls_tx_3 = db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query(
             "SELECT event_id, aggregate_id, aggregate_type, tipo, payload, metadata, version, creado_en
              FROM orders.eventos WHERE aggregate_id = $1 ORDER BY version DESC LIMIT 1",
         )
         .bind(order_uuid)
-        .fetch_optional(db.pool())
+        .fetch_optional(&mut *__rls_tx_3)
         .await
         .map_err(error_db)?;
+        __rls_tx_3.commit().await.map_err(error_db)?;
         fila.as_ref().map(evento_de_fila).transpose()
     }
 }

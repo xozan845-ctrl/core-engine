@@ -75,7 +75,7 @@ pub async fn actualizar(
 ) -> Result<Response, ApiError> {
     validar(ACTUALIZAR, &dto)?;
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin"], &[])?;
     let configuracion = state
         .servicios()?
         .configuracion

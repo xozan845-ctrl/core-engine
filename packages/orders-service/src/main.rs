@@ -215,6 +215,17 @@ fn handler_consumidor(consumidor: Arc<PedidosConsumer>) -> Handler {
     })
 }
 
+fn contexto_servicio(servicio: &str) -> ContextoCorrelacion {
+    ContextoCorrelacion {
+        request_id: format!("orders-{servicio}"),
+        servicio: servicio.to_string(),
+        usuario_id: Some("00000000-0000-0000-0000-000000000000".to_string()),
+        rol: Some("super_admin".to_string()),
+        tenant_id: None,
+        negocio_id: None,
+    }
+}
+
 fn iniciar_outbox(
     outbox: Outbox,
     db: Arc<Db>,
@@ -246,7 +257,12 @@ fn iniciar_suscripciones(suscripciones: Arc<Suscripciones>) -> tokio::task::Join
         ticker.tick().await;
         loop {
             ticker.tick().await;
-            match suscripciones.renovar_vencidas().await {
+            match ejecutar_con_contexto(
+                contexto_servicio("orders-suscripciones"),
+                suscripciones.renovar_vencidas(),
+            )
+            .await
+            {
                 Ok(renovadas) if renovadas > 0 => orders_service::logs::info(
                     "orders.suscripciones",
                     orders_service::campos! {
@@ -314,7 +330,12 @@ fn iniciar_conciliacion(
         ticker.tick().await;
         loop {
             ticker.tick().await;
-            match conciliacion.ejecutar().await {
+            match ejecutar_con_contexto(
+                contexto_servicio("orders-conciliacion"),
+                conciliacion.ejecutar(),
+            )
+            .await
+            {
                 Ok(resumen)
                     if resumen.confirmados > 0 || resumen.rechazados > 0 || resumen.errores > 0 =>
                 {
@@ -349,7 +370,12 @@ fn iniciar_limpieza_idempotencia(idempotencia: Arc<Idempotencia>) -> tokio::task
         ticker.tick().await;
         loop {
             ticker.tick().await;
-            match idempotencia.limpiar().await {
+            match ejecutar_con_contexto(
+                contexto_servicio("orders-idempotencia"),
+                idempotencia.limpiar(),
+            )
+            .await
+            {
                 Ok(limpiadas) if limpiadas > 0 => orders_service::logs::info(
                     "orders.idempotencia",
                     orders_service::campos! {
@@ -377,7 +403,12 @@ fn iniciar_fidelizacion(fidelizacion: Arc<Fidelizacion>) -> tokio::task::JoinHan
         ticker.tick().await;
         loop {
             ticker.tick().await;
-            match fidelizacion.expirar_inactivas().await {
+            match ejecutar_con_contexto(
+                contexto_servicio("orders-fidelizacion"),
+                fidelizacion.expirar_inactivas(),
+            )
+            .await
+            {
                 Ok(expiradas) if expiradas > 0 => orders_service::logs::info(
                     "orders.fidelizacion",
                     orders_service::campos! {

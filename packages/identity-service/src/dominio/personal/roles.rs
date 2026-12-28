@@ -7,6 +7,10 @@ fn codigo_rol_reservado(codigo: &str) -> Option<&'static str> {
     match codigo {
         "empresario" => Some("empresario"),
         "vendedor" => Some("vendedor"),
+        // Roles de plataforma: nunca pueden replicarse como roles de tenant.
+        "platform_admin" => Some("platform_admin"),
+        "super_admin" => Some("super_admin"),
+        "admin" => Some("admin"),
         _ => None,
     }
 }

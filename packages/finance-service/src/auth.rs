@@ -12,7 +12,7 @@ use std::time::Duration;
 
 pub const ROLES: [&str; 9] = [
     "super_admin",
-    "admin",
+    "platform_admin",
     "empresario",
     "vendedor",
     "comprador",
@@ -23,13 +23,13 @@ pub const ROLES: [&str; 9] = [
 ];
 
 /// Roles con acceso a la operación de comercio.
-pub const ROLES_COMERCIO: [&str; 4] = ["super_admin", "admin", "empresario", "vendedor"];
+pub const ROLES_COMERCIO: [&str; 4] = ["super_admin", "platform_admin", "empresario", "vendedor"];
 
 /// Roles con acceso al módulo financiero/contable/tributario.
-pub const ROLES_FINANZAS: [&str; 3] = ["super_admin", "admin", "empresario"];
+pub const ROLES_FINANZAS: [&str; 3] = ["super_admin", "platform_admin", "empresario"];
 
 /// Roles que administran límites de crédito (escritura de cuentas).
-pub const ROLES_CREDITO_ESCRITURA: [&str; 3] = ["super_admin", "admin", "empresario"];
+pub const ROLES_CREDITO_ESCRITURA: [&str; 3] = ["super_admin", "platform_admin", "empresario"];
 
 pub const TENANT_HEADER: &str = "x-tenant";
 
@@ -121,7 +121,7 @@ impl UsuarioContexto {
     }
 
     pub fn es_admin_global(&self) -> bool {
-        self.rol == "super_admin" || self.rol == "admin"
+        self.rol == "super_admin" || self.rol == "platform_admin"
     }
 }
 
@@ -488,7 +488,9 @@ mod tests {
             ("x-user-rol", "hacker"),
         ]))
         .is_none());
-        assert!(UsuarioContexto::desde_headers(&headers(&[("x-user-rol", "admin")])).is_none());
+        assert!(
+            UsuarioContexto::desde_headers(&headers(&[("x-user-rol", "platform_admin")])).is_none()
+        );
     }
 
     #[test]

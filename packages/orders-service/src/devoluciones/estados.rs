@@ -114,6 +114,12 @@ impl Devoluciones {
             .obtener(id)
             .await?
             .ok_or_else(|| ApiError::no_encontrado("Devolucion", id))?;
+        let mut __rls_tx_1 = self
+            .db
+            .transaccion()
+            .await
+            .map_err(crate::event_store::error_db)?;
+
         if actual.estado != "solicitada" {
             return Err(ApiError::conflicto("La devolución ya fue procesada."));
         }
@@ -123,9 +129,13 @@ impl Devoluciones {
         )
         .bind(id)
         .bind(estado)
-        .execute(self.db.pool())
+        .execute(&mut *__rls_tx_1)
         .await
         .map_err(crate::event_store::error_db)?;
+        __rls_tx_1
+            .commit()
+            .await
+            .map_err(crate::event_store::error_db)?;
         self.obtener(id).await?.ok_or_else(ApiError::interno)
     }
 
@@ -133,6 +143,12 @@ impl Devoluciones {
         &self,
         order_id: &str,
     ) -> Result<std::collections::HashMap<String, i64>, ApiError> {
+        let mut __rls_tx_2 = self
+            .db
+            .transaccion()
+            .await
+            .map_err(crate::event_store::error_db)?;
+
         let filas = sqlx::query(
             "SELECT l.oferta_id::text AS oferta_id, SUM(l.cantidad)::bigint AS cantidad
                FROM orders.devolucion_lineas l
@@ -141,9 +157,13 @@ impl Devoluciones {
               GROUP BY l.oferta_id",
         )
         .bind(order_id)
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_2)
         .await
         .map_err(crate::event_store::error_db)?;
+        __rls_tx_2
+            .commit()
+            .await
+            .map_err(crate::event_store::error_db)?;
         let mut salida = std::collections::HashMap::new();
         for fila in filas {
             salida.insert(

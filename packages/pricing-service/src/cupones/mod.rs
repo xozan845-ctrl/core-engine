@@ -196,6 +196,8 @@ impl Cupones {
     }
 
     pub async fn eliminar(&self, id: &str, empresa_id: &str) -> Result<(), ApiError> {
+        let mut __rls_tx_1 = self.db.transaccion().await.map_err(interno)?;
+
         let fila = sqlx::query(
             "UPDATE pricing.cupones
                 SET eliminado_en = NOW(), actualizado_en = NOW()
@@ -204,9 +206,10 @@ impl Cupones {
         )
         .bind(id)
         .bind(empresa_id)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_1)
         .await
         .map_err(interno)?;
+        __rls_tx_1.commit().await.map_err(interno)?;
         if fila.is_none() {
             return Err(ApiError::no_encontrado("Cupon", id));
         }

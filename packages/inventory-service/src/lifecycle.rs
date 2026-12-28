@@ -1,8 +1,8 @@
 //! Ciclo de vida del tenant en inventario: exportación y purga.
 
+use crate::db::Db;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 #[derive(Debug, Deserialize)]
@@ -18,7 +18,8 @@ fn empresa(req: &TenantRequest) -> Result<Uuid, String> {
     Uuid::parse_str(&req.empresa_id).map_err(|_| "empresa_id debe ser UUID".to_string())
 }
 
-pub async fn exportar(pool: &PgPool, req: &TenantRequest) -> Result<Value, sqlx::Error> {
+pub async fn exportar(db: &Db, req: &TenantRequest) -> Result<Value, sqlx::Error> {
+    let mut tx = db.transaccion_servicio().await?;
     let empresa = empresa(req).map_err(sqlx::Error::Protocol)?;
     let mut datos = Map::new();
     for (nombre, tabla) in [
@@ -36,16 +37,17 @@ pub async fn exportar(pool: &PgPool, req: &TenantRequest) -> Result<Value, sqlx:
                FROM {tabla} t WHERE t.empresa_id = $1"
         ))
         .bind(empresa)
-        .fetch_one(pool)
+        .fetch_one(&mut *tx)
         .await?;
         datos.insert(nombre.into(), valor);
     }
+    tx.commit().await?;
     Ok(Value::Object(datos))
 }
 
-pub async fn purgar(pool: &PgPool, req: &TenantRequest) -> Result<Value, sqlx::Error> {
+pub async fn purgar(db: &Db, req: &TenantRequest) -> Result<Value, sqlx::Error> {
     let empresa = empresa(req).map_err(sqlx::Error::Protocol)?;
-    let mut tx = pool.begin().await?;
+    let mut tx = db.transaccion_servicio().await?;
     for tabla in [
         "inventory.reservas_lotes",
         "inventory.item_stock_ubicacion",

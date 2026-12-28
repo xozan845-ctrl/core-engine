@@ -136,7 +136,23 @@ fn iniciar_reportes(db: Arc<Db>) -> tokio::task::JoinHandle<()> {
         ticker.tick().await;
         loop {
             ticker.tick().await;
-            match analytics_service::reportes::ejecutar_vencidos(&db, 20).await {
+            let contexto = ContextoCorrelacion {
+                request_id: format!(
+                    "analytics-reportes-{}",
+                    chrono::Utc::now().timestamp_millis()
+                ),
+                servicio: "analytics-reportes".to_string(),
+                usuario_id: Some("00000000-0000-0000-0000-000000000000".to_string()),
+                rol: Some("super_admin".to_string()),
+                tenant_id: None,
+                negocio_id: None,
+            };
+            match ejecutar_con_contexto(
+                contexto,
+                analytics_service::reportes::ejecutar_vencidos(&db, 20),
+            )
+            .await
+            {
                 Ok(ejecutados) if ejecutados > 0 => analytics_service::logs::info(
                     "analytics.reportes",
                     analytics_service::campos! {

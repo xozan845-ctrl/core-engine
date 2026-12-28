@@ -206,6 +206,12 @@ impl Devoluciones {
         estado: &str,
         error: &str,
     ) -> Result<(), ApiError> {
+        let mut __rls_tx_1 = self
+            .db
+            .transaccion()
+            .await
+            .map_err(crate::event_store::error_db)?;
+
         sqlx::query(
             "UPDATE orders.devoluciones
                 SET nota_credito_id = $2::uuid,
@@ -218,9 +224,13 @@ impl Devoluciones {
         .bind(comprobante_id)
         .bind(estado)
         .bind(error)
-        .execute(self.db.pool())
+        .execute(&mut *__rls_tx_1)
         .await
         .map_err(crate::event_store::error_db)?;
+        __rls_tx_1
+            .commit()
+            .await
+            .map_err(crate::event_store::error_db)?;
         Ok(())
     }
 }

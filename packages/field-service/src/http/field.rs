@@ -16,18 +16,18 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-const ROLES_ADMIN_FLOTA: &[&str] = &["super_admin", "empresario", "admin", "coordinador"];
+const ROLES_ADMIN_FLOTA: &[&str] = &["super_admin", "empresario", "platform_admin", "coordinador"];
 const ROLES_SUPERVISOR: &[&str] = &[
     "super_admin",
     "empresario",
-    "admin",
+    "platform_admin",
     "coordinador",
     "supervisor",
 ];
 const ROLES_OPERATIVO: &[&str] = &[
     "super_admin",
     "empresario",
-    "admin",
+    "platform_admin",
     "coordinador",
     "supervisor",
     "operativo",

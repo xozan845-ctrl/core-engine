@@ -155,6 +155,7 @@ pub async fn asiento_crear(
             fecha,
             moneda: None,
             creado_por: Some(usuario.user_id),
+            empresa_id: None,
             detalles,
         })
         .await?;

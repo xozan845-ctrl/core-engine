@@ -67,10 +67,20 @@ BEGIN
     EXECUTE format('DROP POLICY IF EXISTS rls_hardening_service ON %I.%I', r.table_schema, r.table_name);
     EXECUTE format(
       'CREATE POLICY rls_hardening_service ON %I.%I FOR ALL TO authenticated
-         USING (auth.rol() IN (''super_admin'', ''admin''))
-         WITH CHECK (auth.rol() IN (''super_admin'', ''admin''))',
+         USING (auth.rol() IN (''super_admin'', ''platform_admin''))
+         WITH CHECK (auth.rol() IN (''super_admin'', ''platform_admin''))',
       r.table_schema, r.table_name
     );
+    -- El outbox se escribe dentro de la transacción del tenant (patrón
+    -- transaccional); el relay sigue siendo exclusivo de servicio/admin.
+    IF r.table_name LIKE '%outbox' THEN
+      EXECUTE format('DROP POLICY IF EXISTS rls_outbox_insert_tenant ON %I.%I', r.table_schema, r.table_name);
+      EXECUTE format(
+        'CREATE POLICY rls_outbox_insert_tenant ON %I.%I FOR INSERT TO authenticated
+           WITH CHECK (estado = ''pendiente'')',
+        r.table_schema, r.table_name
+      );
+    END IF;
   END LOOP;
 END $$;
 
@@ -120,32 +130,32 @@ BEGIN
     IF tiene_empresa THEN
       EXECUTE format($f$
         CREATE POLICY rls_hardening_tenant ON %I.%I FOR ALL TO authenticated
-        USING (auth.rol() IN ('super_admin', 'admin')
+        USING (auth.rol() IN ('super_admin', 'platform_admin')
                OR empresa_id::text = (auth.jwt() ->> 'tenant_id'))
-        WITH CHECK (auth.rol() IN ('super_admin', 'admin')
+        WITH CHECK (auth.rol() IN ('super_admin', 'platform_admin')
                OR empresa_id::text = (auth.jwt() ->> 'tenant_id'))
       $f$, r.table_schema, r.table_name);
     ELSIF tiene_tenant THEN
       EXECUTE format($f$
         CREATE POLICY rls_hardening_tenant ON %I.%I FOR ALL TO authenticated
-        USING (auth.rol() IN ('super_admin', 'admin')
+        USING (auth.rol() IN ('super_admin', 'platform_admin')
                OR tenant_id::text = (auth.jwt() ->> 'tenant_id'))
-        WITH CHECK (auth.rol() IN ('super_admin', 'admin')
+        WITH CHECK (auth.rol() IN ('super_admin', 'platform_admin')
                OR tenant_id::text = (auth.jwt() ->> 'tenant_id'))
       $f$, r.table_schema, r.table_name);
     ELSIF tiene_negocio THEN
       EXECUTE format($f$
         CREATE POLICY rls_hardening_tenant ON %I.%I FOR ALL TO authenticated
-        USING (auth.rol() IN ('super_admin', 'admin')
+        USING (auth.rol() IN ('super_admin', 'platform_admin')
                OR negocio_id::text = (auth.jwt() ->> 'negocio_id'))
-        WITH CHECK (auth.rol() IN ('super_admin', 'admin')
+        WITH CHECK (auth.rol() IN ('super_admin', 'platform_admin')
                OR negocio_id::text = (auth.jwt() ->> 'negocio_id'))
       $f$, r.table_schema, r.table_name);
     ELSE
       EXECUTE format($f$
         CREATE POLICY rls_hardening_admin ON %I.%I FOR ALL TO authenticated
-        USING (auth.rol() IN ('super_admin', 'admin'))
-        WITH CHECK (auth.rol() IN ('super_admin', 'admin'))
+        USING (auth.rol() IN ('super_admin', 'platform_admin'))
+        WITH CHECK (auth.rol() IN ('super_admin', 'platform_admin'))
       $f$, r.table_schema, r.table_name);
     END IF;
   END LOOP;
@@ -166,7 +176,7 @@ BEGIN
   EXECUTE $f$
     CREATE POLICY series_comprobantes_tenant ON finance.series_comprobantes
     FOR SELECT TO authenticated
-    USING (auth.rol() IN ('super_admin', 'admin')
+    USING (auth.rol() IN ('super_admin', 'platform_admin')
            OR empresa_id::text = (auth.jwt() ->> 'tenant_id'))
   $f$;
 
@@ -184,15 +194,15 @@ BEGIN
   EXECUTE $f$
     CREATE POLICY sesiones_self ON identity.sesiones FOR SELECT TO authenticated
     USING (usuario_id = auth.uid()
-           OR auth.rol() IN ('super_admin', 'admin'))
+           OR auth.rol() IN ('super_admin', 'platform_admin'))
   $f$;
   EXECUTE 'DROP POLICY IF EXISTS sesiones_update_self ON identity.sesiones';
   EXECUTE $f$
     CREATE POLICY sesiones_update_self ON identity.sesiones FOR UPDATE TO authenticated
     USING (usuario_id = auth.uid()
-           OR auth.rol() IN ('super_admin', 'admin'))
+           OR auth.rol() IN ('super_admin', 'platform_admin'))
     WITH CHECK (usuario_id = auth.uid()
-                OR auth.rol() IN ('super_admin', 'admin'))
+                OR auth.rol() IN ('super_admin', 'platform_admin'))
   $f$;
 
   -- Timeline: visible si el pedido pertenece al tenant.
@@ -200,7 +210,7 @@ BEGIN
   EXECUTE 'DROP POLICY IF EXISTS orden_timeline_tenant ON orders.orden_timeline';
   EXECUTE $f$
     CREATE POLICY orden_timeline_tenant ON orders.orden_timeline FOR SELECT TO authenticated
-    USING (auth.rol() IN ('super_admin', 'admin')
+    USING (auth.rol() IN ('super_admin', 'platform_admin')
            OR EXISTS (
                 SELECT 1 FROM orders.orden_vista o
                   JOIN stores.tiendas t ON t.id = o.tienda_id
@@ -214,7 +224,7 @@ BEGIN
   EXECUTE 'DROP POLICY IF EXISTS asientos_tenant ON finance.asientos';
   EXECUTE $f$
     CREATE POLICY asientos_tenant ON finance.asientos FOR SELECT TO authenticated
-    USING (auth.rol() IN ('super_admin', 'admin')
+    USING (auth.rol() IN ('super_admin', 'platform_admin')
            OR EXISTS (
                 SELECT 1 FROM orders.orden_vista o
                   JOIN stores.tiendas t ON t.id = o.tienda_id
@@ -226,7 +236,7 @@ BEGIN
   EXECUTE 'DROP POLICY IF EXISTS asiento_detalles_tenant ON finance.asiento_detalles';
   EXECUTE $f$
     CREATE POLICY asiento_detalles_tenant ON finance.asiento_detalles FOR SELECT TO authenticated
-    USING (auth.rol() IN ('super_admin', 'admin')
+    USING (auth.rol() IN ('super_admin', 'platform_admin')
            OR EXISTS (
                 SELECT 1 FROM finance.asientos a
                   JOIN orders.orden_vista o ON o.id::text = a.referencia_id
@@ -234,6 +244,28 @@ BEGIN
                  WHERE a.id = asiento_id
                    AND t.empresa_id::text = (auth.jwt() ->> 'tenant_id')
               ))
+  $f$;
+
+  -- Superficies públicas: solo filas explícitamente públicas.
+  EXECUTE 'DROP POLICY IF EXISTS objetos_publicos_lectura ON storage.objetos';
+  EXECUTE $f$
+    CREATE POLICY objetos_publicos_lectura ON storage.objetos
+    FOR SELECT TO anon, authenticated
+    USING (estado = 'activo' AND publico = true)
+  $f$;
+
+  EXECUTE 'DROP POLICY IF EXISTS configuracion_plataforma_lectura ON identity.configuracion_plataforma';
+  EXECUTE $f$
+    CREATE POLICY configuracion_plataforma_lectura ON identity.configuracion_plataforma
+    FOR SELECT TO anon, authenticated
+    USING (id = 1)
+  $f$;
+
+  EXECUTE 'DROP POLICY IF EXISTS resenas_publicas ON stores.resenas';
+  EXECUTE $f$
+    CREATE POLICY resenas_publicas ON stores.resenas
+    FOR SELECT TO anon, authenticated
+    USING (estado = 'publicada')
   $f$;
 END $$;
 
@@ -252,6 +284,83 @@ BEGIN
        AND rowsecurity
   LOOP
     EXECUTE format('ALTER TABLE %I.%I FORCE ROW LEVEL SECURITY', r.schemaname, r.tablename);
+  END LOOP;
+END $$;
+
+-- 6. Normalizar `admin` legado a `platform_admin` en políticas existentes
+--    (idempotente; las políticas nuevas deben nacer con `platform_admin`).
+DO $$
+DECLARE
+  r record;
+  roles_sql text;
+  qual_nuevo text;
+  check_nuevo text;
+  cmd_sql text;
+  perm_sql text;
+BEGIN
+  FOR r IN
+    SELECT p.schemaname,
+           p.tablename,
+           p.policyname,
+           p.permissive,
+           p.roles,
+           p.cmd,
+           p.qual,
+           p.with_check
+      FROM pg_policies p
+     WHERE p.schemaname = ANY (ARRAY[
+             'identity','stores','orders','catalog','item','inventory','pricing',
+             'commissions','finance','logistics','scheduling','field','notifications',
+             'storage','analytics','intelligence'
+           ])
+       AND (
+             (p.qual IS NOT NULL
+               AND p.qual LIKE '%auth.rol()%'
+               AND p.qual LIKE '%''admin''%')
+          OR (p.with_check IS NOT NULL
+               AND p.with_check LIKE '%auth.rol()%'
+               AND p.with_check LIKE '%''admin''%')
+           )
+  LOOP
+    SELECT string_agg(
+             CASE WHEN rol = 'public' THEN 'PUBLIC' ELSE quote_ident(rol) END,
+             ', '
+           )
+      INTO roles_sql
+      FROM unnest(r.roles) AS rol;
+
+    qual_nuevo := CASE
+      WHEN r.qual IS NULL THEN NULL
+      ELSE replace(r.qual, '''admin''', '''platform_admin''')
+    END;
+    check_nuevo := CASE
+      WHEN r.with_check IS NULL THEN NULL
+      ELSE replace(r.with_check, '''admin''', '''platform_admin''')
+    END;
+    cmd_sql := CASE
+      WHEN r.cmd = 'ALL' THEN 'ALL'
+      ELSE r.cmd
+    END;
+    perm_sql := CASE
+      WHEN r.permissive = 'RESTRICTIVE' THEN ' AS RESTRICTIVE'
+      ELSE ''
+    END;
+
+    EXECUTE format(
+      'DROP POLICY IF EXISTS %I ON %I.%I',
+      r.policyname, r.schemaname, r.tablename
+    );
+    EXECUTE format(
+      'CREATE POLICY %I ON %I.%I%s FOR %s TO %s%s%s',
+      r.policyname,
+      r.schemaname,
+      r.tablename,
+      perm_sql,
+      cmd_sql,
+      roles_sql,
+      CASE WHEN qual_nuevo IS NULL THEN '' ELSE ' USING (' || qual_nuevo || ')' END,
+      CASE WHEN check_nuevo IS NULL THEN '' ELSE ' WITH CHECK (' || check_nuevo || ')' END
+    );
   END LOOP;
 END $$;
 

@@ -61,292 +61,192 @@ fn item(empresa: Uuid, negocio: Uuid, tienda: Uuid, oferta: &str, cantidad: i64)
 
 #[tokio::test]
 async fn debe_calcular_negocio_empresa_plataforma_y_cohortes() {
-    let _guard = DB_LOCK.lock().await;
-    let Some((db, pool)) = preparar().await else {
-        eprintln!("TEST_DATABASE_URL no definida: se omite la integracion");
-        return;
-    };
-    let empresa = Uuid::new_v4();
-    let otra_empresa = Uuid::new_v4();
-    let negocio_a = Uuid::new_v4();
-    let negocio_b = Uuid::new_v4();
-    let comprador_a = Uuid::new_v4();
-    let comprador_b = Uuid::new_v4();
-    sqlx::query("INSERT INTO identity.empresas (id, nombre) VALUES ($1, 'Centro'), ($2, 'Norte')")
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some((db, pool)) = preparar().await else {
+            eprintln!("TEST_DATABASE_URL no definida: se omite la integracion");
+            return;
+        };
+        let empresa = Uuid::new_v4();
+        let otra_empresa = Uuid::new_v4();
+        let negocio_a = Uuid::new_v4();
+        let negocio_b = Uuid::new_v4();
+        let comprador_a = Uuid::new_v4();
+        let comprador_b = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO identity.empresas (id, nombre) VALUES ($1, 'Centro'), ($2, 'Norte')",
+        )
         .bind(empresa)
         .bind(otra_empresa)
         .execute(&pool)
         .await
         .expect("empresas");
-    sqlx::query("INSERT INTO identity.negocios (id, nombre) VALUES ($1, 'Centro'), ($2, 'Norte')")
+        sqlx::query(
+            "INSERT INTO identity.negocios (id, nombre) VALUES ($1, 'Centro'), ($2, 'Norte')",
+        )
         .bind(negocio_a)
         .bind(negocio_b)
         .execute(&pool)
         .await
         .expect("negocios");
 
-    let hechos = [
-        (
-            Uuid::new_v4(),
-            "of-1",
-            empresa,
-            negocio_a,
-            comprador_a,
-            2,
-            "2026-05-10T10:00:00Z",
-        ),
-        (
-            Uuid::new_v4(),
-            "of-1",
-            empresa,
-            negocio_b,
-            comprador_b,
-            1,
-            "2026-06-02T10:00:00Z",
-        ),
-        (
-            Uuid::new_v4(),
-            "of-2",
-            empresa,
-            negocio_a,
-            comprador_a,
-            1,
-            "2026-06-15T10:00:00Z",
-        ),
-        (
-            Uuid::new_v4(),
-            "of-1",
-            otra_empresa,
-            Uuid::new_v4(),
-            Uuid::new_v4(),
-            1,
-            "2026-06-20T10:00:00Z",
-        ),
-    ];
-    for (order_id, linea, emp, neg, comp, cantidad, fecha) in hechos {
+        let hechos = [
+            (
+                Uuid::new_v4(),
+                "of-1",
+                empresa,
+                negocio_a,
+                comprador_a,
+                2,
+                "2026-05-10T10:00:00Z",
+            ),
+            (
+                Uuid::new_v4(),
+                "of-1",
+                empresa,
+                negocio_b,
+                comprador_b,
+                1,
+                "2026-06-02T10:00:00Z",
+            ),
+            (
+                Uuid::new_v4(),
+                "of-2",
+                empresa,
+                negocio_a,
+                comprador_a,
+                1,
+                "2026-06-15T10:00:00Z",
+            ),
+            (
+                Uuid::new_v4(),
+                "of-1",
+                otra_empresa,
+                Uuid::new_v4(),
+                Uuid::new_v4(),
+                1,
+                "2026-06-20T10:00:00Z",
+            ),
+        ];
+        for (order_id, linea, emp, neg, comp, cantidad, fecha) in hechos {
+            sqlx::query(
+                "INSERT INTO analytics.hechos_venta
+                   (order_id, linea_clave, empresa_id, negocio_id, tienda_id, vendedor_id,
+                    comprador_id, cantidad, precio_unitario_cents, venta_cents, orden_creada_en)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1000, $9, $10::timestamptz)",
+            )
+            .bind(order_id)
+            .bind(linea)
+            .bind(emp)
+            .bind(neg)
+            .bind(Uuid::new_v4())
+            .bind(Uuid::new_v4())
+            .bind(comp)
+            .bind(cantidad)
+            .bind(cantidad * 1000)
+            .bind(fecha)
+            .execute(&pool)
+            .await
+            .expect("hecho");
+        }
         sqlx::query(
-            "INSERT INTO analytics.hechos_venta
+            "INSERT INTO analytics.comisiones
                (order_id, linea_clave, empresa_id, negocio_id, tienda_id, vendedor_id,
-                comprador_id, cantidad, precio_unitario_cents, venta_cents, orden_creada_en)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1000, $9, $10::timestamptz)",
+                comision_cents, monto_vendedor_cents, monto_empresario_cents)
+             VALUES ($1, 'of-2', $2, $3, $4, $5, 170, 900, 3830)",
         )
-        .bind(order_id)
-        .bind(linea)
-        .bind(emp)
-        .bind(neg)
+        .bind(hechos[2].0)
+        .bind(empresa)
+        .bind(negocio_a)
         .bind(Uuid::new_v4())
         .bind(Uuid::new_v4())
-        .bind(comp)
-        .bind(cantidad)
-        .bind(cantidad * 1000)
-        .bind(fecha)
         .execute(&pool)
         .await
-        .expect("hecho");
-    }
-    sqlx::query(
-        "INSERT INTO analytics.comisiones
-           (order_id, linea_clave, empresa_id, negocio_id, tienda_id, vendedor_id,
-            comision_cents, monto_vendedor_cents, monto_empresario_cents)
-         VALUES ($1, 'of-2', $2, $3, $4, $5, 170, 900, 3830)",
-    )
-    .bind(hechos[2].0)
-    .bind(empresa)
-    .bind(negocio_a)
-    .bind(Uuid::new_v4())
-    .bind(Uuid::new_v4())
-    .execute(&pool)
-    .await
-    .expect("comision");
+        .expect("comision");
 
-    let empresa_txt = empresa.to_string();
-    let resumen = analytics_service::analitica::resumen_negocios(
-        &db,
-        &empresa_txt,
-        None,
-        Some("2026-01-01"),
-        Some("2026-12-31T23:59:59Z"),
-    )
-    .await
-    .expect("resumen");
-    assert_eq!(resumen["totales"]["ordenes"], 3);
-    assert_eq!(resumen["totales"]["ventas_cents"], 4000);
-    assert_eq!(resumen["totales"]["comisiones_cents"], 170);
-    assert_eq!(resumen["negocios"].as_array().expect("negocios").len(), 2);
+        let empresa_txt = empresa.to_string();
+        let resumen = analytics_service::analitica::resumen_negocios(
+            &db,
+            &empresa_txt,
+            None,
+            Some("2026-01-01"),
+            Some("2026-12-31T23:59:59Z"),
+        )
+        .await
+        .expect("resumen");
+        assert_eq!(resumen["totales"]["ordenes"], 3);
+        assert_eq!(resumen["totales"]["ventas_cents"], 4000);
+        assert_eq!(resumen["totales"]["comisiones_cents"], 170);
+        assert_eq!(resumen["negocios"].as_array().expect("negocios").len(), 2);
 
-    let cohortes = analytics_service::analitica::cohortes_negocios(
-        &db,
-        &empresa_txt,
-        None,
-        Some("2026-01-01"),
-        Some("2026-12-31T23:59:59Z"),
-    )
-    .await
-    .expect("cohortes");
-    assert_eq!(cohortes["totales"]["cohortes"], 2);
-    assert_eq!(cohortes["totales"]["clientes"], 2);
-    assert_eq!(cohortes["totales"]["retencion_mes_1_pct"], 50.0);
+        let cohortes = analytics_service::analitica::cohortes_negocios(
+            &db,
+            &empresa_txt,
+            None,
+            Some("2026-01-01"),
+            Some("2026-12-31T23:59:59Z"),
+        )
+        .await
+        .expect("cohortes");
+        assert_eq!(cohortes["totales"]["cohortes"], 2);
+        assert_eq!(cohortes["totales"]["clientes"], 2);
+        assert_eq!(cohortes["totales"]["retencion_mes_1_pct"], 50.0);
 
-    let plataforma = analytics_service::analitica::resumen_plataforma(
-        &db,
-        Some("2026-01-01"),
-        Some("2026-12-31T23:59:59Z"),
-    )
+        let plataforma = analytics_service::analitica::resumen_plataforma(
+            &db,
+            Some("2026-01-01"),
+            Some("2026-12-31T23:59:59Z"),
+        )
+        .await
+        .expect("plataforma");
+        assert_eq!(plataforma["totales"]["empresas"], 2);
+        assert_eq!(plataforma["totales"]["ventas_cents"], 5000);
+        assert_eq!(
+            plataforma["empresas"].as_array().expect("empresas").len(),
+            2
+        );
+    })
     .await
-    .expect("plataforma");
-    assert_eq!(plataforma["totales"]["empresas"], 2);
-    assert_eq!(plataforma["totales"]["ventas_cents"], 5000);
-    assert_eq!(
-        plataforma["empresas"].as_array().expect("empresas").len(),
-        2
-    );
 }
 
 #[tokio::test]
 async fn debe_proyectar_eventos_de_orden_y_comision_una_sola_vez() {
-    let _guard = DB_LOCK.lock().await;
-    let Some((db, pool)) = preparar().await else {
-        eprintln!("TEST_DATABASE_URL no definida: se omite la integracion");
-        return;
-    };
-    let empresa = Uuid::new_v4();
-    let negocio = Uuid::new_v4();
-    let tienda = Uuid::new_v4();
-    let comprador = Uuid::new_v4();
-    let order_id = Uuid::new_v4();
-    let oferta = Uuid::new_v4();
-    let orden = OrdenInterna {
-        comprador_id: Some(comprador.to_string()),
-        creado_en: Some("2026-06-01T10:00:00Z".to_string()),
-        items: vec![item(empresa, negocio, tienda, &oferta.to_string(), 2)],
-    };
-    let consumidor = AnalyticsConsumer::nuevo(Arc::clone(&db), Arc::new(OrdenFija { orden }));
-    let evento = json!({
-        "event_id": Uuid::new_v4().to_string(),
-        "tipo": "order.completado",
-        "data": { "order_id": order_id.to_string() }
-    });
-    consumidor.manejar(evento.clone()).await.expect("primera");
-    consumidor.manejar(evento).await.expect("idempotente");
-
-    let hechos: (i64,) =
-        sqlx::query_as("SELECT COUNT(*)::bigint FROM analytics.hechos_venta WHERE order_id = $1")
-            .bind(order_id)
-            .fetch_one(&pool)
-            .await
-            .expect("hechos");
-    assert_eq!(hechos.0, 1);
-
-    let comision = json!({
-        "event_id": Uuid::new_v4().to_string(),
-        "tipo": "comision.acreditada",
-        "data": {
-            "order_id": order_id.to_string(),
-            "linea_clave": oferta.to_string(),
-            "empresa_id": empresa.to_string(),
-            "negocio_id": negocio.to_string(),
-            "tienda_id": tienda.to_string(),
-            "vendedor_id": Uuid::new_v4().to_string(),
-            "monto_cents": 120,
-            "monto_vendedor_cents": 1080,
-            "monto_empresario_cents": 800,
-            "participacion_porcentaje": 60
-        }
-    });
-    consumidor
-        .manejar(comision.clone())
-        .await
-        .expect("comision");
-    consumidor
-        .manejar(comision)
-        .await
-        .expect("comision idempotente");
-
-    let comisiones: (i64,) =
-        sqlx::query_as("SELECT COUNT(*)::bigint FROM analytics.comisiones WHERE order_id = $1")
-            .bind(order_id)
-            .fetch_one(&pool)
-            .await
-            .expect("comisiones");
-    assert_eq!(comisiones.0, 1);
-}
-
-#[tokio::test]
-async fn debe_guardar_y_ejecutar_reportes() {
-    use chrono::{Duration, Utc};
-    let _guard = DB_LOCK.lock().await;
-    let Some((db, _pool)) = preparar().await else {
-        eprintln!("TEST_DATABASE_URL no definida: se omite la integracion");
-        return;
-    };
-    let empresa = Uuid::new_v4().to_string();
-    let reporte = analytics_service::reportes::crear(
-        &db,
-        &empresa,
-        &Uuid::new_v4().to_string(),
-        analytics_service::reportes::NuevoReporte {
-            nombre: "Cohortes".to_string(),
-            tipo: "cohortes".to_string(),
-            formato: "csv".to_string(),
-            frecuencia: "diaria".to_string(),
-            destino: "ops@test.dev".to_string(),
-            proxima_ejecucion: (Utc::now() - Duration::minutes(1)).to_rfc3339(),
-            negocio_id: None,
-        },
-    )
-    .await
-    .expect("reporte");
-    let id = reporte["id"].as_str().expect("id").to_string();
-    let ejecucion = analytics_service::reportes::ejecutar(&db, &empresa, &id)
-        .await
-        .expect("ejecutar");
-    assert_eq!(ejecucion["estado"], "ok");
-    assert!(ejecucion["contenido"]
-        .as_str()
-        .expect("contenido")
-        .starts_with("cohorte,indice"));
-    assert_eq!(
-        analytics_service::reportes::ejecuciones(&db, &empresa, &id)
-            .await
-            .expect("historial")
-            .len(),
-        1
-    );
-}
-
-#[tokio::test]
-async fn debe_netear_devoluciones_y_cancelaciones_en_ventas_y_comisiones() {
-    let _guard = DB_LOCK.lock().await;
-    let Some((db, pool)) = preparar().await else {
-        return;
-    };
-    let empresa = Uuid::new_v4();
-    let negocio = Uuid::new_v4();
-    let tienda = Uuid::new_v4();
-    let comprador = Uuid::new_v4();
-    let oferta = Uuid::new_v4();
-    let order_id = Uuid::new_v4();
-    let orden = OrdenInterna {
-        comprador_id: Some(comprador.to_string()),
-        creado_en: Some("2026-06-01T10:00:00Z".to_string()),
-        items: vec![item(empresa, negocio, tienda, &oferta.to_string(), 2)],
-    };
-    let consumidor = AnalyticsConsumer::nuevo(
-        Arc::clone(&db),
-        Arc::new(OrdenFija {
-            orden: orden.clone(),
-        }),
-    );
-    consumidor
-        .manejar(json!({
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some((db, pool)) = preparar().await else {
+            eprintln!("TEST_DATABASE_URL no definida: se omite la integracion");
+            return;
+        };
+        let empresa = Uuid::new_v4();
+        let negocio = Uuid::new_v4();
+        let tienda = Uuid::new_v4();
+        let comprador = Uuid::new_v4();
+        let order_id = Uuid::new_v4();
+        let oferta = Uuid::new_v4();
+        let orden = OrdenInterna {
+            comprador_id: Some(comprador.to_string()),
+            creado_en: Some("2026-06-01T10:00:00Z".to_string()),
+            items: vec![item(empresa, negocio, tienda, &oferta.to_string(), 2)],
+        };
+        let consumidor = AnalyticsConsumer::nuevo(Arc::clone(&db), Arc::new(OrdenFija { orden }));
+        let evento = json!({
             "event_id": Uuid::new_v4().to_string(),
             "tipo": "order.completado",
             "data": { "order_id": order_id.to_string() }
-        }))
+        });
+        consumidor.manejar(evento.clone()).await.expect("primera");
+        consumidor.manejar(evento).await.expect("idempotente");
+
+        let hechos: (i64,) = sqlx::query_as(
+            "SELECT COUNT(*)::bigint FROM analytics.hechos_venta WHERE order_id = $1",
+        )
+        .bind(order_id)
+        .fetch_one(&pool)
         .await
-        .expect("venta");
-    consumidor
-        .manejar(json!({
+        .expect("hechos");
+        assert_eq!(hechos.0, 1);
+
+        let comision = json!({
             "event_id": Uuid::new_v4().to_string(),
             "tipo": "comision.acreditada",
             "data": {
@@ -361,140 +261,280 @@ async fn debe_netear_devoluciones_y_cancelaciones_en_ventas_y_comisiones() {
                 "monto_empresario_cents": 800,
                 "participacion_porcentaje": 60
             }
-        }))
-        .await
-        .expect("comision");
-
-    let devolucion = json!({
-        "event_id": Uuid::new_v4().to_string(),
-        "tipo": "devolucion.recibida",
-        "data": {
-            "order_id": order_id.to_string(),
-            "devolucion_id": Uuid::new_v4().to_string(),
-            "items": [{
-                "linea_clave": oferta.to_string(),
-                "sku": "SKU-1",
-                "cantidad": 1,
-                "monto_cents": 1000
-            }]
-        }
-    });
-    consumidor
-        .manejar(devolucion.clone())
-        .await
-        .expect("devolucion");
-    consumidor
-        .manejar(devolucion)
-        .await
-        .expect("devolucion idempotente");
-
-    let resumen =
-        analytics_service::analitica::resumen_negocios(&db, &empresa.to_string(), None, None, None)
+        });
+        consumidor
+            .manejar(comision.clone())
             .await
-            .expect("resumen");
-    assert_eq!(resumen["totales"]["ventas_cents"], 1000);
-    assert_eq!(resumen["totales"]["comisiones_cents"], 60);
-
-    let ajustes: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*)::bigint FROM analytics.hechos_venta
-          WHERE order_id = $1 AND tipo = 'devolucion'",
-    )
-    .bind(order_id)
-    .fetch_one(&pool)
-    .await
-    .expect("ajustes");
-    assert_eq!(ajustes, 1);
-
-    let neto: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(venta_cents), 0)::bigint FROM analytics.hechos_venta WHERE order_id = $1",
-    )
-    .bind(order_id)
-    .fetch_one(&pool)
-    .await
-    .expect("neto");
-    assert_eq!(
-        neto, 1000,
-        "la devolución debe dejar 1000 antes de cancelar"
-    );
-
-    // Cancelación completa: deja la orden en cero y es idempotente.
-    let cancelacion = json!({
-        "event_id": Uuid::new_v4().to_string(),
-        "tipo": "devolucion.solicitada",
-        "data": { "order_id": order_id.to_string(), "motivo": "cancelada" }
-    });
-    consumidor
-        .manejar(cancelacion.clone())
-        .await
-        .expect("cancelacion");
-    consumidor
-        .manejar(cancelacion)
-        .await
-        .expect("cancelacion idempotente");
-    let resumen =
-        analytics_service::analitica::resumen_negocios(&db, &empresa.to_string(), None, None, None)
+            .expect("comision");
+        consumidor
+            .manejar(comision)
             .await
-            .expect("resumen cancelado");
-    assert_eq!(resumen["totales"]["ventas_cents"], 0);
-    assert_eq!(resumen["totales"]["comisiones_cents"], 0);
+            .expect("comision idempotente");
+
+        let comisiones: (i64,) =
+            sqlx::query_as("SELECT COUNT(*)::bigint FROM analytics.comisiones WHERE order_id = $1")
+                .bind(order_id)
+                .fetch_one(&pool)
+                .await
+                .expect("comisiones");
+        assert_eq!(comisiones.0, 1);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn debe_guardar_y_ejecutar_reportes() {
+    __core_engine_en_contexto(async {
+        use chrono::{Duration, Utc};
+        let _guard = DB_LOCK.lock().await;
+        let Some((db, _pool)) = preparar().await else {
+            eprintln!("TEST_DATABASE_URL no definida: se omite la integracion");
+            return;
+        };
+        let empresa = Uuid::new_v4().to_string();
+        let reporte = analytics_service::reportes::crear(
+            &db,
+            &empresa,
+            &Uuid::new_v4().to_string(),
+            analytics_service::reportes::NuevoReporte {
+                nombre: "Cohortes".to_string(),
+                tipo: "cohortes".to_string(),
+                formato: "csv".to_string(),
+                frecuencia: "diaria".to_string(),
+                destino: "ops@test.dev".to_string(),
+                proxima_ejecucion: (Utc::now() - Duration::minutes(1)).to_rfc3339(),
+                negocio_id: None,
+            },
+        )
+        .await
+        .expect("reporte");
+        let id = reporte["id"].as_str().expect("id").to_string();
+        let ejecucion = analytics_service::reportes::ejecutar(&db, &empresa, &id)
+            .await
+            .expect("ejecutar");
+        assert_eq!(ejecucion["estado"], "ok");
+        assert!(ejecucion["contenido"]
+            .as_str()
+            .expect("contenido")
+            .starts_with("cohorte,indice"));
+        assert_eq!(
+            analytics_service::reportes::ejecuciones(&db, &empresa, &id)
+                .await
+                .expect("historial")
+                .len(),
+            1
+        );
+    })
+    .await
+}
+
+#[tokio::test]
+async fn debe_netear_devoluciones_y_cancelaciones_en_ventas_y_comisiones() {
+    __core_engine_en_contexto(async {
+
+        let _guard = DB_LOCK.lock().await;
+        let Some((db, pool)) = preparar().await else {
+            return;
+        };
+        let empresa = Uuid::new_v4();
+        let negocio = Uuid::new_v4();
+        let tienda = Uuid::new_v4();
+        let comprador = Uuid::new_v4();
+        let oferta = Uuid::new_v4();
+        let order_id = Uuid::new_v4();
+        let orden = OrdenInterna {
+            comprador_id: Some(comprador.to_string()),
+            creado_en: Some("2026-06-01T10:00:00Z".to_string()),
+            items: vec![item(empresa, negocio, tienda, &oferta.to_string(), 2)],
+        };
+        let consumidor = AnalyticsConsumer::nuevo(
+            Arc::clone(&db),
+            Arc::new(OrdenFija {
+                orden: orden.clone(),
+            }),
+        );
+        consumidor
+            .manejar(json!({
+                "event_id": Uuid::new_v4().to_string(),
+                "tipo": "order.completado",
+                "data": { "order_id": order_id.to_string() }
+            }))
+            .await
+            .expect("venta");
+        consumidor
+            .manejar(json!({
+                "event_id": Uuid::new_v4().to_string(),
+                "tipo": "comision.acreditada",
+                "data": {
+                    "order_id": order_id.to_string(),
+                    "linea_clave": oferta.to_string(),
+                    "empresa_id": empresa.to_string(),
+                    "negocio_id": negocio.to_string(),
+                    "tienda_id": tienda.to_string(),
+                    "vendedor_id": Uuid::new_v4().to_string(),
+                    "monto_cents": 120,
+                    "monto_vendedor_cents": 1080,
+                    "monto_empresario_cents": 800,
+                    "participacion_porcentaje": 60
+                }
+            }))
+            .await
+            .expect("comision");
+
+        let devolucion = json!({
+            "event_id": Uuid::new_v4().to_string(),
+            "tipo": "devolucion.recibida",
+            "data": {
+                "order_id": order_id.to_string(),
+                "devolucion_id": Uuid::new_v4().to_string(),
+                "items": [{
+                    "linea_clave": oferta.to_string(),
+                    "sku": "SKU-1",
+                    "cantidad": 1,
+                    "monto_cents": 1000
+                }]
+            }
+        });
+        consumidor
+            .manejar(devolucion.clone())
+            .await
+            .expect("devolucion");
+        consumidor
+            .manejar(devolucion)
+            .await
+            .expect("devolucion idempotente");
+
+        let resumen =
+            analytics_service::analitica::resumen_negocios(&db, &empresa.to_string(), None, None, None)
+                .await
+                .expect("resumen");
+        assert_eq!(resumen["totales"]["ventas_cents"], 1000);
+        assert_eq!(resumen["totales"]["comisiones_cents"], 60);
+
+        let ajustes: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*)::bigint FROM analytics.hechos_venta
+              WHERE order_id = $1 AND tipo = 'devolucion'",
+        )
+        .bind(order_id)
+        .fetch_one(&pool)
+        .await
+        .expect("ajustes");
+        assert_eq!(ajustes, 1);
+
+        let neto: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(SUM(venta_cents), 0)::bigint FROM analytics.hechos_venta WHERE order_id = $1",
+        )
+        .bind(order_id)
+        .fetch_one(&pool)
+        .await
+        .expect("neto");
+        assert_eq!(
+            neto, 1000,
+            "la devolución debe dejar 1000 antes de cancelar"
+        );
+
+        // Cancelación completa: deja la orden en cero y es idempotente.
+        let cancelacion = json!({
+            "event_id": Uuid::new_v4().to_string(),
+            "tipo": "devolucion.solicitada",
+            "data": { "order_id": order_id.to_string(), "motivo": "cancelada" }
+        });
+        consumidor
+            .manejar(cancelacion.clone())
+            .await
+            .expect("cancelacion");
+        consumidor
+            .manejar(cancelacion)
+            .await
+            .expect("cancelacion idempotente");
+        let resumen =
+            analytics_service::analitica::resumen_negocios(&db, &empresa.to_string(), None, None, None)
+                .await
+                .expect("resumen cancelado");
+        assert_eq!(resumen["totales"]["ventas_cents"], 0);
+        assert_eq!(resumen["totales"]["comisiones_cents"], 0);
+
+        })
+        .await
 }
 
 #[tokio::test]
 async fn debe_entregar_los_reportes_por_webhook() {
-    use axum::{routing::post, Json, Router};
-    use std::sync::Arc as StdArc;
-    let _guard = DB_LOCK.lock().await;
-    let Some((db, pool)) = preparar().await else {
-        return;
-    };
-    let recibido = StdArc::new(tokio::sync::Mutex::new(Vec::<serde_json::Value>::new()));
-    let estado = StdArc::clone(&recibido);
-    let app = Router::new().route(
-        "/webhook",
-        post(move |Json(cuerpo): Json<serde_json::Value>| {
-            let estado = StdArc::clone(&estado);
-            async move {
-                estado.lock().await.push(cuerpo);
-                axum::http::StatusCode::OK
-            }
-        }),
-    );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+    __core_engine_en_contexto(async {
+        use axum::{routing::post, Json, Router};
+        use std::sync::Arc as StdArc;
+        let _guard = DB_LOCK.lock().await;
+        let Some((db, pool)) = preparar().await else {
+            return;
+        };
+        let recibido = StdArc::new(tokio::sync::Mutex::new(Vec::<serde_json::Value>::new()));
+        let estado = StdArc::clone(&recibido);
+        let app = Router::new().route(
+            "/webhook",
+            post(move |Json(cuerpo): Json<serde_json::Value>| {
+                let estado = StdArc::clone(&estado);
+                async move {
+                    estado.lock().await.push(cuerpo);
+                    axum::http::StatusCode::OK
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("listener");
+        let direccion = listener.local_addr().expect("addr");
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        let empresa = Uuid::new_v4().to_string();
+        let reporte = analytics_service::reportes::crear(
+            &db,
+            &empresa,
+            &Uuid::new_v4().to_string(),
+            analytics_service::reportes::NuevoReporte {
+                nombre: "Webhook".to_string(),
+                tipo: "analitica".to_string(),
+                formato: "json".to_string(),
+                frecuencia: "diaria".to_string(),
+                destino: format!("http://{direccion}/webhook"),
+                proxima_ejecucion: chrono::Utc::now().to_rfc3339(),
+                negocio_id: None,
+            },
+        )
         .await
-        .expect("listener");
-    let direccion = listener.local_addr().expect("addr");
-    tokio::spawn(async move {
-        let _ = axum::serve(listener, app).await;
-    });
-    let empresa = Uuid::new_v4().to_string();
-    let reporte = analytics_service::reportes::crear(
-        &db,
-        &empresa,
-        &Uuid::new_v4().to_string(),
-        analytics_service::reportes::NuevoReporte {
-            nombre: "Webhook".to_string(),
-            tipo: "analitica".to_string(),
-            formato: "json".to_string(),
-            frecuencia: "diaria".to_string(),
-            destino: format!("http://{direccion}/webhook"),
-            proxima_ejecucion: chrono::Utc::now().to_rfc3339(),
-            negocio_id: None,
-        },
-    )
-    .await
-    .expect("reporte");
-    let id = reporte["id"].as_str().expect("id").to_string();
-    let ejecucion = analytics_service::reportes::ejecutar(&db, &empresa, &id)
+        .expect("reporte");
+        let id = reporte["id"].as_str().expect("id").to_string();
+        let ejecucion = analytics_service::reportes::ejecutar(&db, &empresa, &id)
+            .await
+            .expect("ejecutar");
+        assert_eq!(ejecucion["entrega_estado"], "entregado");
+        assert_eq!(recibido.lock().await.len(), 1);
+        let guardado: String = sqlx::query_scalar(
+            "SELECT entrega_estado FROM analytics.reporte_ejecuciones WHERE id = $1::uuid",
+        )
+        .bind(ejecucion["id"].as_str().expect("id"))
+        .fetch_one(&pool)
         .await
-        .expect("ejecutar");
-    assert_eq!(ejecucion["entrega_estado"], "entregado");
-    assert_eq!(recibido.lock().await.len(), 1);
-    let guardado: String = sqlx::query_scalar(
-        "SELECT entrega_estado FROM analytics.reporte_ejecuciones WHERE id = $1::uuid",
-    )
-    .bind(ejecucion["id"].as_str().expect("id"))
-    .fetch_one(&pool)
+        .expect("estado");
+        assert_eq!(guardado, "entregado");
+    })
     .await
-    .expect("estado");
-    assert_eq!(guardado, "entregado");
+}
+
+fn __core_engine_contexto_pruebas() -> analytics_service::logs::ContextoCorrelacion {
+    analytics_service::logs::ContextoCorrelacion {
+        request_id: "pruebas".to_string(),
+        servicio: "pruebas".to_string(),
+        usuario_id: Some("00000000-0000-0000-0000-000000000000".to_string()),
+        rol: Some("super_admin".to_string()),
+        tenant_id: None,
+        negocio_id: None,
+    }
+}
+
+async fn __core_engine_en_contexto<F, T>(futuro: F) -> T
+where
+    F: std::future::Future<Output = T>,
+{
+    analytics_service::logs::ejecutar_con_contexto(__core_engine_contexto_pruebas(), futuro).await
 }

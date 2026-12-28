@@ -75,7 +75,7 @@ pub async fn listar(
     headers: HeaderMap,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Response, ApiError> {
-    actor(&headers)?.exigir_roles(&["super_admin", "admin", "empresario"], &[])?;
+    actor(&headers)?.exigir_roles(&["super_admin", "platform_admin", "empresario"], &[])?;
     let vertical = query
         .get("vertical_id")
         .map(|valor| valor.trim().to_lowercase())
@@ -93,7 +93,7 @@ pub async fn listar_modelos(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    actor(&headers)?.exigir_roles(&["super_admin", "admin", "empresario"], &[])?;
+    actor(&headers)?.exigir_roles(&["super_admin", "platform_admin", "empresario"], &[])?;
     let modelos: Vec<ModeloOperacion> = state.servicios()?.packs.listar_modelos().await?;
     ok(valores(modelos)?)
 }
@@ -103,7 +103,7 @@ pub async fn listar_verticales(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    actor(&headers)?.exigir_roles(&["super_admin", "admin", "empresario"], &[])?;
+    actor(&headers)?.exigir_roles(&["super_admin", "platform_admin", "empresario"], &[])?;
     let verticales: Vec<VerticalOperacion> = state.servicios()?.packs.listar_verticales().await?;
     ok(valores(verticales)?)
 }
@@ -115,7 +115,7 @@ pub async fn crear_modelo(
     Cuerpo(dto): Cuerpo,
 ) -> Result<Response, ApiError> {
     validar(MODELO, &dto)?;
-    actor(&headers)?.exigir_roles(&["super_admin", "admin"], &[])?;
+    actor(&headers)?.exigir_roles(&["super_admin", "platform_admin"], &[])?;
     let modelo = state
         .servicios()?
         .packs
@@ -141,7 +141,7 @@ pub async fn crear(
     Cuerpo(dto): Cuerpo,
 ) -> Result<Response, ApiError> {
     validar(PACK, &dto)?;
-    actor(&headers)?.exigir_roles(&["super_admin", "admin"], &[])?;
+    actor(&headers)?.exigir_roles(&["super_admin", "platform_admin"], &[])?;
     let modelos = items(&dto, "modelos")?;
     let capacidades = items(&dto, "capacidades")?;
     let regiones = regiones_input(&dto)?;
@@ -198,7 +198,7 @@ pub async fn regiones_listar(
     headers: HeaderMap,
     Path((codigo, version)): Path<(String, i32)>,
 ) -> Result<Response, ApiError> {
-    actor(&headers)?.exigir_roles(&["super_admin", "admin", "empresario"], &[])?;
+    actor(&headers)?.exigir_roles(&["super_admin", "platform_admin", "empresario"], &[])?;
     let regiones = state
         .servicios()?
         .packs
@@ -214,7 +214,7 @@ pub async fn regiones_guardar(
     Path((codigo, version)): Path<(String, i32)>,
     Cuerpo(dto): Cuerpo,
 ) -> Result<Response, ApiError> {
-    actor(&headers)?.exigir_roles(&["super_admin", "admin"], &[])?;
+    actor(&headers)?.exigir_roles(&["super_admin", "platform_admin"], &[])?;
     let regiones = regiones_input(&dto)?;
     let pack = state
         .servicios()?
@@ -230,7 +230,7 @@ pub async fn obtener(
     headers: HeaderMap,
     Path((codigo, version)): Path<(String, i64)>,
 ) -> Result<Response, ApiError> {
-    actor(&headers)?.exigir_roles(&["super_admin", "admin", "empresario"], &[])?;
+    actor(&headers)?.exigir_roles(&["super_admin", "platform_admin", "empresario"], &[])?;
     let pack: Pack = state
         .servicios()?
         .packs

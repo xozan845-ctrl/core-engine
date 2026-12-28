@@ -12,7 +12,7 @@ use std::time::Duration;
 
 pub const ROLES: [&str; 9] = [
     "super_admin",
-    "admin",
+    "platform_admin",
     "empresario",
     "vendedor",
     "comprador",
@@ -25,7 +25,7 @@ pub const ROLES: [&str; 9] = [
 /// Roles con acceso a la agenda (equivalente a `ROLES_AGENDA`).
 pub const ROLES_AGENDA: [&str; 7] = [
     "super_admin",
-    "admin",
+    "platform_admin",
     "empresario",
     "logistica",
     "coordinador",
@@ -232,7 +232,7 @@ pub async fn exigir_capacidad(
     usuario: &UsuarioContexto,
     requeridas: &[&str],
 ) -> Result<(), ApiError> {
-    if matches!(usuario.rol.as_str(), "super_admin" | "admin") {
+    if matches!(usuario.rol.as_str(), "super_admin" | "platform_admin") {
         return Ok(());
     }
     let Some(tenant) = usuario.tenant_id.as_deref() else {
@@ -537,7 +537,9 @@ mod tests {
             ("x-user-rol", "hacker"),
         ]))
         .is_none());
-        assert!(UsuarioContexto::desde_headers(&headers(&[("x-user-rol", "admin")])).is_none());
+        assert!(
+            UsuarioContexto::desde_headers(&headers(&[("x-user-rol", "platform_admin")])).is_none()
+        );
     }
 
     #[test]

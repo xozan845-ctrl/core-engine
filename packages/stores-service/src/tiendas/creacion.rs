@@ -15,15 +15,19 @@ impl Tiendas {
     ) -> Result<Value, ApiError> {
         let negocio_id = match negocio_id {
             Some(id) => Some(id.to_string()),
-            None => sqlx::query_scalar(
-                "SELECT id FROM identity.negocios
-                  WHERE empresa_id = $1::uuid AND es_predeterminado LIMIT 1",
-            )
-            .bind(empresa_id)
-            .fetch_optional(self.db.pool())
-            .await
-            .map_err(crate::db::interno)?
-            .map(|id: Uuid| id.to_string()),
+            None => {
+                let mut tx = self.db.transaccion().await.map_err(crate::db::interno)?;
+                let id = sqlx::query_scalar(
+                    "SELECT id FROM identity.negocios
+                      WHERE empresa_id = $1::uuid AND es_predeterminado LIMIT 1",
+                )
+                .bind(empresa_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(crate::db::interno)?;
+                tx.commit().await.map_err(crate::db::interno)?;
+                id.map(|id: Uuid| id.to_string())
+            }
         };
         let nombre_final = nombre.trim();
         let longitud = nombre_final.chars().count();
@@ -40,12 +44,15 @@ impl Tiendas {
         };
         let max_intentos = if slug_explicito.is_some() { 1 } else { 3 };
 
+        let mut __rls_tx_1 = self.db.transaccion().await.map_err(crate::db::interno)?;
+
         let existentes: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM stores.tiendas WHERE empresa_id = $1::uuid")
                 .bind(empresa_id)
-                .fetch_one(self.db.pool())
+                .fetch_one(&mut *__rls_tx_1)
                 .await
                 .map_err(crate::db::interno)?;
+        __rls_tx_1.commit().await.map_err(crate::db::interno)?;
         self.suscripciones
             .exigir_tienda_extra(empresa_id, existentes)
             .await?;

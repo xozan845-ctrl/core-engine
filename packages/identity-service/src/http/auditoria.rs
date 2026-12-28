@@ -54,7 +54,10 @@ pub async fn listar(
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Response, ApiError> {
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin", "empresario"], &["auditoria.leer"])?;
+    actor.exigir_roles(
+        &["super_admin", "platform_admin", "empresario"],
+        &["auditoria.leer"],
+    )?;
     let negocio = actor
         .negocio_id
         .clone()

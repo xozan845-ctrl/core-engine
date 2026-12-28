@@ -78,16 +78,24 @@ pub fn iniciar_vistas(db: Arc<Db>, metrics: Arc<Metrics>) -> tokio::task::JoinHa
 }
 
 pub async fn refrescar_vistas(db: &Db) -> Result<(), sqlx::Error> {
+    let mut __rls_tx_1 = db.transaccion_servicio().await?;
+
     sqlx::query("REFRESH MATERIALIZED VIEW CONCURRENTLY intelligence.mv_resumen_ejecutivo")
-        .execute(db.pool())
+        .execute(&mut *__rls_tx_1)
         .await?;
+    __rls_tx_1.commit().await?;
+    let mut __rls_tx_2 = db.transaccion_servicio().await?;
+
     sqlx::query("REFRESH MATERIALIZED VIEW CONCURRENTLY intelligence.mv_tendencias")
-        .execute(db.pool())
+        .execute(&mut *__rls_tx_2)
         .await?;
+    __rls_tx_2.commit().await?;
     Ok(())
 }
 
 async fn features_sku(db: &Db) -> Result<(), sqlx::Error> {
+    let mut __rls_tx_3 = db.transaccion_servicio().await?;
+
     sqlx::query(
         "INSERT INTO intelligence.feature_store (entity_type, entity_id, feature_name, feature_value, computed_at)
          SELECT 'sku', sku, 'ventas_avg_7d', ROUND(AVG(total_diario)::NUMERIC, 4), NOW()
@@ -101,8 +109,11 @@ async fn features_sku(db: &Db) -> Result<(), sqlx::Error> {
          ON CONFLICT (entity_type, entity_id, feature_name)
          DO UPDATE SET feature_value = EXCLUDED.feature_value, computed_at = NOW()",
     )
-    .execute(db.pool())
+    .execute(&mut *__rls_tx_3)
     .await?;
+    __rls_tx_3.commit().await?;
+
+    let mut __rls_tx_4 = db.transaccion_servicio().await?;
 
     sqlx::query(
         "INSERT INTO intelligence.feature_store (entity_type, entity_id, feature_name, feature_value, computed_at)
@@ -118,12 +129,15 @@ async fn features_sku(db: &Db) -> Result<(), sqlx::Error> {
          ON CONFLICT (entity_type, entity_id, feature_name)
          DO UPDATE SET feature_value = EXCLUDED.feature_value, computed_at = NOW()",
     )
-    .execute(db.pool())
+    .execute(&mut *__rls_tx_4)
     .await?;
+    __rls_tx_4.commit().await?;
     Ok(())
 }
 
 async fn features_vendedor(db: &Db) -> Result<(), sqlx::Error> {
+    let mut __rls_tx_5 = db.transaccion_servicio().await?;
+
     sqlx::query(
         "INSERT INTO intelligence.feature_store (entity_type, entity_id, feature_name, feature_value, computed_at)
          SELECT 'vendedor', vendedor_id::TEXT, 'tasa_efectividad',
@@ -132,8 +146,11 @@ async fn features_vendedor(db: &Db) -> Result<(), sqlx::Error> {
          ON CONFLICT (entity_type, entity_id, feature_name)
          DO UPDATE SET feature_value = EXCLUDED.feature_value, computed_at = NOW()",
     )
-    .execute(db.pool())
+    .execute(&mut *__rls_tx_5)
     .await?;
+    __rls_tx_5.commit().await?;
+
+    let mut __rls_tx_6 = db.transaccion_servicio().await?;
 
     sqlx::query(
         "INSERT INTO intelligence.feature_store (entity_type, entity_id, feature_name, feature_value, computed_at)
@@ -148,12 +165,15 @@ async fn features_vendedor(db: &Db) -> Result<(), sqlx::Error> {
          ON CONFLICT (entity_type, entity_id, feature_name)
          DO UPDATE SET feature_value = EXCLUDED.feature_value, computed_at = NOW()",
     )
-    .execute(db.pool())
+    .execute(&mut *__rls_tx_6)
     .await?;
+    __rls_tx_6.commit().await?;
     Ok(())
 }
 
 async fn features_zona(db: &Db) -> Result<(), sqlx::Error> {
+    let mut __rls_tx_7 = db.transaccion_servicio().await?;
+
     sqlx::query(
         "INSERT INTO intelligence.feature_store (entity_type, entity_id, feature_name, feature_value, computed_at)
          SELECT 'zona',
@@ -168,8 +188,9 @@ async fn features_zona(db: &Db) -> Result<(), sqlx::Error> {
          ON CONFLICT (entity_type, entity_id, feature_name)
          DO UPDATE SET feature_value = EXCLUDED.feature_value, computed_at = NOW()",
     )
-    .execute(db.pool())
+    .execute(&mut *__rls_tx_7)
     .await?;
+    __rls_tx_7.commit().await?;
     Ok(())
 }
 

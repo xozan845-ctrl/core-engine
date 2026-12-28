@@ -3,14 +3,16 @@ use super::*;
 
 impl Tributacion {
     pub async fn jurisdiccion_activa(&self) -> Result<Option<Jurisdiccion>, ApiError> {
+        let mut tx = self.db.transaccion().await.map_err(error_db)?;
         let fila = sqlx::query(&format!(
             "SELECT {COLUMNAS_JURISDICCION}
                FROM finance.jurisdicciones WHERE activa
               ORDER BY codigo_pais LIMIT 1"
         ))
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *tx)
         .await
         .map_err(error_db)?;
+        tx.commit().await.map_err(error_db)?;
         Ok(fila.as_ref().map(jurisdiccion_de_fila))
     }
 
@@ -21,6 +23,7 @@ impl Tributacion {
         empresa_id: &str,
         negocio_id: Option<&str>,
     ) -> Result<Option<Jurisdiccion>, ApiError> {
+        let mut tx = self.db.transaccion().await.map_err(error_db)?;
         let fila = sqlx::query(&format!(
             "SELECT {}
                FROM finance.configuracion_fiscal c
@@ -33,10 +36,11 @@ impl Tributacion {
         ))
         .bind(empresa_id)
         .bind(negocio_id)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *tx)
         .await
         .map_err(error_db)?;
         if let Some(fila) = fila {
+            tx.commit().await.map_err(error_db)?;
             return Ok(Some(jurisdiccion_de_fila(&fila)));
         }
 
@@ -52,9 +56,10 @@ impl Tributacion {
             columnas_jurisdiccion("j")
         ))
         .bind(empresa_id)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *tx)
         .await
         .map_err(error_db)?;
+        tx.commit().await.map_err(error_db)?;
         match region {
             Some(fila) => Ok(Some(jurisdiccion_de_fila(&fila))),
             None => self.jurisdiccion_activa().await,
@@ -62,13 +67,15 @@ impl Tributacion {
     }
 
     pub async fn listar_jurisdicciones(&self) -> Result<Vec<Jurisdiccion>, ApiError> {
+        let mut tx = self.db.transaccion().await.map_err(error_db)?;
         let filas = sqlx::query(&format!(
             "SELECT {COLUMNAS_JURISDICCION}
                FROM finance.jurisdicciones ORDER BY codigo_pais"
         ))
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *tx)
         .await
         .map_err(error_db)?;
+        tx.commit().await.map_err(error_db)?;
         Ok(filas.iter().map(jurisdiccion_de_fila).collect())
     }
 
@@ -90,6 +97,7 @@ impl Tributacion {
                 ])));
             }
         }
+        let mut tx = self.db.transaccion().await.map_err(error_db)?;
         if let Some(default) = dto.tasa_default_codigo.as_deref() {
             let existe = sqlx::query(
                 "SELECT 1 FROM finance.tasas_impuesto
@@ -97,7 +105,7 @@ impl Tributacion {
             )
             .bind(&codigo)
             .bind(default.trim().to_uppercase())
-            .fetch_optional(self.db.pool())
+            .fetch_optional(&mut *tx)
             .await
             .map_err(error_db)?;
             if existe.is_none() {
@@ -145,7 +153,7 @@ impl Tributacion {
         .bind(dto.documento_fiscal.map(sqlx::types::Json))
         .bind(dto.perfil.map(sqlx::types::Json))
         .bind(dto.leyes.map(sqlx::types::Json))
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *tx)
         .await
         .map_err(error_db)?
         .ok_or_else(|| ApiError::no_encontrado("Jurisdiccion", &codigo))?;
@@ -157,10 +165,11 @@ impl Tributacion {
             )
             .bind(&codigo)
             .bind(valor as f64 / 1000.0)
-            .execute(self.db.pool())
+            .execute(&mut *tx)
             .await
             .map_err(error_db)?;
         }
+        tx.commit().await.map_err(error_db)?;
         Ok(jurisdiccion_de_fila(&fila))
     }
 
@@ -169,6 +178,7 @@ impl Tributacion {
         &self,
         jurisdiccion: Option<&str>,
     ) -> Result<Vec<TasaImpuesto>, ApiError> {
+        let mut tx = self.db.transaccion().await.map_err(error_db)?;
         let filas = sqlx::query(
             "SELECT codigo, nombre, tasa, exenta, activa
                FROM finance.tasas_impuesto
@@ -177,9 +187,10 @@ impl Tributacion {
               ORDER BY tasa DESC, codigo",
         )
         .bind(jurisdiccion)
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *tx)
         .await
         .map_err(error_db)?;
+        tx.commit().await.map_err(error_db)?;
         Ok(filas.iter().map(tasa_de_fila).collect())
     }
 
@@ -199,20 +210,19 @@ impl Tributacion {
                 {"campo": "jurisdiccion", "restricciones": ["isString"]}
             ])));
         }
+        let mut tx = self.db.transaccion().await.map_err(error_db)?;
         let region = sqlx::query(
             "SELECT tasa_default_codigo FROM finance.jurisdicciones
               WHERE codigo_pais = $1",
         )
         .bind(&codigo_region)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *tx)
         .await
         .map_err(error_db)?
         .ok_or_else(|| ApiError::no_encontrado("Jurisdiccion", &codigo_region))?;
         let default_actual: String = region
             .try_get("tasa_default_codigo")
             .unwrap_or_else(|_| "GENERAL".to_string());
-
-        let mut tx = self.db.transaccion().await.map_err(error_db)?;
         let mut activos = std::collections::HashSet::new();
         let mut general_tasa = None;
         for tasa in &tasas {
@@ -341,6 +351,7 @@ impl Tributacion {
                 ));
             }
         }
+        let mut tx = self.db.transaccion().await.map_err(error_db)?;
         let fila = sqlx::query(&format!(
             "INSERT INTO finance.jurisdicciones
                (codigo_pais, nombre, moneda, simbolo_moneda, tasa_iva, tasa_ir,
@@ -380,7 +391,7 @@ impl Tributacion {
                 .map(|valor| valor as f64 / 1000.0),
         )
         .bind(datos.retencion_codigo)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *tx)
         .await
         .map_err(|error| {
             if es_violacion_unicidad(&error) {
@@ -400,9 +411,10 @@ impl Tributacion {
         )
         .bind(&creada.codigo_pais)
         .bind(creada.tasa_iva)
-        .execute(self.db.pool())
+        .execute(&mut *tx)
         .await
         .map_err(error_db)?;
+        tx.commit().await.map_err(error_db)?;
         Ok(creada)
     }
 

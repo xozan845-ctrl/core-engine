@@ -47,7 +47,7 @@ impl Outbox {
         rabbit: &Rabbit,
         metrics: &Metrics,
     ) -> Result<(), crate::errors::ApiError> {
-        let mut tx = db.transaccion().await.map_err(error_db)?;
+        let mut tx = db.transaccion_servicio().await.map_err(error_db)?;
 
         let sql_conteo = format!(
             "SELECT COUNT(*)::bigint FROM {} WHERE estado = 'pendiente'",

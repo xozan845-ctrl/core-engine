@@ -137,7 +137,14 @@ async fn moderar(
     Path(id): Path<String>,
     Cuerpo(dto): Cuerpo,
 ) -> Result<Response, ApiError> {
-    autorizar(&state, &headers, &["super_admin", "admin"], &[], &[]).await?;
+    autorizar(
+        &state,
+        &headers,
+        &["super_admin", "platform_admin"],
+        &[],
+        &[],
+    )
+    .await?;
     validar(MODERAR, &dto)?;
     let estado = dto.get("estado").and_then(Value::as_str).unwrap_or("");
     ok(state.resenas()?.moderar(&id, estado).await?)
