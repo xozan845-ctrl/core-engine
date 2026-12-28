@@ -105,7 +105,11 @@ impl Tiendas {
         &self,
         identificador: &str,
     ) -> Result<Option<Value>, ApiError> {
-        let mut tx = self.db.transaccion().await.map_err(crate::db::interno)?;
+        let mut tx = self
+            .db
+            .transaccion_publica()
+            .await
+            .map_err(crate::db::interno)?;
         let fila = if slug::es_uuid(identificador) {
             sqlx::query("SELECT t.*, true AS es_actual FROM stores.tiendas t WHERE t.id = $1::uuid")
                 .bind(identificador)

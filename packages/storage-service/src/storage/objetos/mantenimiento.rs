@@ -9,7 +9,7 @@ impl Objetos {
     ) -> Result<(), ApiError> {
         let fila = self.obtener_fila(tenant_id, id).await?;
         if let Some(usuario) = usuario {
-            if usuario.rol != "admin" {
+            if usuario.rol != "platform_admin" {
                 if let Some(autor) = &fila.subido_por {
                     if autor != &usuario.user_id {
                         return Err(ApiError::acceso_denegado(
@@ -66,17 +66,22 @@ impl Objetos {
     pub async fn exportar_tenant(&self, tenant_id: &str) -> Result<Value, ApiError> {
         const LIMITE_BYTES: i64 = 5 * 1024 * 1024;
         let tenant_uuid = Uuid::parse_str(tenant_id).map_err(|_| ApiError::interno())?;
+        let mut __rls_tx_1 = self.db.transaccion().await.map_err(error_db)?;
+
         let objetos: Value = sqlx::query_scalar(
             "SELECT COALESCE(jsonb_agg(to_jsonb(o) ORDER BY o.creado_en), '[]'::jsonb)
                FROM storage.objetos o
               WHERE o.tenant_id = $1 AND o.estado <> 'eliminado'",
         )
         .bind(tenant_uuid)
-        .fetch_one(self.db.pool())
+        .fetch_one(&mut *__rls_tx_1)
         .await
         .map_err(error_db)?;
+        __rls_tx_1.commit().await.map_err(error_db)?;
         let objetos = objetos.as_array().cloned().unwrap_or_default();
         let mut salida = Vec::with_capacity(objetos.len());
+        let mut __rls_tx_2 = self.db.transaccion().await.map_err(error_db)?;
+
         for mut objeto in objetos {
             let id = objeto
                 .get("id")
@@ -118,9 +123,10 @@ impl Objetos {
                FROM storage.buckets b WHERE b.tenant_id = $1",
         )
         .bind(tenant_uuid)
-        .fetch_one(self.db.pool())
+        .fetch_one(&mut *__rls_tx_2)
         .await
         .map_err(error_db)?;
+        __rls_tx_2.commit().await.map_err(error_db)?;
         Ok(json!({
             "bucket": bucket,
             "objetos": salida,
@@ -133,14 +139,17 @@ impl Objetos {
     /// Idempotente: los objetos ya eliminados se omiten.
     pub async fn purgar_tenant(&self, tenant_id: &str) -> Result<Value, ApiError> {
         let tenant_uuid = Uuid::parse_str(tenant_id).map_err(|_| ApiError::interno())?;
+        let mut __rls_tx_3 = self.db.transaccion().await.map_err(error_db)?;
+
         let filas = sqlx::query(&format!(
             "SELECT {COLUMNAS} FROM storage.objetos
               WHERE tenant_id = $1 AND estado <> 'eliminado'"
         ))
         .bind(tenant_uuid)
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_3)
         .await
         .map_err(error_db)?;
+        __rls_tx_3.commit().await.map_err(error_db)?;
         if filas.is_empty() {
             return Ok(json!({ "objetos": 0, "bytes": 0, "eliminados": 0, "errores": 0 }));
         }

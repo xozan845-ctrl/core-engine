@@ -34,7 +34,7 @@ async fn crear(
 ) -> Result<Response, ApiError> {
     let usuario = autorizar(
         &headers,
-        &["super_admin", "admin", "empresario", "comprador"],
+        &["super_admin", "platform_admin", "empresario", "comprador"],
         &[],
     )?;
     let input: CrearDevolucionInput =
@@ -53,7 +53,7 @@ async fn listar(
 ) -> Result<Response, ApiError> {
     let usuario = autorizar(
         &headers,
-        &["super_admin", "admin", "empresario", "comprador"],
+        &["super_admin", "platform_admin", "empresario", "comprador"],
         &[],
     )?;
     let devoluciones = state
@@ -68,7 +68,7 @@ async fn aprobar(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
-    let usuario = autorizar(&headers, &["super_admin", "admin"], &[])?;
+    let usuario = autorizar(&headers, &["super_admin", "platform_admin"], &[])?;
     let devolucion = state.devoluciones()?.aprobar(&id, &usuario).await?;
     ok(serde_json::to_value(devolucion).map_err(|_| ApiError::interno())?)
 }
@@ -78,7 +78,7 @@ async fn recibir(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
-    let usuario = autorizar(&headers, &["super_admin", "admin"], &[])?;
+    let usuario = autorizar(&headers, &["super_admin", "platform_admin"], &[])?;
     let devolucion = state.devoluciones()?.recibir(&id, &usuario).await?;
     ok(serde_json::to_value(devolucion).map_err(|_| ApiError::interno())?)
 }
@@ -88,7 +88,7 @@ async fn rechazar(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
-    let usuario = autorizar(&headers, &["super_admin", "admin"], &[])?;
+    let usuario = autorizar(&headers, &["super_admin", "platform_admin"], &[])?;
     let devolucion = state.devoluciones()?.rechazar(&id, &usuario).await?;
     ok(serde_json::to_value(devolucion).map_err(|_| ApiError::interno())?)
 }
@@ -98,7 +98,7 @@ async fn reembolsar(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
-    let usuario = autorizar(&headers, &["super_admin", "admin"], &[])?;
+    let usuario = autorizar(&headers, &["super_admin", "platform_admin"], &[])?;
     let devolucion = state
         .devoluciones()?
         .reembolsar_devolucion(&id, &usuario)
@@ -111,7 +111,7 @@ async fn nota_credito(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
-    let usuario = autorizar(&headers, &["super_admin", "admin"], &[])?;
+    let usuario = autorizar(&headers, &["super_admin", "platform_admin"], &[])?;
     let devolucion = state
         .devoluciones()?
         .emitir_nota_credito(&id, &usuario)

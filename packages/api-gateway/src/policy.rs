@@ -7,7 +7,7 @@ use regex::Regex;
 use std::sync::OnceLock;
 
 pub const SUPER_ADMIN: &str = "super_admin";
-pub const ADMIN: &str = "admin";
+pub const PLATFORM_ADMIN: &str = "platform_admin";
 pub const EMPRESARIO: &str = "empresario";
 pub const VENDEDOR: &str = "vendedor";
 pub const COMPRADOR: &str = "comprador";
@@ -18,7 +18,7 @@ pub const OPERATIVO: &str = "operativo";
 
 pub const ROLES: [&str; 9] = [
     SUPER_ADMIN,
-    ADMIN,
+    PLATFORM_ADMIN,
     EMPRESARIO,
     VENDEDOR,
     COMPRADOR,
@@ -29,7 +29,7 @@ pub const ROLES: [&str; 9] = [
 ];
 pub const ROLES_LOGISTICA: [&str; 6] = [
     EMPRESARIO,
-    ADMIN,
+    PLATFORM_ADMIN,
     LOGISTICA,
     COORDINADOR,
     SUPERVISOR,
@@ -69,61 +69,61 @@ pub fn politicas() -> &'static [Politica] {
             p(r"^/api/v2/pagos/(tilopay|pagadito)/webhook$", &["POST"], None),
             p(r"^/api/v2/auth/mfa(/|$)", &["POST"], Some(todos.clone())),
             p(r"^/api/v2/auth/sesiones(/|$)", &["GET", "DELETE"], Some(todos.clone())),
-            p(r"^/api/v2/packs(/|$)", &["GET"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
-            p(r"^/api/v2/packs/[^/]+/[^/]+/regiones$", &["PUT"], Some(vec![SUPER_ADMIN, ADMIN])),
-            p(r"^/api/v2/packs$", &["POST"], Some(vec![SUPER_ADMIN, ADMIN])),
+            p(r"^/api/v2/packs(/|$)", &["GET"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
+            p(r"^/api/v2/packs/[^/]+/[^/]+/regiones$", &["PUT"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN])),
+            p(r"^/api/v2/packs$", &["POST"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN])),
             p(
                 r"^/api/v2/regiones-tributarias$",
                 &["GET"],
-                Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO, VENDEDOR]),
+                Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO, VENDEDOR]),
             ),
-            p(r"^/api/v2/packs/(modelos-operacion|verticales)(/|$)", &["GET"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
+            p(r"^/api/v2/packs/(modelos-operacion|verticales)(/|$)", &["GET"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
             // ADR-0059: POST /packs/verticales está retirado; solo queda el alta de modelos.
-            p(r"^/api/v2/packs/modelos-operacion(/|$)", &["POST"], Some(vec![SUPER_ADMIN, ADMIN])),
+            p(r"^/api/v2/packs/modelos-operacion(/|$)", &["POST"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN])),
             p(r"^/api/v2/configuracion/sitio$", &["GET"], None),
-            p(r"^/api/v2/configuracion/sitio$", &["PATCH"], Some(vec![SUPER_ADMIN, ADMIN])),
-            p(r"^/api/v2/catalog/items(/|$)", &["*"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
-            p(r"^/api/v2/catalog/(configuracion-inventario|escanear|combos|inventario)(/|$)", &["*"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
-            p(r"^/api/v2/catalog/(listas-precio|promociones)(/|$)", &["*"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
-            p(r"^/api/v2/catalog/series(/|$)", &["*"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
-            p(r"^/api/v2/catalog/items/[^/]+/(precio|escalas|tarifas|cotizacion)(/|$)", &["*"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
+            p(r"^/api/v2/configuracion/sitio$", &["PATCH"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN])),
+            p(r"^/api/v2/catalog/items(/|$)", &["*"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
+            p(r"^/api/v2/catalog/(configuracion-inventario|escanear|combos|inventario)(/|$)", &["*"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
+            p(r"^/api/v2/catalog/(listas-precio|promociones)(/|$)", &["*"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
+            p(r"^/api/v2/catalog/series(/|$)", &["*"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
+            p(r"^/api/v2/catalog/items/[^/]+/(precio|escalas|tarifas|cotizacion)(/|$)", &["*"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
             p(r"^/api/v2/tiendas/[^/]+/slug$", &["PATCH"], Some(vec![VENDEDOR, EMPRESARIO])),
-            p(r"^/api/v2/tiendas/[^/]+/logo$", &["PATCH"], Some(vec![SUPER_ADMIN, ADMIN, VENDEDOR, EMPRESARIO])),
-            p(r"^/api/v2/tiendas/[^/]+/background$", &["PATCH"], Some(vec![SUPER_ADMIN, ADMIN, VENDEDOR, EMPRESARIO])),
-            p(r"^/api/v2/tiendas/[^/]+/personalizacion$", &["PATCH"], Some(vec![SUPER_ADMIN, ADMIN, VENDEDOR, EMPRESARIO])),
-            p(r"^/api/v2/tiendas/[^/]+/contenido$", &["PATCH"], Some(vec![SUPER_ADMIN, ADMIN, VENDEDOR, EMPRESARIO])),
+            p(r"^/api/v2/tiendas/[^/]+/logo$", &["PATCH"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, VENDEDOR, EMPRESARIO])),
+            p(r"^/api/v2/tiendas/[^/]+/background$", &["PATCH"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, VENDEDOR, EMPRESARIO])),
+            p(r"^/api/v2/tiendas/[^/]+/personalizacion$", &["PATCH"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, VENDEDOR, EMPRESARIO])),
+            p(r"^/api/v2/tiendas/[^/]+/contenido$", &["PATCH"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, VENDEDOR, EMPRESARIO])),
             p(r"^/api/v2/tiendas/[^/]+/tema\.css$", &["GET"], None),
             p(r"^/api/v2/tiendas/[^/]+$", &["GET"], None),
-            p(r"^/api/v2/tiendas/[^/]+$", &["PATCH"], Some(vec![SUPER_ADMIN, ADMIN, VENDEDOR, EMPRESARIO])),
-            p(r"^/api/v2/usuarios/[^/]+/avatar$", &["PATCH"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO, VENDEDOR])),
-            p(r"^/api/v2/usuarios/[^/]+$", &["GET"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO, VENDEDOR])),
-            p(r"^/api/v2/usuarios(/|$)", &["*"], Some(vec![SUPER_ADMIN, ADMIN])),
-            p(r"^/api/v2/auth/crear-usuario$", &["POST"], Some(vec![SUPER_ADMIN, ADMIN])),
+            p(r"^/api/v2/tiendas/[^/]+$", &["PATCH"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, VENDEDOR, EMPRESARIO])),
+            p(r"^/api/v2/usuarios/[^/]+/avatar$", &["PATCH"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO, VENDEDOR])),
+            p(r"^/api/v2/usuarios/[^/]+$", &["GET"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO, VENDEDOR])),
+            p(r"^/api/v2/usuarios(/|$)", &["*"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN])),
+            p(r"^/api/v2/auth/crear-usuario$", &["POST"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN])),
             p(r"^/api/v2/empresas$", &["POST"], Some(vec![EMPRESARIO])),
-            p(r"^/api/v2/empresas/[^/]+/partes(/|$)", &["GET", "POST", "PATCH", "DELETE"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
-            p(r"^/api/v2/empresas/[^/]+/extensiones(/|$)", &["GET", "POST", "PATCH", "PUT", "DELETE"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
+            p(r"^/api/v2/empresas/[^/]+/partes(/|$)", &["GET", "POST", "PATCH", "DELETE"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
+            p(r"^/api/v2/empresas/[^/]+/extensiones(/|$)", &["GET", "POST", "PATCH", "PUT", "DELETE"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
             p(r"^/api/v2/empresas/[^/]+/logistica$", &["PATCH"], Some(vec![EMPRESARIO])),
-            p(r"^/api/v2/empresas/[^/]+/perfil$", &["PATCH"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
-            p(r"^/api/v2/admin/proveedores-pago(/|$)", &["GET", "POST", "PATCH"], Some(vec![SUPER_ADMIN, ADMIN])),
-            p(r"^/api/v2/empresas/[^/]+/configuracion-pagos$", &["GET", "PUT"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
-            p(r"^/api/v2/empresas/[^/]+/estado$", &["PATCH"], Some(vec![SUPER_ADMIN, ADMIN])),
-            p(r"^/api/v2/empresas/[^/]+/exportacion$", &["GET"], Some(vec![SUPER_ADMIN, ADMIN])),
+            p(r"^/api/v2/empresas/[^/]+/perfil$", &["PATCH"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
+            p(r"^/api/v2/admin/proveedores-pago(/|$)", &["GET", "POST", "PATCH"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN])),
+            p(r"^/api/v2/empresas/[^/]+/configuracion-pagos$", &["GET", "PUT"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
+            p(r"^/api/v2/empresas/[^/]+/estado$", &["PATCH"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN])),
+            p(r"^/api/v2/empresas/[^/]+/exportacion$", &["GET"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN])),
             p(r"^/api/v2/empresas/[^/]+/eliminacion/purgar$", &["POST"], Some(vec![SUPER_ADMIN])),
-            p(r"^/api/v2/empresas/[^/]+/eliminacion$", &["GET", "POST", "DELETE"], Some(vec![SUPER_ADMIN, ADMIN])),
-            p(r"^/api/v2/empresas/[^/]+/tipo$", &["PATCH"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
+            p(r"^/api/v2/empresas/[^/]+/eliminacion$", &["GET", "POST", "DELETE"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN])),
+            p(r"^/api/v2/empresas/[^/]+/tipo$", &["PATCH"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
             p(r"^/api/v2/empresas/[^/]+/vendedores$", &["POST", "GET"], Some(vec![EMPRESARIO])),
             // El manifiesto de features es necesario para la navegación del
             // personal invitado; identity-service valida la membresía activa.
-            p(r"^/api/v2/empresas/[^/]+/features$", &["GET"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
-            p(r"^/api/v2/empresas/[^/]+/negocios/[^/]+/features$", &["GET"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
+            p(r"^/api/v2/empresas/[^/]+/features$", &["GET"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
+            p(r"^/api/v2/empresas/[^/]+/negocios/[^/]+/features$", &["GET"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
             // La capacidad fina por negocio se valida en identity-service.
             p(r"^/api/v2/empresas/[^/]+/negocios/[^/]+/capacidades(/|$)", &["GET", "PATCH"], Some(todos.clone())),
-            p(r"^/api/v2/empresas/[^/]+/negocios(/|$)", &["GET", "POST"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
-            p(r"^/api/v2/empresas/[^/]+/negocios/[^/]+/plantillas$", &["POST"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
-            p(r"^/api/v2/empresas/[^/]+/negocios/[^/]+/estado$", &["PATCH"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
-            p(r"^/api/v2/empresas/[^/]+/negocios/[^/]+$", &["PATCH"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
-            p(r"^/api/v2/negocios/plantillas$", &["GET"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
-            p(r"^/api/v2/empresas/[^/]+/personal/[^/]+/transferir$", &["POST"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
+            p(r"^/api/v2/empresas/[^/]+/negocios(/|$)", &["GET", "POST"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
+            p(r"^/api/v2/empresas/[^/]+/negocios/[^/]+/plantillas$", &["POST"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
+            p(r"^/api/v2/empresas/[^/]+/negocios/[^/]+/estado$", &["PATCH"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
+            p(r"^/api/v2/empresas/[^/]+/negocios/[^/]+$", &["PATCH"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
+            p(r"^/api/v2/negocios/plantillas$", &["GET"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
+            p(r"^/api/v2/empresas/[^/]+/personal/[^/]+/transferir$", &["POST"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
             p(r"^/api/v2/empresas/[^/]+/invitaciones/vendedores(/|$)", &["POST", "DELETE"], Some(vec![EMPRESARIO])),
             // La autorización fina de roles, puestos e invitaciones vive en
             // identity-service: un rol de negocio puede administrar su negocio
@@ -133,9 +133,9 @@ pub fn politicas() -> &'static [Politica] {
             p(r"^/api/v2/incorporaciones/[^/]+/aceptar$", &["POST"], None),
             p(r"^/api/v2/tienda/items/[^/]+/resenas$", &["GET"], None),
             p(r"^/api/v2/comprador/(resenas|favoritos)(/|$)", &["GET", "POST", "PATCH", "DELETE"], Some(vec![COMPRADOR])),
-            p(r"^/api/v2/admin/resenas/", &["PATCH"], Some(vec![SUPER_ADMIN, ADMIN])),
+            p(r"^/api/v2/admin/resenas/", &["PATCH"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN])),
             p(r"^/api/v2/empresas/[^/]+/slug$", &["PATCH"], Some(vec![EMPRESARIO])),
-            p(r"^/api/v2/empresas/", &["*"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO, VENDEDOR])),
+            p(r"^/api/v2/empresas/", &["*"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO, VENDEDOR])),
             p(r"^/api/v2/auth/me$", &["GET"], None),
             p(r"^/api/v2/auth/logout$", &["POST"], Some(todos.clone())),
             p(r"^/api/v2/auth/negocio-activo$", &["POST"], Some(todos.clone())),
@@ -145,72 +145,72 @@ pub fn politicas() -> &'static [Politica] {
             p(r"^/api/v2/vendedores/me/dispersion$", &["GET"], Some(vec![VENDEDOR])),
             p(r"^/api/v2/empresarios/me/liquidaciones$", &["GET"], Some(vec![EMPRESARIO])),
             p(r"^/api/v2/empresarios/me/dispersion$", &["GET"], Some(vec![EMPRESARIO])),
-            p(r"^/api/v2/admin/dispersion(/|$)", &["GET", "POST", "PATCH", "PUT"], Some(vec![SUPER_ADMIN, ADMIN])),
+            p(r"^/api/v2/admin/dispersion(/|$)", &["GET", "POST", "PATCH", "PUT"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN])),
             p(r"^/api/v2/empresarios/me/reportes/negocios$", &["GET"], Some(vec![EMPRESARIO])),
-            p(r"^/api/v2/analytics/plataforma$", &["GET"], Some(vec![SUPER_ADMIN, ADMIN])),
-            p(r"^/api/v2/analytics(/|$)", &["GET", "POST", "PATCH"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
-            p(r"^/api/v2/admin/notifications/webhooks(/|$)", &["GET", "POST", "PATCH", "DELETE"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
-            p(r"^/api/v2/admin/notifications(/|$)", &["GET", "PUT", "POST", "PATCH", "DELETE"], Some(vec![SUPER_ADMIN, ADMIN])),
+            p(r"^/api/v2/analytics/plataforma$", &["GET"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN])),
+            p(r"^/api/v2/analytics(/|$)", &["GET", "POST", "PATCH"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
+            p(r"^/api/v2/admin/notifications/webhooks(/|$)", &["GET", "POST", "PATCH", "DELETE"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
+            p(r"^/api/v2/admin/notifications(/|$)", &["GET", "PUT", "POST", "PATCH", "DELETE"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN])),
             p(r"^/api/v2/empresarios/me/ventas$", &["GET"], Some(vec![EMPRESARIO])),
             p(r"^/api/v2/empresarios/me/tiendas$", &["GET"], Some(vec![EMPRESARIO])),
             p(r"^/api/v2/empresarios/me/envios(/|$)", &["GET", "POST"], Some(vec![EMPRESARIO])),
-            p(r"^/api/v2/envios/[^/]+/estado$", &["PATCH"], Some(vec![SUPER_ADMIN, EMPRESARIO, ADMIN, LOGISTICA, COORDINADOR, SUPERVISOR, OPERATIVO])),
-            p(r"^/api/v2/envios/[^/]+/prueba-entrega$", &["POST"], Some(vec![SUPER_ADMIN, EMPRESARIO, ADMIN, LOGISTICA, COORDINADOR, SUPERVISOR, OPERATIVO])),
+            p(r"^/api/v2/envios/[^/]+/estado$", &["PATCH"], Some(vec![SUPER_ADMIN, EMPRESARIO, PLATFORM_ADMIN, LOGISTICA, COORDINADOR, SUPERVISOR, OPERATIVO])),
+            p(r"^/api/v2/envios/[^/]+/prueba-entrega$", &["POST"], Some(vec![SUPER_ADMIN, EMPRESARIO, PLATFORM_ADMIN, LOGISTICA, COORDINADOR, SUPERVISOR, OPERATIVO])),
             p(r"^/api/v2/vendedores/", &["GET", "POST", "PATCH", "PUT", "DELETE"], Some(vec![VENDEDOR, EMPRESARIO, COORDINADOR, SUPERVISOR, OPERATIVO])),
             p(r"^/api/v2/orders$", &["POST"], Some(vec![COMPRADOR])),
             p(r"^/api/v2/orders$", &["GET"], Some(vec![COMPRADOR])),
             p(r"^/api/v2/orders/cotizaciones$", &["POST"], Some(vec![EMPRESARIO, VENDEDOR])),
             p(r"^/api/v2/orders/vendedor$", &["POST"], Some(vec![EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
-            p(r"^/api/v2/orders/[^/]+/estado$", &["PATCH", "POST"], Some(vec![SUPER_ADMIN, EMPRESARIO, VENDEDOR, ADMIN, LOGISTICA])),
-            p(r"^/api/v2/orders/[^/]+/cotizacion/enviar$", &["POST"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO, VENDEDOR])),
+            p(r"^/api/v2/orders/[^/]+/estado$", &["PATCH", "POST"], Some(vec![SUPER_ADMIN, EMPRESARIO, VENDEDOR, PLATFORM_ADMIN, LOGISTICA])),
+            p(r"^/api/v2/orders/[^/]+/cotizacion/enviar$", &["POST"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO, VENDEDOR])),
             p(r"^/api/v2/orders/[^/]+/cotizacion/(aceptar|rechazar)$", &["POST"], Some(vec![COMPRADOR])),
-            p(r"^/api/v2/orders/admin/todas$", &["GET"], Some(vec![SUPER_ADMIN, ADMIN])),
+            p(r"^/api/v2/orders/admin/todas$", &["GET"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN])),
             p(r"^/api/v2/orders/vendedor/mis-ventas$", &["GET"], Some(vec![VENDEDOR])),
-            p(r"^/api/v2/orders/vendedor/comisiones$", &["GET"], Some(vec![SUPER_ADMIN, VENDEDOR, ADMIN])),
-            p(r"^/api/v2/orders/tienda/[^/]+$", &["GET"], Some(vec![SUPER_ADMIN, EMPRESARIO, VENDEDOR, ADMIN, COORDINADOR, SUPERVISOR, OPERATIVO])),
-            p(r"^/api/v2/orders/empresa/resumen$", &["GET"], Some(vec![SUPER_ADMIN, EMPRESARIO, ADMIN])),
-            p(r"^/api/v2/orders/empresa$", &["GET"], Some(vec![SUPER_ADMIN, EMPRESARIO, ADMIN])),
+            p(r"^/api/v2/orders/vendedor/comisiones$", &["GET"], Some(vec![SUPER_ADMIN, VENDEDOR, PLATFORM_ADMIN])),
+            p(r"^/api/v2/orders/tienda/[^/]+$", &["GET"], Some(vec![SUPER_ADMIN, EMPRESARIO, VENDEDOR, PLATFORM_ADMIN, COORDINADOR, SUPERVISOR, OPERATIVO])),
+            p(r"^/api/v2/orders/empresa/resumen$", &["GET"], Some(vec![SUPER_ADMIN, EMPRESARIO, PLATFORM_ADMIN])),
+            p(r"^/api/v2/orders/empresa$", &["GET"], Some(vec![SUPER_ADMIN, EMPRESARIO, PLATFORM_ADMIN])),
             p(r"^/api/v2/orders/empresa$", &["POST"], Some(vec![EMPRESARIO])),
-            p(r"^/api/v2/orders/[^/]+/timeline$", &["GET"], Some(vec![SUPER_ADMIN, EMPRESARIO, COMPRADOR, VENDEDOR, ADMIN])),
-            p(r"^/api/v2/orders/[^/]+$", &["GET"], Some(vec![SUPER_ADMIN, EMPRESARIO, COMPRADOR, VENDEDOR, ADMIN])),
+            p(r"^/api/v2/orders/[^/]+/timeline$", &["GET"], Some(vec![SUPER_ADMIN, EMPRESARIO, COMPRADOR, VENDEDOR, PLATFORM_ADMIN])),
+            p(r"^/api/v2/orders/[^/]+$", &["GET"], Some(vec![SUPER_ADMIN, EMPRESARIO, COMPRADOR, VENDEDOR, PLATFORM_ADMIN])),
             p(r"^/api/v2/carrito", &["GET", "POST", "PATCH", "DELETE"], Some(vec![COMPRADOR])),
             p(r"^/api/v2/storage/public/objetos/[^/]+$", &["GET", "HEAD"], None),
-            p(r"^/api/v2/storage/bucket$", &["POST"], Some(vec![SUPER_ADMIN, ADMIN])),
+            p(r"^/api/v2/storage/bucket$", &["POST"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN])),
             p(r"^/api/v2/storage/", &["*"], Some(todos.clone())),
-            p(r"^/api/v2/api-keys(/|$)", &["GET", "POST", "DELETE"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
+            p(r"^/api/v2/api-keys(/|$)", &["GET", "POST", "DELETE"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
             p(r"^/api/v2/onboarding(/|$)", &["GET", "POST"], Some(vec![EMPRESARIO])),
-            p(r"^/api/v2/plataforma(/|$)", &["GET", "POST"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
-            p(r"^/api/v2/admin/plataforma(/|$)", &["GET", "POST"], Some(vec![SUPER_ADMIN, ADMIN])),
-            p(r"^/api/v2/admin/(inventario|ubicaciones)", &["*"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
-            p(r"^/api/v2/admin/", &["*"], Some(vec![SUPER_ADMIN, ADMIN])),
-            p(r"^/api/v2/comercio/", &["*"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
-            p(r"^/api/v2/finanzas/comprobantes$", &["GET"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
-            p(r"^/api/v2/finanzas/comprobantes$", &["POST"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
-            p(r"^/api/v2/finanzas/comprobantes/[^/]+/pdf$", &["GET"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
-            p(r"^/api/v2/finanzas/", &["*"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
-            p(r"^/api/v2/field/", &["*"], Some(vec![SUPER_ADMIN, EMPRESARIO, ADMIN, LOGISTICA, COORDINADOR, SUPERVISOR, OPERATIVO])),
-            p(r"^/api/v2/inteligencia/me/", &["GET"], Some(vec![VENDEDOR, ADMIN])),
-            p(r"^/api/v2/inteligencia/", &["GET"], Some(vec![SUPER_ADMIN, ADMIN])),
-            p(r"^/api/v2/inteligencia/ventas/registrar$", &["POST"], Some(vec![VENDEDOR, EMPRESARIO, SUPER_ADMIN, ADMIN])),
+            p(r"^/api/v2/plataforma(/|$)", &["GET", "POST"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
+            p(r"^/api/v2/admin/plataforma(/|$)", &["GET", "POST"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN])),
+            p(r"^/api/v2/admin/(inventario|ubicaciones)", &["*"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
+            p(r"^/api/v2/admin/", &["*"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN])),
+            p(r"^/api/v2/comercio/", &["*"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
+            p(r"^/api/v2/finanzas/comprobantes$", &["GET"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
+            p(r"^/api/v2/finanzas/comprobantes$", &["POST"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
+            p(r"^/api/v2/finanzas/comprobantes/[^/]+/pdf$", &["GET"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
+            p(r"^/api/v2/finanzas/", &["*"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
+            p(r"^/api/v2/field/", &["*"], Some(vec![SUPER_ADMIN, EMPRESARIO, PLATFORM_ADMIN, LOGISTICA, COORDINADOR, SUPERVISOR, OPERATIVO])),
+            p(r"^/api/v2/inteligencia/me/", &["GET"], Some(vec![VENDEDOR, PLATFORM_ADMIN])),
+            p(r"^/api/v2/inteligencia/", &["GET"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN])),
+            p(r"^/api/v2/inteligencia/ventas/registrar$", &["POST"], Some(vec![VENDEDOR, EMPRESARIO, SUPER_ADMIN, PLATFORM_ADMIN])),
             // Superficies que ya existían en los servicios pero no tenían
             // política de borde.
-            p(r"^/api/v2/empresas/[^/]+/configuracion-pagos$", &["GET", "PUT"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
+            p(r"^/api/v2/empresas/[^/]+/configuracion-pagos$", &["GET", "PUT"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
             p(r"^/api/v2/fidelizacion/mis-", &["GET", "POST"], Some(vec![COMPRADOR])),
-            p(r"^/api/v2/fidelizacion(/|$)", &["GET", "PUT", "POST", "PATCH"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
-            p(r"^/api/v2/contratos(/|$)", &["GET", "POST", "PATCH"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
-            p(r"^/api/v2/suscripciones(/|$)", &["GET", "POST"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
-            p(r"^/api/v2/mesas(/|$)", &["GET", "POST", "PATCH"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO, VENDEDOR])),
-            p(r"^/api/v2/comandas(/|$)", &["GET", "POST", "PATCH"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO, VENDEDOR])),
-            p(r"^/api/v2/pedidos/[^/]+/entregas-digitales$", &["GET"], Some(vec![SUPER_ADMIN, ADMIN, COMPRADOR])),
-            p(r"^/api/v2/entregas-digitales/[^/]+$", &["GET"], Some(vec![SUPER_ADMIN, ADMIN, COMPRADOR])),
-            p(r"^/api/v2/orders/[^/]+/devoluciones$", &["GET", "POST"], Some(vec![COMPRADOR, EMPRESARIO, ADMIN])),
-            p(r"^/api/v2/admin/devoluciones(/|$)", &["GET", "POST", "PATCH"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
-            p(r"^/api/v2/catalog/cupones(/|$)", &["GET", "POST", "PATCH", "DELETE"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
+            p(r"^/api/v2/fidelizacion(/|$)", &["GET", "PUT", "POST", "PATCH"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
+            p(r"^/api/v2/contratos(/|$)", &["GET", "POST", "PATCH"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
+            p(r"^/api/v2/suscripciones(/|$)", &["GET", "POST"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
+            p(r"^/api/v2/mesas(/|$)", &["GET", "POST", "PATCH"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO, VENDEDOR])),
+            p(r"^/api/v2/comandas(/|$)", &["GET", "POST", "PATCH"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO, VENDEDOR])),
+            p(r"^/api/v2/pedidos/[^/]+/entregas-digitales$", &["GET"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, COMPRADOR])),
+            p(r"^/api/v2/entregas-digitales/[^/]+$", &["GET"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, COMPRADOR])),
+            p(r"^/api/v2/orders/[^/]+/devoluciones$", &["GET", "POST"], Some(vec![COMPRADOR, EMPRESARIO, PLATFORM_ADMIN])),
+            p(r"^/api/v2/admin/devoluciones(/|$)", &["GET", "POST", "PATCH"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
+            p(r"^/api/v2/catalog/cupones(/|$)", &["GET", "POST", "PATCH", "DELETE"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
             p(r"^/api/v2/comprador/(resenas|favoritos)(/|$)", &["GET", "POST", "PATCH", "DELETE"], Some(vec![COMPRADOR])),
             p(r"^/api/v2/tienda/items/[^/]+/resenas$", &["GET"], None),
-            p(r"^/api/v2/admin/resenas(/|$)", &["PATCH"], Some(vec![SUPER_ADMIN, ADMIN])),
-            p(r"^/api/v2/exportaciones/[^/]+/descarga$", &["GET"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
-            p(r"^/api/v2/negocios/plantillas$", &["GET"], Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO])),
+            p(r"^/api/v2/admin/resenas(/|$)", &["PATCH"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN])),
+            p(r"^/api/v2/exportaciones/[^/]+/descarga$", &["GET"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
+            p(r"^/api/v2/negocios/plantillas$", &["GET"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
             // Deny-by-default.
             p(r"^/api/v2/", &["*"], Some(Vec::new())),
         ]
@@ -379,19 +379,31 @@ mod tests {
     #[test]
     fn debe_asignar_los_roles_esperados() {
         let politica = encontrar_politica("/api/v2/finanzas/resumen", "GET").expect("finanzas");
-        assert_eq!(politica.roles, Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO]));
+        assert_eq!(
+            politica.roles,
+            Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])
+        );
         let media = encontrar_politica("/api/v2/storage/public/objetos/abc", "GET").expect("media");
         assert!(media.roles.is_none());
         let series = encontrar_politica("/api/v2/catalog/series/abc", "PATCH").expect("series");
-        assert_eq!(series.roles, Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO]));
+        assert_eq!(
+            series.roles,
+            Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])
+        );
         let negocios =
             encontrar_politica("/api/v2/empresas/e-1/negocios", "POST").expect("negocios");
-        assert_eq!(negocios.roles, Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO]));
+        assert_eq!(
+            negocios.roles,
+            Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])
+        );
         let renombrar =
             encontrar_politica("/api/v2/empresas/e-1/negocios/n-1", "PATCH").expect("renombrar");
-        assert_eq!(renombrar.roles, Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO]));
+        assert_eq!(
+            renombrar.roles,
+            Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])
+        );
         let estado = encontrar_politica("/api/v2/empresas/e-1/estado", "PATCH").expect("estado");
-        assert_eq!(estado.roles, Some(vec![SUPER_ADMIN, ADMIN]));
+        assert_eq!(estado.roles, Some(vec![SUPER_ADMIN, PLATFORM_ADMIN]));
         let purgar =
             encontrar_politica("/api/v2/empresas/e-1/eliminacion/purgar", "POST").expect("purgar");
         assert_eq!(purgar.roles, Some(vec![SUPER_ADMIN]));
@@ -416,19 +428,25 @@ mod tests {
             .contains(&OPERATIVO));
         let plan =
             encontrar_politica("/api/v2/plataforma/suscripciones", "POST").expect("plataforma");
-        assert_eq!(plan.roles, Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO]));
+        assert_eq!(
+            plan.roles,
+            Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])
+        );
         let admin_plan = encontrar_politica("/api/v2/admin/plataforma/suscripciones", "GET")
             .expect("admin plataforma");
-        assert_eq!(admin_plan.roles, Some(vec![SUPER_ADMIN, ADMIN]));
+        assert_eq!(admin_plan.roles, Some(vec![SUPER_ADMIN, PLATFORM_ADMIN]));
         let webhooks =
             encontrar_politica("/api/v2/admin/notifications/webhooks", "POST").expect("webhooks");
-        assert_eq!(webhooks.roles, Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO]));
+        assert_eq!(
+            webhooks.roles,
+            Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])
+        );
         let dispersion =
             encontrar_politica("/api/v2/admin/dispersion/payouts", "GET").expect("dispersion");
-        assert_eq!(dispersion.roles, Some(vec![SUPER_ADMIN, ADMIN]));
+        assert_eq!(dispersion.roles, Some(vec![SUPER_ADMIN, PLATFORM_ADMIN]));
         let plantillas = encontrar_politica("/api/v2/admin/notifications/plantillas", "PUT")
             .expect("plantillas");
-        assert_eq!(plantillas.roles, Some(vec![SUPER_ADMIN, ADMIN]));
+        assert_eq!(plantillas.roles, Some(vec![SUPER_ADMIN, PLATFORM_ADMIN]));
         let negocio_activo =
             encontrar_politica("/api/v2/auth/negocio-activo", "POST").expect("negocio-activo");
         assert_eq!(
@@ -461,7 +479,10 @@ mod tests {
         assert!(factura_directa.roles.as_ref().unwrap().contains(&OPERATIVO));
         let anular =
             encontrar_politica("/api/v2/finanzas/comprobantes/c-1/anular", "POST").expect("anular");
-        assert_eq!(anular.roles, Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO]));
+        assert_eq!(
+            anular.roles,
+            Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])
+        );
         let venta_empresa =
             encontrar_politica("/api/v2/orders/empresa", "POST").expect("venta empresa");
         assert_eq!(venta_empresa.roles, Some(vec![EMPRESARIO]));
@@ -469,7 +490,7 @@ mod tests {
             encontrar_politica("/api/v2/orders/empresa", "GET").expect("consulta empresa");
         assert_eq!(
             consulta_empresa.roles,
-            Some(vec![SUPER_ADMIN, EMPRESARIO, ADMIN])
+            Some(vec![SUPER_ADMIN, EMPRESARIO, PLATFORM_ADMIN])
         );
         let estado_orden =
             encontrar_politica("/api/v2/orders/o-1/estado", "PATCH").expect("estado orden");
@@ -479,10 +500,13 @@ mod tests {
             .unwrap_or(&[])
             .contains(&VENDEDOR));
         let verticales = encontrar_politica("/api/v2/packs/verticales", "GET").expect("verticales");
-        assert_eq!(verticales.roles, Some(vec![SUPER_ADMIN, ADMIN, EMPRESARIO]));
+        assert_eq!(
+            verticales.roles,
+            Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])
+        );
         let modelos =
             encontrar_politica("/api/v2/packs/modelos-operacion", "POST").expect("modelos");
-        assert_eq!(modelos.roles, Some(vec![SUPER_ADMIN, ADMIN]));
+        assert_eq!(modelos.roles, Some(vec![SUPER_ADMIN, PLATFORM_ADMIN]));
         let alta_vertical =
             encontrar_politica("/api/v2/packs/verticales", "POST").expect("deny verticales");
         assert_eq!(alta_vertical.roles.as_ref().map(Vec::len), Some(0));
@@ -490,7 +514,7 @@ mod tests {
             encontrar_politica("/api/v2/tiendas/t-1", "PATCH").expect("datos tienda");
         assert_eq!(
             datos_tienda.roles,
-            Some(vec![SUPER_ADMIN, ADMIN, VENDEDOR, EMPRESARIO])
+            Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, VENDEDOR, EMPRESARIO])
         );
         let tienda_publica =
             encontrar_politica("/api/v2/tiendas/t-1", "GET").expect("tienda pública");

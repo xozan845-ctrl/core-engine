@@ -208,7 +208,7 @@ impl ConfiguracionSitio {
     }
 
     async fn cargar(&self) -> Result<FilaConfig, ApiError> {
-        let mut tx = self.db.transaccion().await.map_err(interno)?;
+        let mut tx = self.db.transaccion_publica().await.map_err(interno)?;
         let fila = sqlx::query(
             "SELECT background_objeto_id, background_media_type,
                     background_poster_objeto_id, background_alt, background_overlay,

@@ -53,13 +53,15 @@ impl SuscripcionesPlataforma {
 
     /// Plan comercial del MVP, con el precio vigente en base de datos.
     pub async fn plan(&self) -> Result<Value, ApiError> {
+        let mut __rls_tx_1 = self.db.transaccion().await.map_err(interno)?;
+
         let fila = sqlx::query(
             "SELECT to_jsonb(p) AS datos
                FROM identity.planes_plataforma p
               WHERE p.codigo = $1 AND p.activo",
         )
         .bind(&self.plan_codigo)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_1)
         .await
         .map_err(interno)?
         .ok_or_else(|| {
@@ -68,19 +70,23 @@ impl SuscripcionesPlataforma {
                 "El plan de plataforma no está configurado.",
             )
         })?;
+        __rls_tx_1.commit().await.map_err(interno)?;
         fila.try_get("datos").map_err(interno)
     }
 
     pub async fn listar_planes(&self) -> Result<Vec<Value>, ApiError> {
+        let mut __rls_tx_2 = self.db.transaccion().await.map_err(interno)?;
+
         let filas = sqlx::query(
             "SELECT to_jsonb(p) AS datos
                FROM identity.planes_plataforma p
               WHERE p.activo
               ORDER BY p.precio_cents, p.codigo",
         )
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_2)
         .await
         .map_err(interno)?;
+        __rls_tx_2.commit().await.map_err(interno)?;
         filas
             .iter()
             .map(|fila| fila.try_get("datos").map_err(interno))
@@ -100,6 +106,8 @@ impl SuscripcionesPlataforma {
             ));
         }
         let empresa = self.empresa_del_actor(actor, empresa_id).await?;
+        let mut __rls_tx_3 = self.db.transaccion().await.map_err(interno)?;
+
         let activa: bool = sqlx::query_scalar(
             "SELECT EXISTS (
                 SELECT 1 FROM identity.suscripciones_plataforma s
@@ -109,9 +117,12 @@ impl SuscripcionesPlataforma {
             )",
         )
         .bind(&actor.user_id)
-        .fetch_one(self.db.pool())
+        .fetch_one(&mut *__rls_tx_3)
         .await
         .map_err(interno)?;
+        __rls_tx_3.commit().await.map_err(interno)?;
+        let mut __rls_tx_4 = self.db.transaccion().await.map_err(interno)?;
+
         if activa {
             return Err(ApiError::conflicto(
                 "Ya existe una suscripción de plataforma activa.",
@@ -126,9 +137,12 @@ impl SuscripcionesPlataforma {
                 AND fin_en IS NOT NULL AND fin_en <= NOW()",
         )
         .bind(&actor.user_id)
-        .execute(self.db.pool())
+        .execute(&mut *__rls_tx_4)
         .await
         .map_err(interno)?;
+        __rls_tx_4.commit().await.map_err(interno)?;
+        let mut __rls_tx_5 = self.db.transaccion().await.map_err(interno)?;
+
         let fila = sqlx::query(
             "INSERT INTO identity.suscripciones_plataforma
                (usuario_id, empresa_id, plan_codigo, estado, origen,
@@ -142,7 +156,7 @@ impl SuscripcionesPlataforma {
         .bind(&actor.user_id)
         .bind(empresa.as_deref())
         .bind(&self.plan_codigo)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_5)
         .await
         .map_err(interno)?
         .ok_or_else(|| {
@@ -151,11 +165,14 @@ impl SuscripcionesPlataforma {
                 "El plan de plataforma no está configurado.",
             )
         })?;
+        __rls_tx_5.commit().await.map_err(interno)?;
         fila.try_get("datos").map_err(interno)
     }
 
     /// Última suscripción del actor (activa, pendiente o histórica).
     pub async fn actual(&self, actor: &UsuarioContexto) -> Result<Value, ApiError> {
+        let mut __rls_tx_6 = self.db.transaccion().await.map_err(interno)?;
+
         let fila = sqlx::query(
             "SELECT to_jsonb(s) || jsonb_build_object(
                       'vigente', (s.estado = 'activa'
@@ -167,9 +184,10 @@ impl SuscripcionesPlataforma {
               LIMIT 1",
         )
         .bind(&actor.user_id)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_6)
         .await
         .map_err(interno)?;
+        __rls_tx_6.commit().await.map_err(interno)?;
         Ok(fila
             .map(|fila| fila.try_get("datos"))
             .transpose()
@@ -196,6 +214,8 @@ impl SuscripcionesPlataforma {
         } else {
             Some(actor.user_id.clone())
         };
+        let mut __rls_tx_7 = self.db.transaccion().await.map_err(interno)?;
+
         let filas = sqlx::query(
             "SELECT to_jsonb(s) || jsonb_build_object(
                       'vigente', (s.estado = 'activa'
@@ -210,9 +230,10 @@ impl SuscripcionesPlataforma {
         .bind(empresa_id)
         .bind(estado)
         .bind(usuario.as_deref())
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_7)
         .await
         .map_err(interno)?;
+        __rls_tx_7.commit().await.map_err(interno)?;
         filas
             .iter()
             .map(|fila| fila.try_get("datos").map_err(interno))
@@ -222,6 +243,8 @@ impl SuscripcionesPlataforma {
     /// Confirma el pago y activa/renueva el periodo. Solo lo llama un
     /// administrador; el handler HTTP valida el rol.
     pub async fn confirmar(&self, id: &str, referencia: &str) -> Result<Value, ApiError> {
+        let mut __rls_tx_8 = self.db.transaccion().await.map_err(interno)?;
+
         let fila = sqlx::query(
             "WITH actual AS (
                 SELECT s.id,
@@ -245,14 +268,17 @@ impl SuscripcionesPlataforma {
         )
         .bind(id)
         .bind(referencia.trim())
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_8)
         .await
         .map_err(interno)?
         .ok_or_else(|| ApiError::no_encontrado("Suscripción", id))?;
+        __rls_tx_8.commit().await.map_err(interno)?;
         fila.try_get("datos").map_err(interno)
     }
 
     pub async fn cancelar(&self, id: &str) -> Result<Value, ApiError> {
+        let mut __rls_tx_9 = self.db.transaccion().await.map_err(interno)?;
+
         let fila = sqlx::query(
             "UPDATE identity.suscripciones_plataforma
                 SET estado = 'cancelada', fin_en = NOW(), proximo_cobro = NULL,
@@ -261,15 +287,17 @@ impl SuscripcionesPlataforma {
              RETURNING to_jsonb(suscripciones_plataforma) AS datos",
         )
         .bind(id)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_9)
         .await
         .map_err(interno)?
         .ok_or_else(|| ApiError::no_encontrado("Suscripción", id))?;
+        __rls_tx_9.commit().await.map_err(interno)?;
         fila.try_get("datos").map_err(interno)
     }
 
     pub async fn activa_para_usuario(&self, usuario_id: &str) -> Result<bool, ApiError> {
-        sqlx::query_scalar(
+        let mut tx = self.db.transaccion().await.map_err(interno)?;
+        let activa = sqlx::query_scalar(
             "SELECT EXISTS (
                 SELECT 1 FROM identity.suscripciones_plataforma s
                  WHERE s.usuario_id = $1::uuid
@@ -278,9 +306,11 @@ impl SuscripcionesPlataforma {
             )",
         )
         .bind(usuario_id)
-        .fetch_one(self.db.pool())
+        .fetch_one(&mut *tx)
         .await
-        .map_err(interno)
+        .map_err(interno)?;
+        tx.commit().await.map_err(interno)?;
+        Ok(activa)
     }
 
     /// Exige plan activo cuando la cantidad actual ya alcanzó el cupo gratuito.
@@ -305,6 +335,8 @@ impl SuscripcionesPlataforma {
 
     /// Regla de alta de una empresa adicional para el empresario autenticado.
     pub async fn exigir_empresa_extra(&self, actor: &UsuarioContexto) -> Result<(), ApiError> {
+        let mut __rls_tx_10 = self.db.transaccion().await.map_err(interno)?;
+
         if actor.es_admin_global() {
             return Ok(());
         }
@@ -312,16 +344,18 @@ impl SuscripcionesPlataforma {
             "SELECT COUNT(*) FROM identity.empresas WHERE creado_por = $1::uuid",
         )
         .bind(&actor.user_id)
-        .fetch_one(self.db.pool())
+        .fetch_one(&mut *__rls_tx_10)
         .await
         .map_err(interno)?;
+        __rls_tx_10.commit().await.map_err(interno)?;
         self.exigir_expansion(&actor.user_id, existentes, self.empresas_gratis)
             .await
     }
 
     /// Plan activo del fundador de la empresa o de la propia empresa.
     pub async fn activa_para_empresa(&self, empresa_id: &str) -> Result<bool, ApiError> {
-        sqlx::query_scalar(
+        let mut tx = self.db.transaccion().await.map_err(interno)?;
+        let activa = sqlx::query_scalar(
             "SELECT EXISTS (
                 SELECT 1
                   FROM identity.empresas e
@@ -333,9 +367,11 @@ impl SuscripcionesPlataforma {
             )",
         )
         .bind(empresa_id)
-        .fetch_one(self.db.pool())
+        .fetch_one(&mut *tx)
         .await
-        .map_err(interno)
+        .map_err(interno)?;
+        tx.commit().await.map_err(interno)?;
+        Ok(activa)
     }
 
     /// Exige plan activo cuando la empresa alcanzó el cupo gratuito de tiendas.
@@ -387,13 +423,14 @@ impl SuscripcionesPlataforma {
         actor: &UsuarioContexto,
         empresa_id: Option<&str>,
     ) -> Result<Option<String>, ApiError> {
+        let mut __rls_tx_11 = self.db.transaccion().await.map_err(interno)?;
         if let Some(empresa_id) = empresa_id {
             let permitida: bool = if actor.es_admin_global() {
                 sqlx::query_scalar(
                     "SELECT EXISTS (SELECT 1 FROM identity.empresas WHERE id = $1::uuid)",
                 )
                 .bind(empresa_id)
-                .fetch_one(self.db.pool())
+                .fetch_one(&mut *__rls_tx_11)
                 .await
                 .map_err(interno)?
             } else {
@@ -405,7 +442,7 @@ impl SuscripcionesPlataforma {
                 )
                 .bind(empresa_id)
                 .bind(&actor.user_id)
-                .fetch_one(self.db.pool())
+                .fetch_one(&mut *__rls_tx_11)
                 .await
                 .map_err(interno)?
             };
@@ -414,6 +451,7 @@ impl SuscripcionesPlataforma {
                     "La empresa indicada no pertenece al empresario.",
                 ));
             }
+            __rls_tx_11.commit().await.map_err(interno)?;
             return Ok(Some(empresa_id.to_string()));
         }
         let propia: Option<String> = sqlx::query_scalar(
@@ -423,9 +461,10 @@ impl SuscripcionesPlataforma {
               LIMIT 1",
         )
         .bind(&actor.user_id)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_11)
         .await
         .map_err(interno)?;
+        __rls_tx_11.commit().await.map_err(interno)?;
         Ok(propia)
     }
 }

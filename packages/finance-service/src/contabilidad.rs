@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::{Postgres, Row, Transaction};
 
+mod libros;
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct DetalleAsiento {
     pub cuenta_codigo: String,
@@ -31,6 +33,7 @@ pub struct ParametrosAsiento {
     pub fecha: Option<DateTime<Utc>>,
     pub moneda: Option<String>,
     pub creado_por: Option<String>,
+    pub empresa_id: Option<String>,
     pub detalles: Vec<DetalleAsiento>,
 }
 
@@ -136,8 +139,17 @@ impl Contabilidad {
         }
         let fila = sqlx::query(
             "INSERT INTO finance.asientos
-               (fecha, concepto, tipo, referencia_tipo, referencia_id, moneda, creado_por)
-             VALUES (COALESCE($1::timestamptz, NOW()), $2, $3, $4, $5, COALESCE($6, 'C$'), $7)
+               (fecha, concepto, tipo, referencia_tipo, referencia_id, moneda, creado_por,
+                empresa_id)
+             VALUES (COALESCE($1::timestamptz, NOW()), $2, $3, $4, $5, COALESCE($6, 'C$'), $7,
+                     COALESCE(
+                       $8::text,
+                       NULLIF(current_setting('request.jwt.claims', true), '')::jsonb ->> 'tenant_id',
+                       (SELECT c.empresa_id::text FROM finance.comprobantes c
+                         WHERE c.id::text = $5 LIMIT 1),
+                       (SELECT v.empresa_id::text FROM finance.ventas_lineas v
+                         WHERE v.order_id::text = $5 LIMIT 1)
+                     )::uuid)
              RETURNING id, fecha, concepto, tipo, referencia_tipo, referencia_id, moneda,
                        estado, creado_por, creado_en",
         )
@@ -148,6 +160,7 @@ impl Contabilidad {
         .bind(&params.referencia_id)
         .bind(&params.moneda)
         .bind(&params.creado_por)
+        .bind(params.empresa_id.as_deref())
         .fetch_one(&mut **tx)
         .await
         .map_err(error_db)?;
@@ -228,6 +241,8 @@ impl Contabilidad {
     pub async fn anular(&self, id: &str) -> Result<Option<Asiento>, ApiError> {
         let uuid = sqlx::types::Uuid::parse_str(id)
             .map_err(|_| ApiError::dominio("ID_INVALIDO", "El asiento debe ser un UUID."))?;
+        let mut __rls_tx_1 = self.db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query(
             "UPDATE finance.asientos SET estado = 'ANULADO'
              WHERE id = $1 AND estado = 'REGISTRADO'
@@ -235,16 +250,20 @@ impl Contabilidad {
                        estado, creado_por, creado_en",
         )
         .bind(uuid)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_1)
         .await
         .map_err(error_db)?;
+        __rls_tx_1.commit().await.map_err(error_db)?;
         let Some(fila) = fila else {
+            let mut __rls_tx_2 = self.db.transaccion().await.map_err(error_db)?;
+
             let existe: Option<sqlx::types::Uuid> =
                 sqlx::query_scalar("SELECT id FROM finance.asientos WHERE id = $1")
                     .bind(uuid)
-                    .fetch_optional(self.db.pool())
+                    .fetch_optional(&mut *__rls_tx_2)
                     .await
                     .map_err(error_db)?;
+            __rls_tx_2.commit().await.map_err(error_db)?;
             return Ok(existe.map(|_| Asiento {
                 id: id.to_string(),
                 fecha: String::new(),
@@ -267,12 +286,14 @@ impl Contabilidad {
 
     async fn asiento_de_fila(&self, fila: &sqlx::postgres::PgRow) -> Result<Asiento, ApiError> {
         let id = uuid_texto(fila, "id").map_err(error_db)?;
+        let mut __rls_tx_3 = self.db.transaccion().await.map_err(error_db)?;
+
         let detalles: Vec<DetalleAsiento> = sqlx::query(
             "SELECT cuenta_codigo, debe_cents, haber_cents, concepto, orden
              FROM finance.asiento_detalles WHERE asiento_id = $1 ORDER BY orden",
         )
         .bind(sqlx::types::Uuid::parse_str(&id).map_err(|_| ApiError::interno())?)
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_3)
         .await
         .map_err(error_db)?
         .iter()
@@ -284,6 +305,7 @@ impl Contabilidad {
             orden: detalle.try_get("orden").unwrap_or(None),
         })
         .collect();
+        __rls_tx_3.commit().await.map_err(error_db)?;
         let debe: i64 = detalles.iter().map(|detalle| detalle.debe_cents).sum();
         let haber: i64 = detalles.iter().map(|detalle| detalle.haber_cents).sum();
         Ok(Asiento {
@@ -304,190 +326,33 @@ impl Contabilidad {
     }
 
     /// Libro diario: bitácora cronológica con totales y detalle (DGI).
-    pub async fn libro_diario(
-        &self,
-        desde: Option<DateTime<Utc>>,
-        hasta: Option<DateTime<Utc>>,
-        limite: i64,
-    ) -> Result<Vec<Asiento>, ApiError> {
-        let limite = limite.clamp(1, 500);
-        let filas = sqlx::query(
-            "SELECT id, fecha, concepto, tipo, referencia_tipo, referencia_id, moneda, estado,
-                    creado_por, creado_en, debe_cents, haber_cents, detalles_jsonb AS detalles
-             FROM finance.asientos_vista
-             WHERE ($1::timestamptz IS NULL OR fecha >= $1)
-               AND ($2::timestamptz IS NULL OR fecha <= $2)
-             ORDER BY fecha DESC, id
-             LIMIT $3",
-        )
-        .bind(desde)
-        .bind(hasta)
-        .bind(limite)
-        .fetch_all(self.db.pool())
-        .await
-        .map_err(error_db)?;
-
-        Ok(filas
-            .iter()
-            .map(|fila| {
-                let detalles: Value = jsonb(fila, "detalles").unwrap_or_else(|_| json!([]));
-                Asiento {
-                    id: uuid_texto(fila, "id").unwrap_or_default(),
-                    fecha: timestamp(fila, "fecha").unwrap_or_default(),
-                    concepto: fila.try_get("concepto").unwrap_or_default(),
-                    tipo: fila.try_get("tipo").unwrap_or_default(),
-                    referencia_tipo: fila.try_get("referencia_tipo").unwrap_or(None),
-                    referencia_id: fila.try_get("referencia_id").unwrap_or(None),
-                    moneda: fila.try_get("moneda").unwrap_or_default(),
-                    estado: fila.try_get("estado").unwrap_or_default(),
-                    creado_por: fila.try_get("creado_por").unwrap_or(None),
-                    creado_en: timestamp(fila, "creado_en").unwrap_or_default(),
-                    debe_cents: fila.try_get::<i32, _>("debe_cents").unwrap_or(0) as i64,
-                    haber_cents: fila.try_get::<i32, _>("haber_cents").unwrap_or(0) as i64,
-                    detalles: serde_json::from_value(detalles).unwrap_or_default(),
-                }
-            })
-            .collect())
-    }
-
-    /// Libro mayor: saldo inicial + movimientos + saldo final por cuenta.
-    pub async fn libro_mayor(
-        &self,
-        cuenta_codigo: &str,
-        hasta: Option<DateTime<Utc>>,
-    ) -> Result<LibroMayor, ApiError> {
-        let cuenta = self.cuenta(cuenta_codigo).await?;
-        let Some(cuenta) = cuenta else {
-            return Err(ApiError::dominio(
-                "CUENTA_INEXISTENTE",
-                format!("La cuenta {cuenta_codigo} no existe en el plan."),
-            ));
-        };
-        let fin = hasta.unwrap_or_else(Utc::now);
-        let inicio_mes = format!("{}-01", iso_ms(fin).get(0..7).unwrap_or("2026-01"));
-
-        let previo: Option<i32> = sqlx::query_scalar(
-            "SELECT COALESCE(SUM(debe_cents) - SUM(haber_cents), 0)::int AS saldo
-             FROM finance.libro_mayor_mv
-             WHERE cuenta_codigo = $1 AND periodo < $2::date",
-        )
-        .bind(cuenta_codigo)
-        .bind(&inicio_mes)
-        .fetch_one(self.db.pool())
-        .await
-        .map_err(error_db)?;
-        let saldo_en = |debe: i64, haber: i64| {
-            if cuenta.naturaleza == "DEUDORA" {
-                debe - haber
-            } else {
-                haber - debe
-            }
-        };
-        let saldo_inicial = saldo_en(previo.unwrap_or(0) as i64, 0);
-
-        let filas = sqlx::query(
-            "SELECT m AS movimiento FROM finance.libro_mayor_mv,
-                    jsonb_array_elements(movimientos_jsonb) AS m
-             WHERE cuenta_codigo = $1 AND periodo = $2::date
-             ORDER BY (m->>'fecha')::timestamptz, m->>'asiento_id'",
-        )
-        .bind(cuenta_codigo)
-        .bind(&inicio_mes)
-        .fetch_all(self.db.pool())
-        .await
-        .map_err(error_db)?;
-        let movimientos: Vec<Value> = filas
-            .iter()
-            .map(|fila| jsonb(fila, "movimiento").unwrap_or(Value::Null))
-            .collect();
-        let flujo: i64 = movimientos
-            .iter()
-            .map(|movimiento| {
-                let debe = movimiento
-                    .get("debe_cents")
-                    .and_then(Value::as_i64)
-                    .unwrap_or(0);
-                let haber = movimiento
-                    .get("haber_cents")
-                    .and_then(Value::as_i64)
-                    .unwrap_or(0);
-                saldo_en(debe, haber)
-            })
-            .sum();
-
-        Ok(LibroMayor {
-            cuenta: Some(cuenta),
-            saldo_inicial_cents: saldo_inicial,
-            saldo_final_cents: saldo_inicial + flujo,
-            movimientos,
-        })
-    }
-
-    /// Suma de ingresos del periodo (declaraciones de IR/IVA, cap. 4.4).
-    pub async fn ingresos_del_periodo(
-        &self,
-        desde: DateTime<Utc>,
-        hasta: DateTime<Utc>,
-    ) -> Result<i64, ApiError> {
-        let total: Option<i32> = sqlx::query_scalar(
-            "SELECT COALESCE(SUM(lm.debe_cents - lm.haber_cents), 0)::int AS total
-             FROM finance.libro_mayor_mv lm
-             JOIN finance.plan_cuentas c ON c.codigo = lm.cuenta_codigo
-             WHERE c.tipo = 'INGRESO'
-               AND lm.periodo >= date_trunc('month', $1::timestamptz)::date
-               AND lm.periodo <= date_trunc('month', $2::timestamptz)::date",
-        )
-        .bind(desde)
-        .bind(hasta)
-        .fetch_one(self.db.pool())
-        .await
-        .map_err(error_db)?;
-        Ok(total.unwrap_or(0) as i64)
-    }
-
-    /// Suma de gastos y costos del periodo (base de la renta gravable).
-    pub async fn gastos_del_periodo(
-        &self,
-        desde: DateTime<Utc>,
-        hasta: DateTime<Utc>,
-    ) -> Result<i64, ApiError> {
-        let total: Option<i32> = sqlx::query_scalar(
-            "SELECT COALESCE(SUM(lm.haber_cents - lm.debe_cents), 0)::int AS total
-             FROM finance.libro_mayor_mv lm
-             JOIN finance.plan_cuentas c ON c.codigo = lm.cuenta_codigo
-             WHERE c.tipo IN ('GASTO', 'COSTO')
-               AND lm.periodo >= date_trunc('month', $1::timestamptz)::date
-               AND lm.periodo <= date_trunc('month', $2::timestamptz)::date",
-        )
-        .bind(desde)
-        .bind(hasta)
-        .fetch_one(self.db.pool())
-        .await
-        .map_err(error_db)?;
-        Ok(total.unwrap_or(0) as i64)
-    }
-
     /// Plan de cuentas (libros contables conformes a la DGI).
     pub async fn plan_de_cuentas(&self) -> Result<Vec<Cuenta>, ApiError> {
+        let mut __rls_tx_9 = self.db.transaccion().await.map_err(error_db)?;
+
         let filas = sqlx::query(
             "SELECT codigo, nombre, tipo, naturaleza, nivel, estado
              FROM finance.plan_cuentas ORDER BY codigo",
         )
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_9)
         .await
         .map_err(error_db)?;
+        __rls_tx_9.commit().await.map_err(error_db)?;
         Ok(filas.iter().map(cuenta_de_fila).collect())
     }
 
     async fn cuenta(&self, codigo: &str) -> Result<Option<Cuenta>, ApiError> {
+        let mut __rls_tx_10 = self.db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query(
             "SELECT codigo, nombre, tipo, naturaleza, nivel, estado
              FROM finance.plan_cuentas WHERE codigo = $1",
         )
         .bind(codigo)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_10)
         .await
         .map_err(error_db)?;
+        __rls_tx_10.commit().await.map_err(error_db)?;
         Ok(fila.as_ref().map(cuenta_de_fila))
     }
 
@@ -499,6 +364,14 @@ impl Contabilidad {
         naturaleza: &str,
         nivel: i64,
     ) -> Result<Cuenta, ApiError> {
+        let mut __rls_tx_11 = self.db.transaccion().await.map_err(|error| {
+            if crate::errors::es_violacion_unicidad(&error) {
+                ApiError::dominio("CUENTA_DUPLICADA", format!("La cuenta {codigo} ya existe."))
+            } else {
+                error_db(error)
+            }
+        })?;
+
         if !codigo_valido(codigo) {
             return Err(ApiError::dominio(
                 "CODIGO_CUENTA_INVALIDO",
@@ -515,9 +388,16 @@ impl Contabilidad {
         .bind(tipo)
         .bind(naturaleza)
         .bind(nivel)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_11)
         .await
         .map_err(|error| {
+            if crate::errors::es_violacion_unicidad(&error) {
+                ApiError::dominio("CUENTA_DUPLICADA", format!("La cuenta {codigo} ya existe."))
+            } else {
+                error_db(error)
+            }
+        })?;
+        __rls_tx_11.commit().await.map_err(|error| {
             if crate::errors::es_violacion_unicidad(&error) {
                 ApiError::dominio("CUENTA_DUPLICADA", format!("La cuenta {codigo} ya existe."))
             } else {
@@ -534,15 +414,18 @@ impl Contabilidad {
         codigo: &str,
         estado: &str,
     ) -> Result<Option<Cuenta>, ApiError> {
+        let mut __rls_tx_12 = self.db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query(
             "UPDATE finance.plan_cuentas SET estado = $2
              WHERE codigo = $1 RETURNING codigo, nombre, tipo, naturaleza, nivel, estado",
         )
         .bind(codigo)
         .bind(estado)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_12)
         .await
         .map_err(error_db)?;
+        __rls_tx_12.commit().await.map_err(error_db)?;
         Ok(fila.as_ref().map(cuenta_de_fila))
     }
 
@@ -552,6 +435,8 @@ impl Contabilidad {
         desde: Option<DateTime<Utc>>,
         hasta: Option<DateTime<Utc>>,
     ) -> Result<Vec<LibroIva>, ApiError> {
+        let mut __rls_tx_13 = self.db.transaccion().await.map_err(error_db)?;
+
         let filas = sqlx::query(
             "SELECT TO_CHAR(emitido_en, 'YYYY-MM') AS periodo,
                     COUNT(*)::int AS comprobantes,
@@ -568,9 +453,10 @@ impl Contabilidad {
         )
         .bind(desde)
         .bind(hasta)
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_13)
         .await
         .map_err(error_db)?;
+        __rls_tx_13.commit().await.map_err(error_db)?;
         Ok(filas.iter().map(libro_iva_de_fila).collect())
     }
 
@@ -581,6 +467,8 @@ impl Contabilidad {
         hasta: Option<DateTime<Utc>>,
         negocio_id: Option<&str>,
     ) -> Result<Vec<Value>, ApiError> {
+        let mut __rls_tx_14 = self.db.transaccion().await.map_err(error_db)?;
+
         let filas = sqlx::query(
             "SELECT c.negocio_id,
                     n.nombre AS negocio_nombre,
@@ -606,9 +494,10 @@ impl Contabilidad {
                 .transpose()
                 .map_err(|_| ApiError::interno())?,
         )
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_14)
         .await
         .map_err(error_db)?;
+        __rls_tx_14.commit().await.map_err(error_db)?;
         Ok(filas
             .iter()
             .map(|fila| {
@@ -640,6 +529,8 @@ impl Contabilidad {
         desde: Option<DateTime<Utc>>,
         hasta: Option<DateTime<Utc>>,
     ) -> Result<Vec<LibroIva>, ApiError> {
+        let mut __rls_tx_15 = self.db.transaccion().await.map_err(error_db)?;
+
         let filas = sqlx::query(
             "SELECT TO_CHAR(creado_en, 'YYYY-MM') AS periodo,
                     0::int AS comprobantes,
@@ -655,9 +546,10 @@ impl Contabilidad {
         )
         .bind(desde)
         .bind(hasta)
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_15)
         .await
         .map_err(error_db)?;
+        __rls_tx_15.commit().await.map_err(error_db)?;
         Ok(filas.iter().map(libro_iva_de_fila).collect())
     }
 

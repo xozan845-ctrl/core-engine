@@ -19,6 +19,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use uuid::Uuid;
 
+mod crud;
+
 pub const MAX_INTENTOS: i32 = 5;
 const MAX_ENTREGAS_REINTENTO: i64 = 20;
 const MAX_EVENTOS: usize = 50;
@@ -64,22 +66,6 @@ impl Webhooks {
         }
     }
 
-    pub async fn listar(&self, empresa_id: &str) -> Result<Vec<Value>, ErrorNotificacion> {
-        let filas = sqlx::query(
-            "SELECT to_jsonb(w) - 'secreto' AS datos
-               FROM notifications.webhooks w
-              WHERE w.empresa_id = $1::uuid
-              ORDER BY w.creado_en DESC",
-        )
-        .bind(empresa_id)
-        .fetch_all(self.db.pool())
-        .await?;
-        filas
-            .iter()
-            .map(|fila| fila.try_get("datos").map_err(Into::into))
-            .collect()
-    }
-
     pub async fn crear(
         &self,
         empresa_id: &str,
@@ -91,6 +77,8 @@ impl Webhooks {
         self.validar_url(url)?;
         let eventos = normalizar_eventos(eventos)?;
         let secreto = nuevo_secreto();
+        let mut __rls_tx_2 = self.db.transaccion().await?;
+
         let fila = sqlx::query(
             "INSERT INTO notifications.webhooks
                (empresa_id, url, descripcion, eventos, secreto, creado_por)
@@ -103,8 +91,9 @@ impl Webhooks {
         .bind(&eventos)
         .bind(&secreto)
         .bind(creado_por)
-        .fetch_one(self.db.pool())
+        .fetch_one(&mut *__rls_tx_2)
         .await?;
+        __rls_tx_2.commit().await?;
         let mut datos: Value = fila.try_get("datos")?;
         if let Some(objeto) = datos.as_object_mut() {
             objeto.insert("secreto".into(), Value::String(secreto));
@@ -125,6 +114,8 @@ impl Webhooks {
             self.validar_url(url)?;
         }
         let eventos = eventos.map(normalizar_eventos).transpose()?;
+        let mut __rls_tx_3 = self.db.transaccion().await?;
+
         let fila = sqlx::query(
             "UPDATE notifications.webhooks w
                 SET url = COALESCE($3, w.url),
@@ -141,21 +132,25 @@ impl Webhooks {
         .bind(descripcion.map(str::trim))
         .bind(eventos)
         .bind(activo)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_3)
         .await?
         .ok_or_else(|| ErrorNotificacion::Evento("Webhook no encontrado.".to_string()))?;
+        __rls_tx_3.commit().await?;
         fila.try_get("datos").map_err(Into::into)
     }
 
     pub async fn eliminar(&self, id: &str, empresa_id: &str) -> Result<(), ErrorNotificacion> {
+        let mut __rls_tx_4 = self.db.transaccion().await?;
+
         let resultado = sqlx::query(
             "DELETE FROM notifications.webhooks
               WHERE id = $1::uuid AND empresa_id = $2::uuid",
         )
         .bind(id)
         .bind(empresa_id)
-        .execute(self.db.pool())
+        .execute(&mut *__rls_tx_4)
         .await?;
+        __rls_tx_4.commit().await?;
         if resultado.rows_affected() == 0 {
             return Err(ErrorNotificacion::Evento(
                 "Webhook no encontrado.".to_string(),
@@ -170,6 +165,8 @@ impl Webhooks {
         empresa_id: &str,
     ) -> Result<Value, ErrorNotificacion> {
         let secreto = nuevo_secreto();
+        let mut __rls_tx_5 = self.db.transaccion().await?;
+
         let fila = sqlx::query(
             "UPDATE notifications.webhooks
                 SET secreto = $3, actualizado_en = NOW()
@@ -179,62 +176,14 @@ impl Webhooks {
         .bind(id)
         .bind(empresa_id)
         .bind(&secreto)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_5)
         .await?
         .ok_or_else(|| ErrorNotificacion::Evento("Webhook no encontrado.".to_string()))?;
+        __rls_tx_5.commit().await?;
         Ok(json!({
             "id": fila.try_get::<Uuid, _>("id").map(|id| id.to_string())?,
             "secreto": secreto,
         }))
-    }
-
-    pub async fn entregas(
-        &self,
-        webhook_id: &str,
-        empresa_id: &str,
-    ) -> Result<Vec<Value>, ErrorNotificacion> {
-        let filas = sqlx::query(
-            "SELECT to_jsonb(e) - 'payload' AS datos
-               FROM notifications.webhook_entregas e
-               JOIN notifications.webhooks w ON w.id = e.webhook_id
-              WHERE e.webhook_id = $1::uuid AND w.empresa_id = $2::uuid
-              ORDER BY e.creado_en DESC
-              LIMIT 100",
-        )
-        .bind(webhook_id)
-        .bind(empresa_id)
-        .fetch_all(self.db.pool())
-        .await?;
-        filas
-            .iter()
-            .map(|fila| fila.try_get("datos").map_err(Into::into))
-            .collect()
-    }
-
-    /// Exportación de tenant sin secretos ni payloads completos.
-    pub async fn exportar(&self, empresa_id: &str) -> Result<Value, ErrorNotificacion> {
-        let webhooks = self.listar(empresa_id).await?;
-        let fila = sqlx::query(
-            "SELECT COALESCE(jsonb_agg(to_jsonb(e) - 'payload' ORDER BY e.creado_en DESC), '[]'::jsonb) AS datos
-               FROM notifications.webhook_entregas e
-               JOIN notifications.webhooks w ON w.id = e.webhook_id
-              WHERE w.empresa_id = $1::uuid",
-        )
-        .bind(empresa_id)
-        .fetch_one(self.db.pool())
-        .await?;
-        let entregas: Value = fila.try_get("datos")?;
-        Ok(json!({ "webhooks": webhooks, "entregas": entregas }))
-    }
-
-    /// Purga webhooks y entregas del tenant (cascade).
-    pub async fn purgar(&self, empresa_id: &str) -> Result<u64, ErrorNotificacion> {
-        let resultado =
-            sqlx::query("DELETE FROM notifications.webhooks WHERE empresa_id = $1::uuid")
-                .bind(empresa_id)
-                .execute(self.db.pool())
-                .await?;
-        Ok(resultado.rows_affected())
     }
 
     pub async fn despachar(&self, evento: &Value) -> Result<(), ErrorNotificacion> {
@@ -266,6 +215,8 @@ impl Webhooks {
             return Ok(());
         }
         for empresa_id in empresas {
+            let mut __rls_tx_9 = self.db.transaccion().await?;
+
             let filas = sqlx::query(
                 "SELECT id FROM notifications.webhooks
                   WHERE empresa_id = $1::uuid AND activo
@@ -273,11 +224,14 @@ impl Webhooks {
             )
             .bind(&empresa_id)
             .bind(tipo)
-            .fetch_all(self.db.pool())
+            .fetch_all(&mut *__rls_tx_9)
             .await?;
+            __rls_tx_9.commit().await?;
             let payload_tenant = evento_para_empresa(evento, &empresa_id);
             for fila in filas {
                 let webhook_id: Uuid = fila.try_get("id")?;
+                let mut __rls_tx_10 = self.db.transaccion().await?;
+
                 let entrega: Option<Uuid> = sqlx::query_scalar(
                     "INSERT INTO notifications.webhook_entregas
                        (webhook_id, event_id, tipo, payload)
@@ -289,8 +243,9 @@ impl Webhooks {
                 .bind(event_id)
                 .bind(tipo)
                 .bind(&payload_tenant)
-                .fetch_optional(self.db.pool())
+                .fetch_optional(&mut *__rls_tx_10)
                 .await?;
+                __rls_tx_10.commit().await?;
                 if let Some(entrega) = entrega {
                     self.intentar(&entrega.to_string()).await?;
                 }
@@ -301,6 +256,8 @@ impl Webhooks {
 
     /// Intenta una entrega concreta y actualiza su estado.
     pub async fn intentar(&self, entrega_id: &str) -> Result<(), ErrorNotificacion> {
+        let mut __rls_tx_11 = self.db.transaccion().await?;
+
         let fila = sqlx::query(
             "SELECT e.payload, e.intentos, w.url, w.secreto
                FROM notifications.webhook_entregas e
@@ -308,8 +265,9 @@ impl Webhooks {
               WHERE e.id = $1::uuid AND e.estado <> 'entregado'",
         )
         .bind(entrega_id)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_11)
         .await?;
+        __rls_tx_11.commit().await?;
         let Some(fila) = fila else {
             return Ok(());
         };
@@ -348,6 +306,8 @@ impl Webhooks {
         } else {
             Some(backoff_segundos(intentos + 1))
         };
+        let mut __rls_tx_12 = self.db.transaccion().await?;
+
         sqlx::query(
             "UPDATE notifications.webhook_entregas
                 SET estado = $2,
@@ -366,8 +326,9 @@ impl Webhooks {
         .bind(&error)
         .bind(status.map(i32::from))
         .bind(siguiente)
-        .execute(self.db.pool())
+        .execute(&mut *__rls_tx_12)
         .await?;
+        __rls_tx_12.commit().await?;
         Ok(())
     }
 
@@ -377,6 +338,8 @@ impl Webhooks {
         entrega_id: &str,
         empresa_id: &str,
     ) -> Result<(), ErrorNotificacion> {
+        let mut __rls_tx_13 = self.db.transaccion().await?;
+
         let existe: bool = sqlx::query_scalar(
             "SELECT EXISTS (
                 SELECT 1 FROM notifications.webhook_entregas e
@@ -386,8 +349,9 @@ impl Webhooks {
         )
         .bind(entrega_id)
         .bind(empresa_id)
-        .fetch_one(self.db.pool())
+        .fetch_one(&mut *__rls_tx_13)
         .await?;
+        __rls_tx_13.commit().await?;
         if !existe {
             return Err(ErrorNotificacion::Evento(
                 "Entrega no encontrada.".to_string(),
@@ -398,6 +362,8 @@ impl Webhooks {
 
     /// Reintenta entregas fallidas vencidas (worker periódico).
     pub async fn reintentar_pendientes(&self) -> Result<usize, ErrorNotificacion> {
+        let mut __rls_tx_14 = self.db.transaccion().await?;
+
         let filas = sqlx::query(
             "SELECT id FROM notifications.webhook_entregas
               WHERE estado = 'fallido'
@@ -408,8 +374,9 @@ impl Webhooks {
         )
         .bind(MAX_INTENTOS)
         .bind(MAX_ENTREGAS_REINTENTO)
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_14)
         .await?;
+        __rls_tx_14.commit().await?;
         let mut intentos = 0usize;
         for fila in filas {
             let id: Uuid = fila.try_get("id")?;

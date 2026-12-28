@@ -22,7 +22,7 @@ use std::collections::HashMap;
 const CAPACIDAD_LIQUIDACIONES: &str = "liquidaciones";
 const ROLES_VENDEDOR: [&str; 1] = ["vendedor"];
 const ROLES_EMPRESARIO: [&str; 1] = ["empresario"];
-const ROLES_ADMIN: [&str; 2] = ["super_admin", "admin"];
+const ROLES_ADMIN: [&str; 2] = ["super_admin", "platform_admin"];
 
 #[derive(Debug, Deserialize)]
 pub struct CorteQuery {

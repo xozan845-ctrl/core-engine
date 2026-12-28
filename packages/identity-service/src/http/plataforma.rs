@@ -91,7 +91,7 @@ pub async fn listar(
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Response, ApiError> {
     let actor = actor(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin"], &[])?;
     let empresa = query
         .get("empresa_id")
         .map(String::as_str)
@@ -117,7 +117,7 @@ pub async fn confirmar(
     Cuerpo(dto): Cuerpo,
 ) -> Result<Response, ApiError> {
     let actor = actor(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin"], &[])?;
     Uuid::parse_str(&id)
         .map_err(|_| ApiError::dominio("SUSCRIPCION_INVALIDA", "La suscripción no es un UUID."))?;
     let suscripcion = state
@@ -135,7 +135,7 @@ pub async fn cancelar(
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
     let actor = actor(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin"], &[])?;
     Uuid::parse_str(&id)
         .map_err(|_| ApiError::dominio("SUSCRIPCION_INVALIDA", "La suscripción no es un UUID."))?;
     let suscripcion = state.servicios()?.suscripciones.cancelar(&id).await?;

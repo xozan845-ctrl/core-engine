@@ -241,13 +241,33 @@ async function main() {
     assert.ok(creada.empresaId, 'el creador debe insertar su empresa');
     assert.ok(creada.negocioId, 'el creador debe insertar su negocio');
 
-    // Admin global: ve ambos tenants.
+    // Servicio y platform_admin global: ven ambos tenants.
     const admin = await conClaims({ sub: randomUUID(), rol: 'super_admin' }, () =>
       app.query('SELECT tenant_id FROM identity.usuarios WHERE id = ANY($1::uuid[])', [
         [ids.userA, ids.userB],
       ]),
     );
     assert.equal(admin.rows.length, 2, 'super_admin debe ver ambos tenants');
+    const platformAdmin = await conClaims({ sub: randomUUID(), rol: 'platform_admin' }, () =>
+      app.query('SELECT tenant_id FROM identity.usuarios WHERE id = ANY($1::uuid[])', [
+        [ids.userA, ids.userB],
+      ]),
+    );
+    assert.equal(
+      platformAdmin.rows.length,
+      2,
+      'platform_admin debe ver ambos tenants',
+    );
+    const legacyAdmin = await conClaims({ sub: randomUUID(), rol: 'admin' }, () =>
+      app.query('SELECT tenant_id FROM identity.usuarios WHERE id = ANY($1::uuid[])', [
+        [ids.userA, ids.userB],
+      ]),
+    );
+    assert.equal(
+      legacyAdmin.rows.length,
+      0,
+      'el rol admin legado ya no debe ser global en RLS',
+    );
   } finally {
     await owner.query('DELETE FROM storage.objetos WHERE id = ANY($1::uuid[])', [
       [ids.objetoA, ids.objetoB],

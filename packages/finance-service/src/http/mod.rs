@@ -73,10 +73,7 @@ async fn health(State(state): State<AppState>) -> Json<crate::metrics::MetricaSa
 }
 
 async fn ready(State(state): State<AppState>) -> impl IntoResponse {
-    let listo = sqlx::query_scalar::<_, i32>("SELECT 1")
-        .fetch_one(state.db().pool())
-        .await
-        .is_ok();
+    let listo = state.db().ping().await;
     let status = if listo {
         StatusCode::OK
     } else {
@@ -247,7 +244,28 @@ async fn correlacion(State(state): State<AppState>, request: Request, next: Next
         .unwrap_or_else(|| Uuid::new_v4().to_string());
 
     let usuario = UsuarioContexto::desde_headers(request.headers());
-    let usuario_id = usuario.as_ref().map(|u| u.user_id.clone());
+    let ruta_actual = request.uri().path();
+    let interna = ruta_actual.starts_with("/internal/")
+        && state
+            .config
+            .internal_api_key
+            .as_deref()
+            .is_some_and(|esperada| {
+                !esperada.is_empty()
+                    && request
+                        .headers()
+                        .get("x-internal-key")
+                        .and_then(|valor| valor.to_str().ok())
+                        .is_some_and(|clave| clave == esperada)
+            });
+    let usuario_id = usuario
+        .as_ref()
+        .map(|u| u.user_id.clone())
+        .or_else(|| Some("00000000-0000-0000-0000-000000000000".to_string()));
+    let rol_ctx = usuario
+        .as_ref()
+        .map(|u| u.rol.clone())
+        .or_else(|| Some(if interna { "super_admin" } else { "anon" }.to_string()));
     let metodo = request.method().as_str().to_string();
     let ruta = request
         .uri()
@@ -257,8 +275,8 @@ async fn correlacion(State(state): State<AppState>, request: Request, next: Next
     let contexto = ContextoCorrelacion {
         request_id: request_id.clone(),
         servicio: state.config.servicio.clone(),
-        usuario_id: usuario.as_ref().map(|u| u.user_id.clone()),
-        rol: usuario.as_ref().map(|u| u.rol.clone()),
+        usuario_id: usuario_id.clone(),
+        rol: rol_ctx.clone(),
         tenant_id: usuario.as_ref().and_then(|u| u.tenant_id.clone()),
         negocio_id: usuario.as_ref().and_then(|u| u.negocio_id.clone()),
         rol_empresa_id: usuario.as_ref().and_then(|u| u.rol_empresa_id.clone()),
@@ -510,7 +528,7 @@ mod tests {
     async fn debe_calcular_el_punto_de_equilibrio_sin_base_de_datos() {
         let app = build_router(estado_de_prueba(config()));
         let mut request = HttpRequest::get("/api/v2/finanzas/punto-equilibrio");
-        for (clave, valor) in headers_usuario("admin", None) {
+        for (clave, valor) in headers_usuario("platform_admin", None) {
             request = request.header(clave, valor);
         }
         let response = app
@@ -531,7 +549,7 @@ mod tests {
         ] {
             let app = build_router(estado_de_prueba(config()));
             let mut request = HttpRequest::get(ruta);
-            for (clave, valor) in headers_usuario("admin", None) {
+            for (clave, valor) in headers_usuario("platform_admin", None) {
                 request = request.header(clave, valor);
             }
             let response = app
@@ -563,7 +581,7 @@ mod tests {
         let app = build_router(estado_de_prueba(config()));
         let mut request = HttpRequest::post("/api/v2/finanzas/asientos")
             .header("content-type", "application/json");
-        for (clave, valor) in headers_usuario("admin", None) {
+        for (clave, valor) in headers_usuario("platform_admin", None) {
             request = request.header(clave, valor);
         }
         let response = app

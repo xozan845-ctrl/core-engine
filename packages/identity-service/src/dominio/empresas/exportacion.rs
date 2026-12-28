@@ -10,7 +10,7 @@ impl Empresas {
         if !es_uuid(empresa_id) {
             return Err(ApiError::no_encontrado("Empresa", empresa_id));
         }
-        let mut tx = self.db.transaccion().await.map_err(interno)?;
+        let mut tx = self.db.transaccion_servicio().await.map_err(interno)?;
         let empresa: Option<Value> = sqlx::query_scalar(
             "SELECT to_jsonb(e) AS datos FROM identity.empresas e WHERE e.id = $1::uuid",
         )
@@ -155,15 +155,20 @@ impl Empresas {
         empresa_id: &str,
         actor_id: &str,
     ) -> Result<Value, ApiError> {
+        let mut __rls_tx_1 = self.db.transaccion().await.map_err(interno)?;
+
         if !es_uuid(empresa_id) {
             return Err(ApiError::no_encontrado("Empresa", empresa_id));
         }
         let existe: Option<Uuid> =
             sqlx::query_scalar("SELECT id FROM identity.empresas WHERE id = $1::uuid")
                 .bind(empresa_id)
-                .fetch_optional(self.db.pool())
+                .fetch_optional(&mut *__rls_tx_1)
                 .await
                 .map_err(interno)?;
+        __rls_tx_1.commit().await.map_err(interno)?;
+        let mut __rls_tx_2 = self.db.transaccion().await.map_err(interno)?;
+
         if existe.is_none() {
             return Err(ApiError::no_encontrado("Empresa", empresa_id));
         }
@@ -174,9 +179,10 @@ impl Empresas {
         )
         .bind(empresa_id)
         .bind(actor_id)
-        .fetch_one(self.db.pool())
+        .fetch_one(&mut *__rls_tx_2)
         .await
         .map_err(interno)?;
+        __rls_tx_2.commit().await.map_err(interno)?;
         let job_id: Uuid = fila.try_get("id").map_err(interno)?;
         let mut tx = self.db.transaccion().await.map_err(interno)?;
         auditoria::registrar(
@@ -204,6 +210,8 @@ impl Empresas {
         empresa_id: &str,
         job_id: &str,
     ) -> Result<Value, ApiError> {
+        let mut __rls_tx_3 = self.db.transaccion().await.map_err(interno)?;
+
         if !es_uuid(empresa_id) || !es_uuid(job_id) {
             return Err(ApiError::no_encontrado("Exportación", job_id));
         }
@@ -214,9 +222,10 @@ impl Empresas {
         )
         .bind(job_id)
         .bind(empresa_id)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_3)
         .await
         .map_err(interno)?;
+        __rls_tx_3.commit().await.map_err(interno)?;
         datos.ok_or_else(|| ApiError::no_encontrado("Exportación", job_id))
     }
 
@@ -225,6 +234,8 @@ impl Empresas {
         &self,
         job_id: &str,
     ) -> Result<DescargaExportacion, ApiError> {
+        let mut __rls_tx_4 = self.db.transaccion().await.map_err(interno)?;
+
         if !es_uuid(job_id) {
             return Err(ApiError::no_encontrado("Exportación", job_id));
         }
@@ -233,10 +244,11 @@ impl Empresas {
                FROM identity.exportacion_jobs WHERE id = $1::uuid",
         )
         .bind(job_id)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_4)
         .await
         .map_err(interno)?
         .ok_or_else(|| ApiError::no_encontrado("Exportación", job_id))?;
+        __rls_tx_4.commit().await.map_err(interno)?;
         let estado: String = fila.try_get("estado").map_err(interno)?;
         if estado != "completado" {
             return Err(ApiError::conflicto(
@@ -259,26 +271,31 @@ impl Empresas {
 
     /// Reanuda jobs que quedaron pendientes o en proceso tras un reinicio.
     pub async fn reanudar_exportaciones(&self) -> Result<Vec<String>, ApiError> {
+        let mut tx = self.db.transaccion_servicio().await.map_err(interno)?;
         sqlx::query(
             "UPDATE identity.exportacion_jobs
                 SET estado = 'pendiente', iniciado_en = NULL
               WHERE estado = 'en_proceso'",
         )
-        .execute(self.db.pool())
+        .execute(&mut *tx)
         .await
         .map_err(interno)?;
-        sqlx::query_scalar(
+        let ids = sqlx::query_scalar(
             "SELECT id::text FROM identity.exportacion_jobs
               WHERE estado = 'pendiente' ORDER BY creado_en LIMIT 50",
         )
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *tx)
         .await
-        .map_err(interno)
+        .map_err(interno)?;
+        tx.commit().await.map_err(interno)?;
+        Ok(ids)
     }
 
     /// Ejecuta el job en segundo plano. Es idempotente: un job completado no
     /// se vuelve a generar.
     pub async fn ejecutar_exportacion(&self, job_id: &str) -> Result<(), ApiError> {
+        let mut __rls_tx_6 = self.db.transaccion_servicio().await.map_err(interno)?;
+
         if !es_uuid(job_id) {
             return Ok(());
         }
@@ -287,13 +304,14 @@ impl Empresas {
                FROM identity.exportacion_jobs WHERE id = $1::uuid",
         )
         .bind(job_id)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_6)
         .await
         .map_err(interno)?
         {
             Some(fila) => fila,
             None => return Ok(()),
         };
+        __rls_tx_6.commit().await.map_err(interno)?;
         let estado: String = fila.try_get("estado").map_err(interno)?;
         if estado == "completado" || estado == "en_proceso" {
             return Ok(());
@@ -303,32 +321,41 @@ impl Empresas {
         let actor_id = actor_id
             .map(|valor| valor.to_string())
             .unwrap_or_else(|| "sistema".to_string());
+        let mut __rls_tx_7 = self.db.transaccion_servicio().await.map_err(interno)?;
+
         let actualizado = sqlx::query(
             "UPDATE identity.exportacion_jobs
                 SET estado = 'en_proceso', iniciado_en = NOW(), error = NULL
               WHERE id = $1::uuid AND estado IN ('pendiente', 'fallido')",
         )
         .bind(job_id)
-        .execute(self.db.pool())
+        .execute(&mut *__rls_tx_7)
         .await
         .map_err(interno)?;
+        __rls_tx_7.commit().await.map_err(interno)?;
         if actualizado.rows_affected() == 0 {
             return Ok(());
         }
         let empresa = empresa_id.to_string();
+        let mut __rls_tx_8 = self.db.transaccion_servicio().await.map_err(interno)?;
+
         let negocio_ids: Vec<String> = sqlx::query_scalar(
             "SELECT id::text FROM identity.negocios WHERE empresa_id = $1::uuid",
         )
         .bind(empresa_id)
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_8)
         .await
         .map_err(interno)?;
+        __rls_tx_8.commit().await.map_err(interno)?;
+        let mut __rls_tx_9 = self.db.transaccion_servicio().await.map_err(interno)?;
+
         let usuario_ids: Vec<String> =
             sqlx::query_scalar("SELECT id::text FROM identity.usuarios WHERE tenant_id = $1::uuid")
                 .bind(empresa_id)
-                .fetch_all(self.db.pool())
+                .fetch_all(&mut *__rls_tx_9)
                 .await
                 .map_err(interno)?;
+        __rls_tx_9.commit().await.map_err(interno)?;
 
         let resultado: Result<(), ApiError> = async {
             let identidad = self.exportar(&empresa, &actor_id).await?;
@@ -361,6 +388,8 @@ impl Empresas {
                         .collect()
                 })
                 .unwrap_or_default();
+            let mut __rls_tx_10 = self.db.transaccion_servicio().await.map_err(interno)?;
+
             sqlx::query(
                 "UPDATE identity.exportacion_jobs
                     SET estado = 'completado', contenido = $2, tamano_bytes = $3,
@@ -374,13 +403,15 @@ impl Empresas {
             .bind(&sha)
             .bind(&firma)
             .bind(sqlx::types::Json(&servicios_estado))
-            .execute(self.db.pool())
+            .execute(&mut *__rls_tx_10)
             .await
             .map_err(interno)?;
+            __rls_tx_10.commit().await.map_err(interno)?;
             Ok(())
         }
         .await;
         if let Err(error) = resultado {
+            let mut __rls_tx_11 = self.db.transaccion_servicio().await.map_err(interno)?;
             let _ = sqlx::query(
                 "UPDATE identity.exportacion_jobs
                     SET estado = 'fallido', error = $2, completado_en = NOW()
@@ -388,8 +419,9 @@ impl Empresas {
             )
             .bind(job_id)
             .bind(&error.mensaje)
-            .execute(self.db.pool())
+            .execute(&mut *__rls_tx_11)
             .await;
+            __rls_tx_11.commit().await.map_err(interno)?;
             return Err(error);
         }
         Ok(())

@@ -37,7 +37,7 @@ impl UsuarioContexto {
     }
 
     pub fn es_admin_global(&self) -> bool {
-        self.rol == "super_admin" || self.rol == "admin"
+        self.rol == "super_admin" || self.rol == "platform_admin"
     }
 }
 
@@ -276,11 +276,11 @@ mod tests {
         );
         let actor = UsuarioContexto::desde_headers(&headers(&[
             ("x-user-id", "u-1"),
-            ("x-user-rol", "admin"),
+            ("x-user-rol", "platform_admin"),
             ("x-tenant", "t-1"),
         ]))
         .expect("actor");
-        assert!(actor.exigir_roles(&["admin"]).is_ok());
+        assert!(actor.exigir_roles(&["platform_admin"]).is_ok());
         assert_eq!(
             actor.exigir_roles(&["empresario"]),
             Err(StatusCode::FORBIDDEN)

@@ -23,7 +23,7 @@ pub async fn listar(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin"], &[])?;
     let usuarios = state
         .servicios()?
         .usuarios
@@ -58,7 +58,7 @@ pub async fn reset_mfa(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin"], &[])?;
     let servicios = state.servicios()?;
     servicios.usuarios.reset_mfa(&id).await?;
     // Un reset de MFA debe forzar reautenticación.
@@ -75,7 +75,7 @@ pub async fn actualizar_telefono(
 ) -> Result<Response, ApiError> {
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
     if actor.user_id != id {
-        actor.exigir_roles(&["super_admin", "admin"], &[])?;
+        actor.exigir_roles(&["super_admin", "platform_admin"], &[])?;
     }
     let telefono = match dto.get("telefono") {
         None | Some(Value::Null) => None,
