@@ -92,6 +92,7 @@ services:
       - prometheus
     networks:
       - core-engine
+      - edge
 
   grafana:
     image: grafana/grafana:11.3.0
@@ -107,3 +108,4 @@ services:
       - prometheus
     networks:
       - core-engine
+      - edge

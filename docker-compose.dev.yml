@@ -6,9 +6,12 @@
 # broker SOLO para desarrollo (conectar un cliente de BD o abrir la UI de
 # RabbitMQ en localhost).
 #
-# Variables: copiar `.env.example` → `.env` (sin commitear, R-CD-7).
+# Variables: copiar `.env.example` → `.env` (sin commitear, R-CD-7); cada
+# servicio recibe solo su allowlist explícita, sin `env_file` global.
 # Arranque:  docker compose -f docker-compose.dev.yml up -d --build
 #
+# Red: `core-engine` interna para APIs y datos; `edge` publica en loopback los
+# puertos de desarrollo; `egress` da salida a los servicios que llaman a terceros.
 # Observabilidad opcional:
 #   docker compose -f docker-compose.dev.yml -f docker-compose.observability.yml up -d --build
 #
@@ -18,10 +21,6 @@
 x-servicio-base: &servicio-base
   # Cada servicio declara su propio `build.dockerfile` (crate Rust); el
   # contexto siempre es la raíz del repositorio.
-  env_file:
-    - .env
-  environment:
-    TZ: America/Managua
   depends_on:
     db-migrate:
       condition: service_completed_successfully
@@ -29,8 +28,6 @@ x-servicio-base: &servicio-base
       condition: service_healthy
     rabbitmq:
       condition: service_healthy
-  networks:
-    - core-engine
   restart: unless-stopped
   stop_grace_period: 30s
   healthcheck:
@@ -50,6 +47,12 @@ x-servicio-base: &servicio-base
         cpus: "1.0"
         memory: 512M
 
+x-env-db: &env-db
+  TZ: ${TZ}
+  DATABASE_URL: ${DATABASE_URL}
+  DATABASE_POOL_MAX: ${DATABASE_POOL_MAX}
+  INTERNAL_API_KEY: ${INTERNAL_API_KEY}
+
 services:
   # ── Datos y BaaS (AD-08: Supabase-compatible, SQL estandar en Docker) ──
   postgres:
@@ -59,7 +62,6 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-core_engine}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD requerida en .env}
       CORE_ENGINE_APP_PASSWORD: ${CORE_ENGINE_APP_PASSWORD:-}
-      DATABASE_URL: ${DATABASE_URL:-postgres://core_engine_app:core_engine_dev@postgres:5432/core_engine}
     volumes:
       - pg_data:/var/lib/postgresql/data
       # Solo el esquema estandar entra en Docker local; 99_rls.sql (Supabase)
@@ -74,12 +76,11 @@ services:
       retries: 12
     networks:
       - core-engine
+      - edge
 
   # ── Migraciones versionadas con ledger (R-DB-6) ───────────────────────
   db-migrate:
     image: postgis/postgis:16-3.4-alpine
-    env_file:
-      - ${ENV_FILE:-.env}
     environment:
       PGHOST: postgres
       PGPORT: 5432
@@ -87,6 +88,7 @@ services:
       PGUSER: ${POSTGRES_USER:-core_engine}
       PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD requerida}
       MIGRATIONS_DIR: /migrations
+      CORE_ENGINE_APP_PASSWORD: ${CORE_ENGINE_APP_PASSWORD}
     volumes:
       - ./infra/db:/migrations:ro
     command: ["sh", "/migrations/apply.sh"]
@@ -102,16 +104,12 @@ services:
   # `backup.yml` o el almacenamiento externo que configure operación.
   db-backup:
     image: postgres:16-alpine
-    env_file:
-      - .env
     environment:
       PGHOST: postgres
       PGPORT: 5432
       PGDATABASE: ${POSTGRES_DB:-core_engine}
       PGUSER: ${POSTGRES_USER:-core_engine}
       PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD requerida}
-      # El dump necesita un rol con BYPASSRLS (owner); DATABASE_URL del .env
-      # apunta a core_engine_app y pg_dump fallaria en tablas con RLS.
       DATABASE_URL: ${POSTGRES_URL:-}
       BACKUP_DIR: /backups
       BACKUP_RETENCION_DIAS: ${BACKUP_RETENCION_DIAS:-14}
@@ -152,6 +150,7 @@ services:
       retries: 12
     networks:
       - core-engine
+      - edge
 
   # ── Almacenamiento de objetos (ADR-24: un bucket por tenant) ───────────
   minio:
@@ -160,12 +159,8 @@ services:
     image: elestio/minio@sha256:25348a257f1ece1b192f25f6cd9854618fa86422ac87b494b5d4e629c556d4bd
     command: server /data --console-address ":9001"
     environment:
-      # Sin MINIO_* propias la credencial se deriva del secreto de RabbitMQ
-      # del entorno (fuerte y ya presente): asi un deploy no falla entero por
-      # faltar la variable. Pega MINIO_ROOT_USER/MINIO_ROOT_PASSWORD
-      # dedicadas cuando puedas: tienen prioridad (R-CD-7).
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-core-engine-minio}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-${RABBITMQ_PASSWORD}}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD requerida}
     volumes:
       - minio_data:/data
     ports:
@@ -173,6 +168,7 @@ services:
       - "9001:9001"
     networks:
       - core-engine
+      - edge
 
   # ── API Gateway (punto de entrada unico) ───────────────────────────────
   gateway:
@@ -181,18 +177,51 @@ services:
       context: .
       dockerfile: packages/api-gateway/Dockerfile
     environment:
+      TZ: ${TZ}
       SERVICIO: api-gateway
       PORT: 8080
-      # En desarrollo el diagnostico (/docs, /metrics) va abierto; en stage/prod
-      # el borde lo cierra (DIAGNOSTICOS_PUBLICOS=false por defecto).
-      DIAGNOSTICOS_PUBLICOS: "true"
-      # El smoke local/CI usa /ready sin una clave de borde; stage/prod lo
-      # mantiene privado y exige x-internal-key.
-      READY_PUBLIC: "true"
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_KEYS: ${JWT_KEYS}
+      JWT_ACTIVE_KID: ${JWT_ACTIVE_KID}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
+      CORS_ORIGINS: ${CORS_ORIGINS}
+      DIAGNOSTICOS_PUBLICOS: ${DIAGNOSTICOS_PUBLICOS}
+      READY_PUBLIC: ${READY_PUBLIC}
+      READY_CACHE_MS: ${READY_CACHE_MS}
+      TRUST_FORWARDED_FOR: ${TRUST_FORWARDED_FOR}
+      ANALYTICS_SERVICE_URL: ${ANALYTICS_SERVICE_URL}
+      COMMISSIONS_SERVICE_URL: ${COMMISSIONS_SERVICE_URL}
+      FIELD_SERVICE_URL: ${FIELD_SERVICE_URL}
+      FINANCE_SERVICE_URL: ${FINANCE_SERVICE_URL}
+      IDENTITY_SERVICE_URL: ${IDENTITY_SERVICE_URL}
+      INTELLIGENCE_SERVICE_URL: ${INTELLIGENCE_SERVICE_URL}
+      INVENTORY_SERVICE_URL: ${INVENTORY_SERVICE_URL}
+      ITEM_SERVICE_URL: ${ITEM_SERVICE_URL}
+      LOGISTICS_SERVICE_URL: ${LOGISTICS_SERVICE_URL}
+      NOTIFICATIONS_SERVICE_URL: ${NOTIFICATIONS_SERVICE_URL}
+      ORDERS_SERVICE_URL: ${ORDERS_SERVICE_URL}
+      PRICING_SERVICE_URL: ${PRICING_SERVICE_URL}
+      STORAGE_SERVICE_URL: ${STORAGE_SERVICE_URL}
+      STORES_SERVICE_URL: ${STORES_SERVICE_URL}
+      IDENTITY_SIGNING_KEY_ORDERS: ${IDENTITY_SIGNING_KEY_ORDERS}
+      IDENTITY_SIGNING_KEY_IDENTITY: ${IDENTITY_SIGNING_KEY_IDENTITY}
+      IDENTITY_SIGNING_KEY_STORAGE: ${IDENTITY_SIGNING_KEY_STORAGE}
+      IDENTITY_SIGNING_KEY_INVENTORY: ${IDENTITY_SIGNING_KEY_INVENTORY}
+      IDENTITY_SIGNING_KEY_PRICING: ${IDENTITY_SIGNING_KEY_PRICING}
+      IDENTITY_SIGNING_KEY_ITEM: ${IDENTITY_SIGNING_KEY_ITEM}
+      IDENTITY_SIGNING_KEY_STORES: ${IDENTITY_SIGNING_KEY_STORES}
+      IDENTITY_SIGNING_KEY_LOGISTICS: ${IDENTITY_SIGNING_KEY_LOGISTICS}
+      IDENTITY_SIGNING_KEY_COMMISSIONS: ${IDENTITY_SIGNING_KEY_COMMISSIONS}
+      IDENTITY_SIGNING_KEY_FINANCE: ${IDENTITY_SIGNING_KEY_FINANCE}
+      IDENTITY_SIGNING_KEY_FIELD: ${IDENTITY_SIGNING_KEY_FIELD}
+      IDENTITY_SIGNING_KEY_INTELLIGENCE: ${IDENTITY_SIGNING_KEY_INTELLIGENCE}
+      IDENTITY_SIGNING_KEY_NOTIFICATIONS: ${IDENTITY_SIGNING_KEY_NOTIFICATIONS}
+      IDENTITY_SIGNING_KEY_ANALYTICS: ${IDENTITY_SIGNING_KEY_ANALYTICS}
     ports:
       - "8080:8080"
     networks:
       - core-engine
+      - edge
 
   # ── Microservicios por dominio (Tabla 7) ───────────────────────────────
   identity-service:
@@ -202,17 +231,46 @@ services:
       context: .
       dockerfile: packages/identity-service/Dockerfile
     environment:
+      <<: *env-db
       SERVICIO: identity-service
       PORT: 3001
       OUTBOX_TABLA: identity.outbox
-      # Correo transaccional (ADR-0003): en dev `log`; el E2E usa Mailpit.
-      EMAIL_MODE: ${EMAIL_MODE:-log}
-      EMAIL_FROM: ${EMAIL_FROM:-no-reply@core-engine.test}
-      SMTP_HOST: ${SMTP_HOST:-}
-      SMTP_PORT: ${SMTP_PORT:-587}
-      SMTP_TLS_ENABLED: ${SMTP_TLS_ENABLED:-true}
-      SMTP_USER: ${SMTP_USER:-}
-      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      IDENTITY_SIGNING_KEY: ${IDENTITY_SIGNING_KEY_IDENTITY}
+      RABBITMQ_URL: ${RABBITMQ_URL}
+      IDENTITY_SERVICE_URL: ${IDENTITY_SERVICE_URL}
+      STORAGE_SERVICE_URL: ${STORAGE_SERVICE_URL}
+      STORES_SERVICE_URL: ${STORES_SERVICE_URL}
+      ADMIN_EMAIL: ${ADMIN_EMAIL}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      AUDITORIA_RETENCION_DIAS: ${AUDITORIA_RETENCION_DIAS}
+      AUDITORIA_RETENCION_MODO: ${AUDITORIA_RETENCION_MODO}
+      AUTH_EXIGIR_CORREO_VERIFICADO: ${AUTH_EXIGIR_CORREO_VERIFICADO}
+      EMAIL_FROM: ${EMAIL_FROM}
+      EMAIL_MODE: ${EMAIL_MODE}
+      EXPORT_SIGNING_KEY: ${EXPORT_SIGNING_KEY}
+      FRONTEND_URL: ${FRONTEND_URL}
+      JWT_ACCESS_TTL: ${JWT_ACCESS_TTL}
+      JWT_ACTIVE_KID: ${JWT_ACTIVE_KID}
+      JWT_KEYS: ${JWT_KEYS}
+      JWT_REFRESH_TTL: ${JWT_REFRESH_TTL}
+      JWT_SECRET: ${JWT_SECRET}
+      MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY}
+      PLATAFORMA_ALMACENES_GRATIS: ${PLATAFORMA_ALMACENES_GRATIS}
+      PLATAFORMA_EMPRESAS_GRATIS: ${PLATAFORMA_EMPRESAS_GRATIS}
+      PLATAFORMA_NEGOCIOS_GRATIS: ${PLATAFORMA_NEGOCIOS_GRATIS}
+      PLATAFORMA_PLAN_EMPRESARIO: ${PLATAFORMA_PLAN_EMPRESARIO}
+      PLATAFORMA_TIENDAS_GRATIS: ${PLATAFORMA_TIENDAS_GRATIS}
+      PLATFORM_LOGISTICS_TENANT_ID: ${PLATFORM_LOGISTICS_TENANT_ID}
+      PLATFORM_TENANT_ID: ${PLATFORM_TENANT_ID}
+      SMTP_HOST: ${SMTP_HOST}
+      SMTP_PASSWORD: ${SMTP_PASSWORD}
+      SMTP_PORT: ${SMTP_PORT}
+      SMTP_TLS_ENABLED: ${SMTP_TLS_ENABLED}
+      SMTP_USER: ${SMTP_USER}
+      TENANT_PURGE_SERVICES: ${TENANT_PURGE_SERVICES}
+    networks:
+      - core-engine
+      - egress
 
   item-service:
     <<: *servicio-base
@@ -220,9 +278,19 @@ services:
       context: .
       dockerfile: packages/item-service/Dockerfile
     environment:
+      <<: *env-db
       SERVICIO: item-service
       PORT: 3015
       OUTBOX_TABLA: item.outbox
+      IDENTITY_SIGNING_KEY: ${IDENTITY_SIGNING_KEY_ITEM}
+      RABBITMQ_URL: ${RABBITMQ_URL}
+      IDENTITY_SERVICE_URL: ${IDENTITY_SERVICE_URL}
+      INVENTORY_SERVICE_URL: ${INVENTORY_SERVICE_URL}
+      PRICING_SERVICE_URL: ${PRICING_SERVICE_URL}
+      STORAGE_SERVICE_URL: ${STORAGE_SERVICE_URL}
+      INTERNAL_REQUEST_TIMEOUT_MS: ${INTERNAL_REQUEST_TIMEOUT_MS}
+    networks:
+      - core-engine
 
   inventory-service:
     <<: *servicio-base
@@ -231,9 +299,16 @@ services:
       context: .
       dockerfile: packages/inventory-service/Dockerfile
     environment:
+      <<: *env-db
       SERVICIO: inventory-service
       PORT: 3013
       OUTBOX_TABLA: inventory.outbox
+      IDENTITY_SIGNING_KEY: ${IDENTITY_SIGNING_KEY_INVENTORY}
+      RABBITMQ_URL: ${RABBITMQ_URL}
+      IDENTITY_SERVICE_URL: ${IDENTITY_SERVICE_URL}
+      ITEM_SERVICE_URL: ${ITEM_SERVICE_URL}
+    networks:
+      - core-engine
 
   pricing-service:
     <<: *servicio-base
@@ -242,9 +317,16 @@ services:
       context: .
       dockerfile: packages/pricing-service/Dockerfile
     environment:
+      <<: *env-db
       SERVICIO: pricing-service
       PORT: 3014
       OUTBOX_TABLA: pricing.outbox
+      IDENTITY_SIGNING_KEY: ${IDENTITY_SIGNING_KEY_PRICING}
+      RABBITMQ_URL: ${RABBITMQ_URL}
+      IDENTITY_SERVICE_URL: ${IDENTITY_SERVICE_URL}
+      ITEM_SERVICE_URL: ${ITEM_SERVICE_URL}
+    networks:
+      - core-engine
 
   stores-service:
     <<: *servicio-base
@@ -253,9 +335,22 @@ services:
       context: .
       dockerfile: packages/stores-service/Dockerfile
     environment:
+      <<: *env-db
       SERVICIO: stores-service
       PORT: 3003
       OUTBOX_TABLA: stores.outbox
+      IDENTITY_SIGNING_KEY: ${IDENTITY_SIGNING_KEY_STORES}
+      RABBITMQ_URL: ${RABBITMQ_URL}
+      IDENTITY_SERVICE_URL: ${IDENTITY_SERVICE_URL}
+      INVENTORY_SERVICE_URL: ${INVENTORY_SERVICE_URL}
+      ITEM_SERVICE_URL: ${ITEM_SERVICE_URL}
+      ORDERS_SERVICE_URL: ${ORDERS_SERVICE_URL}
+      PRICING_SERVICE_URL: ${PRICING_SERVICE_URL}
+      STORAGE_SERVICE_URL: ${STORAGE_SERVICE_URL}
+      PLATFORM_TENANT_ID: ${PLATFORM_TENANT_ID}
+      INTERNAL_REQUEST_TIMEOUT_MS: ${INTERNAL_REQUEST_TIMEOUT_MS}
+    networks:
+      - core-engine
 
   orders-service:
     <<: *servicio-base
@@ -264,9 +359,36 @@ services:
       context: .
       dockerfile: packages/orders-service/Dockerfile
     environment:
+      <<: *env-db
       SERVICIO: orders-service
       PORT: 3004
       OUTBOX_TABLA: orders.outbox
+      IDENTITY_SIGNING_KEY: ${IDENTITY_SIGNING_KEY_ORDERS}
+      RABBITMQ_URL: ${RABBITMQ_URL}
+      IDENTITY_SERVICE_URL: ${IDENTITY_SERVICE_URL}
+      STORES_SERVICE_URL: ${STORES_SERVICE_URL}
+      ITEM_SERVICE_URL: ${ITEM_SERVICE_URL}
+      PRICING_SERVICE_URL: ${PRICING_SERVICE_URL}
+      INVENTORY_SERVICE_URL: ${INVENTORY_SERVICE_URL}
+      FINANCE_SERVICE_URL: ${FINANCE_SERVICE_URL}
+      INTERNAL_REQUEST_TIMEOUT_MS: ${INTERNAL_REQUEST_TIMEOUT_MS}
+      COMMISSION_RATE: ${COMMISSION_RATE}
+      ORDEN_EXPIRACION_INTERVALO_SEGUNDOS: ${ORDEN_EXPIRACION_INTERVALO_SEGUNDOS}
+      ORDEN_PAGO_TTL_MINUTOS: ${ORDEN_PAGO_TTL_MINUTOS}
+      PAGOS_CONCILIACION_INTERVALO_SEGUNDOS: ${PAGOS_CONCILIACION_INTERVALO_SEGUNDOS}
+      PAGOS_CONCILIACION_MINUTOS: ${PAGOS_CONCILIACION_MINUTOS}
+      PAGO_PROVEEDOR: ${PAGO_PROVEEDOR}
+      PAGO_PROVEEDOR_KEY: ${PAGO_PROVEEDOR_KEY}
+      PAGO_PROVEEDOR_URL: ${PAGO_PROVEEDOR_URL}
+      PAGO_WEBHOOK_SECRET: ${PAGO_WEBHOOK_SECRET}
+      TILOPAY_APIUSER: ${TILOPAY_APIUSER}
+      TILOPAY_PASSWORD: ${TILOPAY_PASSWORD}
+      TILOPAY_KEY: ${TILOPAY_KEY}
+      PAGADITO_UID: ${PAGADITO_UID}
+      PAGADITO_WSK: ${PAGADITO_WSK}
+    networks:
+      - core-engine
+      - egress
 
   logistics-service:
     <<: *servicio-base
@@ -275,9 +397,18 @@ services:
       context: .
       dockerfile: packages/logistics-service/Dockerfile
     environment:
+      <<: *env-db
       SERVICIO: logistics-service
       PORT: 3005
       OUTBOX_TABLA: logistics.outbox
+      IDENTITY_SIGNING_KEY: ${IDENTITY_SIGNING_KEY_LOGISTICS}
+      RABBITMQ_URL: ${RABBITMQ_URL}
+      IDENTITY_SERVICE_URL: ${IDENTITY_SERVICE_URL}
+      ORDERS_SERVICE_URL: ${ORDERS_SERVICE_URL}
+      INTERNAL_REQUEST_TIMEOUT_MS: ${INTERNAL_REQUEST_TIMEOUT_MS}
+      PLATFORM_LOGISTICS_TENANT_ID: ${PLATFORM_LOGISTICS_TENANT_ID}
+    networks:
+      - core-engine
 
   commissions-service:
     <<: *servicio-base
@@ -285,9 +416,27 @@ services:
       context: .
       dockerfile: packages/commissions-service/Dockerfile
     environment:
+      <<: *env-db
       SERVICIO: commissions-service
       PORT: 3006
       OUTBOX_TABLA: commissions.outbox
+      IDENTITY_SIGNING_KEY: ${IDENTITY_SIGNING_KEY_COMMISSIONS}
+      RABBITMQ_URL: ${RABBITMQ_URL}
+      IDENTITY_SERVICE_URL: ${IDENTITY_SERVICE_URL}
+      INVENTORY_SERVICE_URL: ${INVENTORY_SERVICE_URL}
+      ORDERS_SERVICE_URL: ${ORDERS_SERVICE_URL}
+      INTERNAL_REQUEST_TIMEOUT_MS: ${INTERNAL_REQUEST_TIMEOUT_MS}
+      COMMISSION_RATE: ${COMMISSION_RATE}
+      TILOPAY_DISPERSION_URL: ${TILOPAY_DISPERSION_URL}
+      TILOPAY_DISPERSION_PATH: ${TILOPAY_DISPERSION_PATH}
+      TILOPAY_DISPERSION_TOKEN: ${TILOPAY_DISPERSION_TOKEN}
+      TILOPAY_KEY: ${TILOPAY_KEY}
+      PAGADITO_DISPERSION_URL: ${PAGADITO_DISPERSION_URL}
+      PAGADITO_DISPERSION_PATH: ${PAGADITO_DISPERSION_PATH}
+      PAGADITO_DISPERSION_TOKEN: ${PAGADITO_DISPERSION_TOKEN}
+    networks:
+      - core-engine
+      - egress
 
   finance-service:
     <<: *servicio-base
@@ -296,10 +445,26 @@ services:
       context: .
       dockerfile: packages/finance-service/Dockerfile
     environment:
+      <<: *env-db
       SERVICIO: finance-service
       PORT: 3007
       OUTBOX_TABLA: finance.outbox
-      COMMISSION_RATE: 0.12
+      IDENTITY_SIGNING_KEY: ${IDENTITY_SIGNING_KEY_FINANCE}
+      RABBITMQ_URL: ${RABBITMQ_URL}
+      IDENTITY_SERVICE_URL: ${IDENTITY_SERVICE_URL}
+      ORDERS_SERVICE_URL: ${ORDERS_SERVICE_URL}
+      STORAGE_SERVICE_URL: ${STORAGE_SERVICE_URL}
+      INTERNAL_REQUEST_TIMEOUT_MS: ${INTERNAL_REQUEST_TIMEOUT_MS}
+      COMMISSION_RATE: ${COMMISSION_RATE}
+      EMITIR_COMPROBANTES_FISCALES: ${EMITIR_COMPROBANTES_FISCALES}
+      FACTURACION_PERMITIR_SIN_CERTIFICADO: ${FACTURACION_PERMITIR_SIN_CERTIFICADO}
+      FACTURACION_PROVEEDOR_CERTIFICADO: ${FACTURACION_PROVEEDOR_CERTIFICADO}
+      FACTURACION_PROVEEDOR_KEY: ${FACTURACION_PROVEEDOR_KEY}
+      FACTURACION_PROVEEDOR_URL: ${FACTURACION_PROVEEDOR_URL}
+      PDF_ALMACENAMIENTO: ${PDF_ALMACENAMIENTO}
+    networks:
+      - core-engine
+      - egress
 
   field-service:
     <<: *servicio-base
@@ -307,9 +472,15 @@ services:
       context: .
       dockerfile: packages/field-service/Dockerfile
     environment:
+      <<: *env-db
       SERVICIO: field-service
       PORT: 3008
       OUTBOX_TABLA: field.outbox
+      IDENTITY_SIGNING_KEY: ${IDENTITY_SIGNING_KEY_FIELD}
+      IDENTITY_SERVICE_URL: ${IDENTITY_SERVICE_URL}
+      INTERNAL_REQUEST_TIMEOUT_MS: ${INTERNAL_REQUEST_TIMEOUT_MS}
+    networks:
+      - core-engine
 
   market-intelligence-service:
     <<: *servicio-base
@@ -318,9 +489,16 @@ services:
       context: .
       dockerfile: packages/market-intelligence-service/Dockerfile
     environment:
+      <<: *env-db
       SERVICIO: market-intelligence-service
       PORT: 3009
       OUTBOX_TABLA: intelligence.outbox
+      IDENTITY_SIGNING_KEY: ${IDENTITY_SIGNING_KEY_INTELLIGENCE}
+      RABBITMQ_URL: ${RABBITMQ_URL}
+      IDENTITY_SERVICE_URL: ${IDENTITY_SERVICE_URL}
+      INTERNAL_REQUEST_TIMEOUT_MS: ${INTERNAL_REQUEST_TIMEOUT_MS}
+    networks:
+      - core-engine
 
   analytics-service:
     <<: *servicio-base
@@ -328,8 +506,16 @@ services:
       context: .
       dockerfile: packages/analytics-service/Dockerfile
     environment:
+      <<: *env-db
       SERVICIO: analytics-service
       PORT: 3016
+      IDENTITY_SIGNING_KEY: ${IDENTITY_SIGNING_KEY_ANALYTICS}
+      RABBITMQ_URL: ${RABBITMQ_URL}
+      IDENTITY_SERVICE_URL: ${IDENTITY_SERVICE_URL}
+      ORDERS_SERVICE_URL: ${ORDERS_SERVICE_URL}
+      INTERNAL_REQUEST_TIMEOUT_MS: ${INTERNAL_REQUEST_TIMEOUT_MS}
+    networks:
+      - core-engine
 
   storage-service:
     <<: *servicio-base
@@ -337,9 +523,31 @@ services:
       context: .
       dockerfile: packages/storage-service/Dockerfile
     environment:
+      <<: *env-db
       SERVICIO: storage-service
       PORT: 3010
       OUTBOX_TABLA: storage.outbox
+      IDENTITY_SIGNING_KEY: ${IDENTITY_SIGNING_KEY_STORAGE}
+      RABBITMQ_URL: ${RABBITMQ_URL}
+      PLATFORM_TENANT_ID: ${PLATFORM_TENANT_ID}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT}
+      MINIO_PORT: ${MINIO_PORT}
+      MINIO_USE_SSL: ${MINIO_USE_SSL}
+      MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT}
+      MINIO_PUBLIC_PORT: ${MINIO_PUBLIC_PORT}
+      MINIO_PUBLIC_USE_SSL: ${MINIO_PUBLIC_USE_SSL}
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_REGION: ${MINIO_REGION}
+      STORAGE_BUCKET_PREFIX: ${STORAGE_BUCKET_PREFIX}
+      STORAGE_CONTENT_TYPES_PERMITIDOS: ${STORAGE_CONTENT_TYPES_PERMITIDOS}
+      STORAGE_CUOTA_DEFAULT: ${STORAGE_CUOTA_DEFAULT}
+      STORAGE_CUOTA_DEFAULT_BYTES: ${STORAGE_CUOTA_DEFAULT_BYTES}
+      STORAGE_MAX_OBJETO_BYTES: ${STORAGE_MAX_OBJETO_BYTES}
+      STORAGE_MAX_VIDEO_BYTES: ${STORAGE_MAX_VIDEO_BYTES}
+      STORAGE_URL_TTL_SEGUNDOS: ${STORAGE_URL_TTL_SEGUNDOS}
+    networks:
+      - core-engine
 
   notifications-service:
     <<: *servicio-base
@@ -347,15 +555,31 @@ services:
       context: .
       dockerfile: packages/notifications-service/Dockerfile
     environment:
+      <<: *env-db
       SERVICIO: notifications-service
       PORT: 3012
-      # Mismo adapter que identity: el E2E conmuta a Mailpit.
-      EMAIL_MODE: ${EMAIL_MODE:-log}
-      EMAIL_FROM: ${EMAIL_FROM:-no-reply@core-engine.test}
-      SMTP_HOST: ${SMTP_HOST:-}
-      SMTP_PORT: ${SMTP_PORT:-587}
-      SMTP_USER: ${SMTP_USER:-}
-      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      IDENTITY_SIGNING_KEY: ${IDENTITY_SIGNING_KEY_NOTIFICATIONS}
+      RABBITMQ_URL: ${RABBITMQ_URL}
+      IDENTITY_SERVICE_URL: ${IDENTITY_SERVICE_URL}
+      ORDERS_SERVICE_URL: ${ORDERS_SERVICE_URL}
+      INTERNAL_REQUEST_TIMEOUT_MS: ${INTERNAL_REQUEST_TIMEOUT_MS}
+      EMAIL_FROM: ${EMAIL_FROM}
+      EMAIL_MODE: ${EMAIL_MODE}
+      SMTP_HOST: ${SMTP_HOST}
+      SMTP_PASSWORD: ${SMTP_PASSWORD}
+      SMTP_PORT: ${SMTP_PORT}
+      SMTP_USER: ${SMTP_USER}
+      NOTIFICACIONES_CANALES: ${NOTIFICACIONES_CANALES}
+      WHATSAPP_TOKEN: ${WHATSAPP_TOKEN}
+      WHATSAPP_PHONE_ID: ${WHATSAPP_PHONE_ID}
+      SMS_URL: ${SMS_URL}
+      SMS_KEY: ${SMS_KEY}
+      WEBHOOK_HTTPS_OBLIGATORIO: ${WEBHOOK_HTTPS_OBLIGATORIO}
+      WEBHOOK_REINTENTO_SEGUNDOS: ${WEBHOOK_REINTENTO_SEGUNDOS}
+      WEBHOOK_TIMEOUT_MS: ${WEBHOOK_TIMEOUT_MS}
+    networks:
+      - core-engine
+      - egress
 
   # Capturador SMTP solo para desarrollo: el E2E lee el enlace de reset desde
   # su API. No se publica fuera de loopback ni se despliega en stage/prod.
@@ -368,6 +592,7 @@ services:
       - "127.0.0.1:8025:8025"
     networks:
       - core-engine
+      - edge
     restart: unless-stopped
 
 volumes:
@@ -378,4 +603,6 @@ volumes:
 
 networks:
   core-engine:
-    name: core-engine
+    internal: true
+  edge: {}
+  egress: {}
