@@ -322,7 +322,7 @@ pub async fn configuracion_fiscal_obtener(
     let usuario = contexto(
         &state,
         &headers,
-        &["super_admin", "admin", "empresario"],
+        &["super_admin", "platform_admin", "empresario"],
         &[],
         &[],
     )
@@ -371,7 +371,7 @@ pub async fn configuracion_fiscal_guardar(
     let usuario = contexto(
         &state,
         &headers,
-        &["super_admin", "admin", "empresario"],
+        &["super_admin", "platform_admin", "empresario"],
         &[],
         &[],
     )

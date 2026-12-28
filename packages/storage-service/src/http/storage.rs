@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use tokio_util::io::ReaderStream;
 
-const ROLES_ADMIN: [&str; 2] = ["super_admin", "admin"];
+const ROLES_ADMIN: [&str; 2] = ["super_admin", "platform_admin"];
 
 fn usuario(headers: &HeaderMap) -> Result<UsuarioContexto, ApiError> {
     UsuarioContexto::desde_headers_o_error(headers)

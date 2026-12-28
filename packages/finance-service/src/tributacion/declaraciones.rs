@@ -29,6 +29,8 @@ impl Tributacion {
         &self,
         filtros: FiltrosDeclaracion,
     ) -> Result<Vec<Declaracion>, ApiError> {
+        let mut __rls_tx_1 = self.db.transaccion().await.map_err(error_db)?;
+
         let filas = sqlx::query(
             "SELECT id, empresa_id, jurisdiccion, tipo, periodo_inicio, periodo_fin,
                     base_gravada_cents, iva_debitado_cents, iva_credito_cents,
@@ -46,9 +48,10 @@ impl Tributacion {
         .bind(filtros.tipo.as_deref())
         .bind(filtros.periodo_inicio.as_deref())
         .bind(filtros.estado.as_deref())
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_1)
         .await
         .map_err(error_db)?;
+        __rls_tx_1.commit().await.map_err(error_db)?;
         Ok(filas.iter().map(declaracion_de_fila).collect())
     }
 
@@ -69,6 +72,8 @@ impl Tributacion {
         periodo: Option<PeriodoMensual>,
     ) -> Result<Vec<Declaracion>, ApiError> {
         let mes = periodo.unwrap_or_else(|| Self::mes_anterior(Local::now().date_naive()));
+        let mut __rls_tx_2 = self.db.transaccion().await.map_err(error_db)?;
+
         let filas = sqlx::query(
             "SELECT DISTINCT c.empresa_id::text AS empresa_id
                FROM finance.comprobantes c
@@ -80,9 +85,10 @@ impl Tributacion {
         )
         .bind(&mes.inicio)
         .bind(&mes.fin)
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_2)
         .await
         .map_err(error_db)?;
+        __rls_tx_2.commit().await.map_err(error_db)?;
 
         let mut generadas = Vec::new();
         for fila in filas {
@@ -122,6 +128,8 @@ impl Tributacion {
                         "La empresa no tiene una región tributaria configurada.",
                     )
                 })?;
+                let mut __rls_tx_3 = self.db.transaccion().await.map_err(error_db)?;
+
                 let fila = sqlx::query(
                     "SELECT COALESCE(SUM(c.base_gravada_cents), 0)::bigint AS base,
                             COALESCE(SUM(c.exento_cents), 0)::bigint AS exento,
@@ -139,9 +147,12 @@ impl Tributacion {
                 .bind(&jurisdiccion.codigo_pais)
                 .bind(&mes.inicio)
                 .bind(&mes.fin)
-                .fetch_one(self.db.pool())
+                .fetch_one(&mut *__rls_tx_3)
                 .await
                 .map_err(error_db)?;
+                __rls_tx_3.commit().await.map_err(error_db)?;
+                let mut __rls_tx_4 = self.db.transaccion().await.map_err(error_db)?;
+
                 let gastos: i64 = sqlx::query_scalar(
                     "SELECT COALESCE(SUM((datos->>'amountCents')::bigint), 0)::bigint
                        FROM finance.workspace_registros
@@ -154,9 +165,10 @@ impl Tributacion {
                 .bind(empresa)
                 .bind(&mes.inicio)
                 .bind(&mes.fin)
-                .fetch_one(self.db.pool())
+                .fetch_one(&mut *__rls_tx_4)
                 .await
                 .map_err(error_db)?;
+                __rls_tx_4.commit().await.map_err(error_db)?;
                 (
                     jurisdiccion,
                     fila.try_get::<i64, _>("base").unwrap_or(0),
@@ -248,6 +260,8 @@ impl Tributacion {
 
         let mut generadas = Vec::new();
         for (tipo, campos, detalle) in plan {
+            let mut __rls_tx_5 = self.db.transaccion().await.map_err(error_db)?;
+
             if !hay_datos && (empresa_id.is_some() || tipo == "CUOTA_FIJA") {
                 continue;
             }
@@ -260,9 +274,10 @@ impl Tributacion {
             .bind(tipo)
             .bind(&mes.inicio)
             .bind(empresa_id)
-            .fetch_optional(self.db.pool())
+            .fetch_optional(&mut *__rls_tx_5)
             .await
             .map_err(error_db)?;
+            __rls_tx_5.commit().await.map_err(error_db)?;
             if let Some(existente) = existente {
                 let id: String = uuid_texto(&existente, "id").map_err(error_db)?;
                 generadas.push(self.declaracion(&id).await?);
@@ -334,6 +349,8 @@ impl Tributacion {
     async fn declaracion(&self, id: &str) -> Result<Declaracion, ApiError> {
         let uuid = uuid::Uuid::parse_str(id)
             .map_err(|_| ApiError::dominio("ID_INVALIDO", "La declaracion debe ser un UUID."))?;
+        let mut __rls_tx_6 = self.db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query(
             "SELECT id, empresa_id, jurisdiccion, tipo, periodo_inicio, periodo_fin,
                     base_gravada_cents, iva_debitado_cents, iva_credito_cents,
@@ -343,7 +360,7 @@ impl Tributacion {
              FROM finance.declaraciones WHERE id = $1",
         )
         .bind(uuid)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_6)
         .await
         .map_err(error_db)?
         .ok_or_else(|| {
@@ -352,6 +369,7 @@ impl Tributacion {
                 format!("Declaracion {id} no existe."),
             )
         })?;
+        __rls_tx_6.commit().await.map_err(error_db)?;
         Ok(declaracion_de_fila(&fila))
     }
 
@@ -386,11 +404,14 @@ impl Tributacion {
     async fn cambiar_estado(&self, id: &str, sql: &str) -> Result<Option<Declaracion>, ApiError> {
         let uuid = uuid::Uuid::parse_str(id)
             .map_err(|_| ApiError::dominio("ID_INVALIDO", "La declaracion debe ser un UUID."))?;
+        let mut __rls_tx_7 = self.db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query(sql)
             .bind(uuid)
-            .fetch_optional(self.db.pool())
+            .fetch_optional(&mut *__rls_tx_7)
             .await
             .map_err(error_db)?;
+        __rls_tx_7.commit().await.map_err(error_db)?;
         Ok(fila.as_ref().map(declaracion_de_fila))
     }
 }

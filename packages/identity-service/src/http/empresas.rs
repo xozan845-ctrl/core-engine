@@ -225,7 +225,10 @@ pub async fn obtener(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin", "empresario", "vendedor"], &[])?;
+    actor.exigir_roles(
+        &["super_admin", "platform_admin", "empresario", "vendedor"],
+        &[],
+    )?;
     let es_global = actor.es_admin_global();
     let (empresa, redirigir) = state
         .servicios()?
@@ -251,7 +254,7 @@ pub async fn actualizar_perfil(
 ) -> Result<Response, ApiError> {
     validar(PERFIL, &dto)?;
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin", "empresario"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin", "empresario"], &[])?;
     let empresa = state
         .servicios()?
         .empresas
@@ -269,7 +272,7 @@ pub async fn actualizar_pack(
 ) -> Result<Response, ApiError> {
     validar(PACK, &dto)?;
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin"], &[])?;
     let empresa = state
         .servicios()?
         .empresas
@@ -317,7 +320,7 @@ pub async fn cambiar_estado(
 ) -> Result<Response, ApiError> {
     validar(ESTADO, &dto)?;
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin"], &[])?;
     let estado = dto
         .get("estado")
         .and_then(Value::as_str)
@@ -342,7 +345,7 @@ pub async fn exportar(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin"], &[])?;
     let datos = state
         .servicios()?
         .empresas
@@ -358,7 +361,7 @@ pub async fn iniciar_exportacion(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin"], &[])?;
     let servicios = state.servicios()?.clone();
     let job = servicios
         .empresas
@@ -388,7 +391,7 @@ pub async fn estado_exportacion(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin"], &[])?;
     let job = state
         .servicios()?
         .empresas
@@ -404,7 +407,7 @@ pub async fn descargar_exportacion(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin"], &[])?;
     let descarga = state
         .servicios()?
         .empresas
@@ -446,7 +449,7 @@ pub async fn consultar_eliminacion(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin"], &[])?;
     let solicitud = state
         .servicios()?
         .empresas
@@ -465,7 +468,7 @@ pub async fn solicitar_eliminacion(
 ) -> Result<Response, ApiError> {
     validar(ELIMINACION, &dto)?;
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin"], &[])?;
     let motivo = dto
         .get("motivo")
         .and_then(Value::as_str)
@@ -490,7 +493,7 @@ pub async fn cancelar_eliminacion(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin"], &[])?;
     let solicitud = state
         .servicios()?
         .empresas

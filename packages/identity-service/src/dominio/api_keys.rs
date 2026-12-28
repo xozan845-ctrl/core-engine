@@ -333,6 +333,7 @@ mod tests {
         assert_ne!(hash_de("a"), hash_de("b"));
         assert!(rol_api_key_valido("empresario"));
         assert!(!rol_api_key_valido("admin"));
+        assert!(!rol_api_key_valido("platform_admin"));
     }
 
     #[test]

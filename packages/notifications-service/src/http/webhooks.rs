@@ -154,7 +154,7 @@ pub async fn listar(
     Query(query): Query<HashMap<String, String>>,
 ) -> Resultado {
     let actor = actor(&headers)?;
-    exigir(&actor, &["super_admin", "admin", "empresario"])?;
+    exigir(&actor, &["super_admin", "platform_admin", "empresario"])?;
     let empresa = empresa(&actor, query.get("empresa_id").map(String::as_str))?;
     let datos = webhooks(&state)?.listar(&empresa).await.map_err(de_error)?;
     Ok(exito(
@@ -172,7 +172,7 @@ pub async fn crear(
     Json(dto): Json<Value>,
 ) -> Resultado {
     let actor = actor(&headers)?;
-    exigir(&actor, &["super_admin", "admin", "empresario"])?;
+    exigir(&actor, &["super_admin", "platform_admin", "empresario"])?;
     let empresa = empresa(&actor, dto.get("empresa_id").and_then(Value::as_str))?;
     let url = dto
         .get("url")
@@ -208,7 +208,7 @@ pub async fn actualizar(
     Json(dto): Json<Value>,
 ) -> Resultado {
     let actor = actor(&headers)?;
-    exigir(&actor, &["super_admin", "admin", "empresario"])?;
+    exigir(&actor, &["super_admin", "platform_admin", "empresario"])?;
     id_valido(&id, "webhook")?;
     let empresa = empresa(
         &actor,
@@ -240,7 +240,7 @@ pub async fn eliminar(
     Query(query): Query<HashMap<String, String>>,
 ) -> Resultado {
     let actor = actor(&headers)?;
-    exigir(&actor, &["super_admin", "admin", "empresario"])?;
+    exigir(&actor, &["super_admin", "platform_admin", "empresario"])?;
     id_valido(&id, "webhook")?;
     let empresa = empresa(&actor, query.get("empresa_id").map(String::as_str))?;
     webhooks(&state)?
@@ -263,7 +263,7 @@ pub async fn rotar(
     Query(query): Query<HashMap<String, String>>,
 ) -> Resultado {
     let actor = actor(&headers)?;
-    exigir(&actor, &["super_admin", "admin", "empresario"])?;
+    exigir(&actor, &["super_admin", "platform_admin", "empresario"])?;
     id_valido(&id, "webhook")?;
     let empresa = empresa(&actor, query.get("empresa_id").map(String::as_str))?;
     let datos = webhooks(&state)?
@@ -286,7 +286,7 @@ pub async fn entregas(
     Query(query): Query<HashMap<String, String>>,
 ) -> Resultado {
     let actor = actor(&headers)?;
-    exigir(&actor, &["super_admin", "admin", "empresario"])?;
+    exigir(&actor, &["super_admin", "platform_admin", "empresario"])?;
     id_valido(&id, "webhook")?;
     let empresa = empresa(&actor, query.get("empresa_id").map(String::as_str))?;
     let datos = webhooks(&state)?
@@ -309,7 +309,7 @@ pub async fn reintentar(
     Query(query): Query<HashMap<String, String>>,
 ) -> Resultado {
     let actor = actor(&headers)?;
-    exigir(&actor, &["super_admin", "admin", "empresario"])?;
+    exigir(&actor, &["super_admin", "platform_admin", "empresario"])?;
     id_valido(&id, "entrega")?;
     let empresa = empresa(&actor, query.get("empresa_id").map(String::as_str))?;
     webhooks(&state)?
@@ -357,7 +357,7 @@ mod tests {
     fn un_admin_global_puede_operar_cualquier_empresa() {
         let ajeno = "22222222-2222-4222-8222-222222222222";
         assert_eq!(
-            empresa(&actor("admin", None), Some(ajeno)).expect("admin"),
+            empresa(&actor("platform_admin", None), Some(ajeno)).expect("platform_admin"),
             ajeno
         );
     }

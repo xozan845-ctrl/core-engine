@@ -339,7 +339,7 @@ mod tests {
         let mut refresh = HeaderMap::new();
         refresh.insert(
             "authorization",
-            format!("Bearer {}", token("secreto", "admin", "refresh"))
+            format!("Bearer {}", token("secreto", "platform_admin", "refresh"))
                 .parse()
                 .expect("header"),
         );

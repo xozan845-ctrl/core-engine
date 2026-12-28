@@ -57,185 +57,214 @@ async fn crear_item(ctx: &Contexto, codigo: &str, precio: &str, stock: i64) -> s
 
 #[tokio::test]
 async fn debe_crear_listar_y_validar_atributos_json_schema() {
-    let ctx = preparar().await;
-    let item = crear_item(&ctx, "SKU-1", "1000.00", 5).await;
-    assert_eq!(item["codigo"], "SKU-1");
-    assert!(item.get("precio").is_none());
-    assert!(item.get("stock").is_none());
-    assert_eq!(item["track_inventory"], true);
+    __core_engine_en_contexto(async {
+        let ctx = preparar().await;
+        let item = crear_item(&ctx, "SKU-1", "1000.00", 5).await;
+        assert_eq!(item["codigo"], "SKU-1");
+        assert!(item.get("precio").is_none());
+        assert!(item.get("stock").is_none());
+        assert_eq!(item["track_inventory"], true);
 
-    let pagina = ctx
-        .items
-        .listar(&json!({"empresa_id": EMPRESA, "limite": "10"}))
-        .await
-        .expect("listar");
-    assert_eq!(pagina["total"], 1);
-    assert_eq!(pagina["items"][0]["item_id"], item["item_id"]);
+        let pagina = ctx
+            .items
+            .listar(&json!({"empresa_id": EMPRESA, "limite": "10"}))
+            .await
+            .expect("listar");
+        assert_eq!(pagina["total"], 1);
+        assert_eq!(pagina["items"][0]["item_id"], item["item_id"]);
 
-    let encontrado = ctx
-        .items
-        .encontrar_por_id(item["item_id"].as_str().expect("id"), Some(EMPRESA))
-        .await
-        .expect("detalle")
-        .expect("existe");
-    assert_eq!(encontrado["nombre"], "Producto de prueba");
+        let encontrado = ctx
+            .items
+            .encontrar_por_id(item["item_id"].as_str().expect("id"), Some(EMPRESA))
+            .await
+            .expect("detalle")
+            .expect("existe");
+        assert_eq!(encontrado["nombre"], "Producto de prueba");
 
-    let duplicado = ctx
-        .items
-        .crear_item(&payload_item("SKU-1", "1000.00", 1), EMPRESA)
-        .await
-        .expect_err("duplicado");
-    assert_eq!(duplicado.status, axum::http::StatusCode::CONFLICT);
+        let duplicado = ctx
+            .items
+            .crear_item(&payload_item("SKU-1", "1000.00", 1), EMPRESA)
+            .await
+            .expect_err("duplicado");
+        assert_eq!(duplicado.status, axum::http::StatusCode::CONFLICT);
 
-    ctx.items
-        .guardar_esquema(
-            Some(EMPRESA),
-            &json!("producto"),
-            "farmacia",
-            &json!({
-                "type": "object",
-                "properties": {"laboratorio": {"type": "string"}},
-                "required": ["laboratorio"],
-                "additionalProperties": false
-            }),
-        )
-        .await
-        .expect("esquema");
-    let invalido = ctx
-        .items
-        .crear_item(
-            &json!({
-                "tipo": "producto",
-                "codigo": "SKU-2",
-                "nombre": "Otro",
-                "precio": "10.00",
-                "stock": 1,
-                "categoria": "farmacia",
-                "atributos": {"otro": true}
-            }),
-            EMPRESA,
-        )
-        .await
-        .expect_err("atributos");
-    assert_eq!(invalido.codigo, "ATRIBUTOS_INVALIDOS");
+        ctx.items
+            .guardar_esquema(
+                Some(EMPRESA),
+                &json!("producto"),
+                "farmacia",
+                &json!({
+                    "type": "object",
+                    "properties": {"laboratorio": {"type": "string"}},
+                    "required": ["laboratorio"],
+                    "additionalProperties": false
+                }),
+            )
+            .await
+            .expect("esquema");
+        let invalido = ctx
+            .items
+            .crear_item(
+                &json!({
+                    "tipo": "producto",
+                    "codigo": "SKU-2",
+                    "nombre": "Otro",
+                    "precio": "10.00",
+                    "stock": 1,
+                    "categoria": "farmacia",
+                    "atributos": {"otro": true}
+                }),
+                EMPRESA,
+            )
+            .await
+            .expect_err("atributos");
+        assert_eq!(invalido.codigo, "ATRIBUTOS_INVALIDOS");
 
-    let valido = ctx
-        .items
-        .crear_item(
-            &json!({
-                "tipo": "producto",
-                "codigo": "SKU-3",
-                "nombre": "Valido",
-                "precio": "10.00",
-                "stock": 1,
-                "categoria": "farmacia",
-                "atributos": {"laboratorio": "QA"}
-            }),
-            EMPRESA,
-        )
-        .await
-        .expect("valido");
-    assert_eq!(valido["atributos"]["laboratorio"], "QA");
+        let valido = ctx
+            .items
+            .crear_item(
+                &json!({
+                    "tipo": "producto",
+                    "codigo": "SKU-3",
+                    "nombre": "Valido",
+                    "precio": "10.00",
+                    "stock": 1,
+                    "categoria": "farmacia",
+                    "atributos": {"laboratorio": "QA"}
+                }),
+                EMPRESA,
+            )
+            .await
+            .expect("valido");
+        assert_eq!(valido["atributos"]["laboratorio"], "QA");
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_gestionar_series_y_componentes() {
-    let ctx = preparar().await;
-    let padre = crear_item(&ctx, "SKU-PADRE", "1000.00", 5).await;
-    let padre_id = padre["item_id"].as_str().expect("id");
-    let componente = crear_item(&ctx, "SKU-COMP", "500.00", 10).await;
-    let componente_id = componente["item_id"].as_str().expect("id");
+    __core_engine_en_contexto(async {
+        let ctx = preparar().await;
+        let padre = crear_item(&ctx, "SKU-PADRE", "1000.00", 5).await;
+        let padre_id = padre["item_id"].as_str().expect("id");
+        let componente = crear_item(&ctx, "SKU-COMP", "500.00", 10).await;
+        let componente_id = componente["item_id"].as_str().expect("id");
 
-    ctx.series
-        .habilitar_serializacion(EMPRESA, padre_id, true)
-        .await
-        .expect("serializacion");
-    let serie = ctx
-        .series
-        .crear(
-            EMPRESA,
-            padre_id,
-            &json!({"serial": "SN-001", "imei": "356789012345678"}),
-        )
-        .await
-        .expect("serie");
-    assert_eq!(serie["serial"], "SN-001");
-    let series = ctx.series.listar(EMPRESA, padre_id).await.expect("listar");
-    assert_eq!(series.as_array().expect("series").len(), 1);
+        ctx.series
+            .habilitar_serializacion(EMPRESA, padre_id, true)
+            .await
+            .expect("serializacion");
+        let serie = ctx
+            .series
+            .crear(
+                EMPRESA,
+                padre_id,
+                &json!({"serial": "SN-001", "imei": "356789012345678"}),
+            )
+            .await
+            .expect("serie");
+        assert_eq!(serie["serial"], "SN-001");
+        let series = ctx.series.listar(EMPRESA, padre_id).await.expect("listar");
+        assert_eq!(series.as_array().expect("series").len(), 1);
 
-    ctx.componentes
-        .crear(
-            EMPRESA,
-            padre_id,
-            &json!({"componente_item_id": componente_id, "cantidad": 2}),
-        )
-        .await
-        .expect("componente");
-    let ciclo = ctx
-        .componentes
-        .crear(
-            EMPRESA,
-            componente_id,
-            &json!({"componente_item_id": padre_id, "cantidad": 1}),
-        )
-        .await
-        .expect_err("ciclo");
-    assert!(ciclo.codigo == "COMPONENTE_INVALIDO" || ciclo.codigo == "CONFLICTO");
+        ctx.componentes
+            .crear(
+                EMPRESA,
+                padre_id,
+                &json!({"componente_item_id": componente_id, "cantidad": 2}),
+            )
+            .await
+            .expect("componente");
+        let ciclo = ctx
+            .componentes
+            .crear(
+                EMPRESA,
+                componente_id,
+                &json!({"componente_item_id": padre_id, "cantidad": 1}),
+            )
+            .await
+            .expect_err("ciclo");
+        assert!(ciclo.codigo == "COMPONENTE_INVALIDO" || ciclo.codigo == "CONFLICTO");
+    })
+    .await
 }
 
 /// Regresión de ADR-0020 fase 3b: `item.items` ya no tiene `precio_cents` ni
 /// `stock`; los servicios deben listarse y editarse sin esas columnas.
 #[tokio::test]
 async fn debe_leer_y_actualizar_servicios_sin_columnas_de_precio_stock() {
-    let ctx = preparar().await;
-    let id = uuid::Uuid::new_v4();
-    sqlx::query(
-        "INSERT INTO item.items
-           (id, empresa_id, tipo, codigo, nombre, costo_cents, duration_minutes, unidad, estado)
-         VALUES ($1::uuid, $2::uuid, 'servicio', 'SERV-1', 'Instalación', 5000, 60, 'Hora (h)', 'activo')",
-    )
-    .bind(id)
-    .bind(EMPRESA)
-    .execute(ctx.db.pool())
-    .await
-    .expect("servicio");
+    __core_engine_en_contexto(async {
 
-    let pagina = ctx
-        .servicios
-        .listar(&json!({"empresa_id": EMPRESA}))
-        .await
-        .expect("listar");
-    assert_eq!(pagina["total"], 1);
-    assert_eq!(pagina["items"][0]["codigo"], "SERV-1");
-    assert!(pagina["items"][0].get("precio").is_none());
-    assert!(pagina["items"][0].get("stock").is_none());
-
-    let encontrado = ctx
-        .servicios
-        .encontrar_por_codigo("SERV-1", EMPRESA)
-        .await
-        .expect("codigo");
-    assert!(encontrado.is_some());
-
-    let actualizado = ctx
-        .servicios
-        .actualizar(
-            &id.to_string(),
-            &json!({"nombre": "Instalación 2", "precio": "120.00"}),
-            EMPRESA,
+        let ctx = preparar().await;
+        let id = uuid::Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO item.items
+               (id, empresa_id, tipo, codigo, nombre, costo_cents, duration_minutes, unidad, estado)
+             VALUES ($1::uuid, $2::uuid, 'servicio', 'SERV-1', 'Instalación', 5000, 60, 'Hora (h)', 'activo')",
         )
+        .bind(id)
+        .bind(EMPRESA)
+        .execute(ctx.db.pool())
         .await
-        .expect("actualizar");
-    assert_eq!(actualizado["nombre"], "Instalación 2");
+        .expect("servicio");
 
-    ctx.servicios
-        .eliminar(&id.to_string(), EMPRESA)
+        let pagina = ctx
+            .servicios
+            .listar(&json!({"empresa_id": EMPRESA}))
+            .await
+            .expect("listar");
+        assert_eq!(pagina["total"], 1);
+        assert_eq!(pagina["items"][0]["codigo"], "SERV-1");
+        assert!(pagina["items"][0].get("precio").is_none());
+        assert!(pagina["items"][0].get("stock").is_none());
+
+        let encontrado = ctx
+            .servicios
+            .encontrar_por_codigo("SERV-1", EMPRESA)
+            .await
+            .expect("codigo");
+        assert!(encontrado.is_some());
+
+        let actualizado = ctx
+            .servicios
+            .actualizar(
+                &id.to_string(),
+                &json!({"nombre": "Instalación 2", "precio": "120.00"}),
+                EMPRESA,
+            )
+            .await
+            .expect("actualizar");
+        assert_eq!(actualizado["nombre"], "Instalación 2");
+
+        ctx.servicios
+            .eliminar(&id.to_string(), EMPRESA)
+            .await
+            .expect("eliminar");
+        let pagina = ctx
+            .servicios
+            .listar(&json!({"empresa_id": EMPRESA}))
+            .await
+            .expect("listar vacio");
+        assert_eq!(pagina["total"], 0);
+
+        })
         .await
-        .expect("eliminar");
-    let pagina = ctx
-        .servicios
-        .listar(&json!({"empresa_id": EMPRESA}))
-        .await
-        .expect("listar vacio");
-    assert_eq!(pagina["total"], 0);
+}
+
+fn __core_engine_contexto_pruebas() -> item_service::logs::ContextoCorrelacion {
+    item_service::logs::ContextoCorrelacion {
+        request_id: "pruebas".to_string(),
+        servicio: "pruebas".to_string(),
+        usuario_id: Some("00000000-0000-0000-0000-000000000000".to_string()),
+        rol: Some("super_admin".to_string()),
+        tenant_id: None,
+        negocio_id: None,
+    }
+}
+
+async fn __core_engine_en_contexto<F, T>(futuro: F) -> T
+where
+    F: std::future::Future<Output = T>,
+{
+    item_service::logs::ejecutar_con_contexto(__core_engine_contexto_pruebas(), futuro).await
 }

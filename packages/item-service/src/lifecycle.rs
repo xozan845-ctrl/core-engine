@@ -1,8 +1,8 @@
 //! Ciclo de vida del tenant en el catálogo maestro (`item`).
 
+use crate::db::Db;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 #[derive(Debug, Deserialize)]
@@ -18,7 +18,8 @@ fn empresa(req: &TenantRequest) -> Result<Uuid, String> {
     Uuid::parse_str(&req.empresa_id).map_err(|_| "empresa_id debe ser UUID".to_string())
 }
 
-pub async fn exportar(pool: &PgPool, req: &TenantRequest) -> Result<Value, sqlx::Error> {
+pub async fn exportar(db: &Db, req: &TenantRequest) -> Result<Value, sqlx::Error> {
+    let mut tx = db.transaccion_servicio().await?;
     let empresa = empresa(req).map_err(sqlx::Error::Protocol)?;
     let mut datos = Map::new();
     let items: Value = sqlx::query_scalar(
@@ -26,7 +27,7 @@ pub async fn exportar(pool: &PgPool, req: &TenantRequest) -> Result<Value, sqlx:
            FROM item.items t WHERE t.empresa_id = $1",
     )
     .bind(empresa)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await?;
     datos.insert("items".into(), items);
     for (nombre, tabla) in [
@@ -42,7 +43,7 @@ pub async fn exportar(pool: &PgPool, req: &TenantRequest) -> Result<Value, sqlx:
                  OR t.item_id IN (SELECT id FROM item.items WHERE empresa_id = $1)"
         ))
         .bind(empresa)
-        .fetch_one(pool)
+        .fetch_one(&mut *tx)
         .await?;
         datos.insert(nombre.into(), valor);
     }
@@ -51,15 +52,16 @@ pub async fn exportar(pool: &PgPool, req: &TenantRequest) -> Result<Value, sqlx:
            FROM item.historico_precios t WHERE t.empresa_id = $1",
     )
     .bind(empresa)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await?;
     datos.insert("historico_precios".into(), historico);
+    tx.commit().await?;
     Ok(Value::Object(datos))
 }
 
-pub async fn purgar(pool: &PgPool, req: &TenantRequest) -> Result<Value, sqlx::Error> {
+pub async fn purgar(db: &Db, req: &TenantRequest) -> Result<Value, sqlx::Error> {
     let empresa = empresa(req).map_err(sqlx::Error::Protocol)?;
-    let mut tx = pool.begin().await?;
+    let mut tx = db.transaccion_servicio().await?;
     sqlx::query(
         "DELETE FROM item.item_componentes
           WHERE item_id IN (SELECT id FROM item.items WHERE empresa_id = $1)

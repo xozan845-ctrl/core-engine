@@ -85,123 +85,133 @@ async fn preparar(url: &str) -> (Arc<Db>, PgPool) {
 
 #[tokio::test]
 async fn debe_procesar_una_sola_vez_por_event_id() {
-    let Some(url) = url() else {
-        eprintln!("TEST_DATABASE_URL no definida: se omite la integración");
-        return;
-    };
-    let (db, pool) = preparar(&url).await;
-    let event_id = Uuid::new_v4();
-    let procesador = Arc::new(Procesador {
-        veces: AtomicUsize::new(0),
-        falla: false,
-    });
-    let consumidor = ConsumidorNotificaciones::nuevo(
-        Arc::clone(&db),
-        Arc::clone(&procesador) as Arc<dyn NotificacionesPort>,
-    );
+    __core_engine_en_contexto(async {
+        let Some(url) = url() else {
+            eprintln!("TEST_DATABASE_URL no definida: se omite la integración");
+            return;
+        };
+        let (db, pool) = preparar(&url).await;
+        let event_id = Uuid::new_v4();
+        let procesador = Arc::new(Procesador {
+            veces: AtomicUsize::new(0),
+            falla: false,
+        });
+        let consumidor = ConsumidorNotificaciones::nuevo(
+            Arc::clone(&db),
+            Arc::clone(&procesador) as Arc<dyn NotificacionesPort>,
+        );
 
-    consumidor.manejar(evento(event_id)).await.expect("primera");
-    consumidor.manejar(evento(event_id)).await.expect("segunda");
+        consumidor.manejar(evento(event_id)).await.expect("primera");
+        consumidor.manejar(evento(event_id)).await.expect("segunda");
 
-    assert_eq!(procesador.veces.load(Ordering::SeqCst), 1);
-    let fila: Option<(Uuid, String)> = sqlx::query_as(
-        "SELECT event_id, tipo FROM notifications.eventos_procesados WHERE event_id = $1",
-    )
-    .bind(event_id)
-    .fetch_optional(&pool)
+        assert_eq!(procesador.veces.load(Ordering::SeqCst), 1);
+        let fila: Option<(Uuid, String)> = sqlx::query_as(
+            "SELECT event_id, tipo FROM notifications.eventos_procesados WHERE event_id = $1",
+        )
+        .bind(event_id)
+        .fetch_optional(&pool)
+        .await
+        .expect("consulta");
+        assert_eq!(fila, Some((event_id, "payment.procesado".to_string())));
+
+        db.cerrar().await;
+        pool.close().await;
+    })
     .await
-    .expect("consulta");
-    assert_eq!(fila, Some((event_id, "payment.procesado".to_string())));
-
-    db.cerrar().await;
-    pool.close().await;
 }
 
 #[tokio::test]
 async fn no_debe_marcar_el_evento_si_el_envio_falla() {
-    let Some(url) = url() else {
-        eprintln!("TEST_DATABASE_URL no definida: se omite la integración");
-        return;
-    };
-    let (db, pool) = preparar(&url).await;
-    let event_id = Uuid::new_v4();
-    let procesador = Arc::new(Procesador {
-        veces: AtomicUsize::new(0),
-        falla: true,
-    });
-    let consumidor = ConsumidorNotificaciones::nuevo(
-        Arc::clone(&db),
-        Arc::clone(&procesador) as Arc<dyn NotificacionesPort>,
-    );
+    __core_engine_en_contexto(async {
+        let Some(url) = url() else {
+            eprintln!("TEST_DATABASE_URL no definida: se omite la integración");
+            return;
+        };
+        let (db, pool) = preparar(&url).await;
+        let event_id = Uuid::new_v4();
+        let procesador = Arc::new(Procesador {
+            veces: AtomicUsize::new(0),
+            falla: true,
+        });
+        let consumidor = ConsumidorNotificaciones::nuevo(
+            Arc::clone(&db),
+            Arc::clone(&procesador) as Arc<dyn NotificacionesPort>,
+        );
 
-    let error = consumidor
-        .manejar(evento(event_id))
-        .await
-        .expect_err("fallo de correo");
-    assert_eq!(error.mensaje(), "SMTP caído");
-
-    let fila: Option<(Uuid,)> =
-        sqlx::query_as("SELECT event_id FROM notifications.eventos_procesados WHERE event_id = $1")
-            .bind(event_id)
-            .fetch_optional(&pool)
+        let error = consumidor
+            .manejar(evento(event_id))
             .await
-            .expect("consulta");
-    assert_eq!(fila, None);
+            .expect_err("fallo de correo");
+        assert_eq!(error.mensaje(), "SMTP caído");
 
-    db.cerrar().await;
-    pool.close().await;
+        let fila: Option<(Uuid,)> = sqlx::query_as(
+            "SELECT event_id FROM notifications.eventos_procesados WHERE event_id = $1",
+        )
+        .bind(event_id)
+        .fetch_optional(&pool)
+        .await
+        .expect("consulta");
+        assert_eq!(fila, None);
+
+        db.cerrar().await;
+        pool.close().await;
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_guardar_y_resolver_plantillas_globales_y_por_empresa() {
-    let Some(url) = url() else { return };
-    let (db, _pool) = preparar(&url).await;
-    let plantillas = notifications_service::plantillas_db::Plantillas::nueva(Arc::clone(&db));
-    let empresa = Uuid::new_v4().to_string();
-    plantillas
-        .guardar(
-            None,
-            "payment.procesado",
-            "email",
-            "Pago {{pedido}}",
-            "Global {{total}}",
-            true,
-        )
-        .await
-        .expect("global");
-    let global = plantillas
-        .obtener(Some(&empresa), "payment.procesado", "email")
-        .await
-        .expect("obtener")
-        .expect("global");
-    assert_eq!(global.cuerpo, "Global {{total}}");
-    plantillas
-        .guardar(
-            Some(&empresa),
-            "payment.procesado",
-            "email",
-            "Pago tenant",
-            "Tenant {{total}}",
-            true,
-        )
-        .await
-        .expect("tenant");
-    let tenant = plantillas
-        .obtener(Some(&empresa), "payment.procesado", "email")
-        .await
-        .expect("obtener")
-        .expect("tenant");
-    assert_eq!(tenant.cuerpo, "Tenant {{total}}");
-    assert_eq!(
+    __core_engine_en_contexto(async {
+        let Some(url) = url() else { return };
+        let (db, _pool) = preparar(&url).await;
+        let plantillas = notifications_service::plantillas_db::Plantillas::nueva(Arc::clone(&db));
+        let empresa = Uuid::new_v4().to_string();
         plantillas
-            .listar(Some(&empresa))
+            .guardar(
+                None,
+                "payment.procesado",
+                "email",
+                "Pago {{pedido}}",
+                "Global {{total}}",
+                true,
+            )
             .await
-            .expect("listar")
-            .as_array()
-            .expect("array")
-            .len(),
-        2
-    );
+            .expect("global");
+        let global = plantillas
+            .obtener(Some(&empresa), "payment.procesado", "email")
+            .await
+            .expect("obtener")
+            .expect("global");
+        assert_eq!(global.cuerpo, "Global {{total}}");
+        plantillas
+            .guardar(
+                Some(&empresa),
+                "payment.procesado",
+                "email",
+                "Pago tenant",
+                "Tenant {{total}}",
+                true,
+            )
+            .await
+            .expect("tenant");
+        let tenant = plantillas
+            .obtener(Some(&empresa), "payment.procesado", "email")
+            .await
+            .expect("obtener")
+            .expect("tenant");
+        assert_eq!(tenant.cuerpo, "Tenant {{total}}");
+        assert_eq!(
+            plantillas
+                .listar(Some(&empresa))
+                .await
+                .expect("listar")
+                .as_array()
+                .expect("array")
+                .len(),
+            2
+        );
+    })
+    .await
 }
 
 async fn enviar_admin(
@@ -248,108 +258,111 @@ fn admin<'a>(rol: &'a str, tenant: Option<&'a str>) -> Vec<(&'a str, &'a str)> {
 
 #[tokio::test]
 async fn debe_exponer_la_api_admin_de_plantillas() {
-    let Some(url) = url() else { return };
-    let (db, _pool) = preparar(&url).await;
-    let plantillas = Arc::new(Plantillas::nueva(Arc::clone(&db)));
-    let config = Config::from_pairs(Vec::<(&str, &str)>::new()).expect("config");
-    let estado = AppState {
-        config: Arc::new(config),
-        metrics: Arc::new(Metrics::nueva("notifications-service")),
-        db: Some(Arc::clone(&db)),
-        plantillas: Some(Arc::clone(&plantillas)),
-        webhooks: None,
-    };
-    let app = build_router(estado);
-    let evento = format!("evento.{}", Uuid::new_v4());
-    let empresa = Uuid::new_v4().to_string();
-    let ruta = format!("/api/v2/admin/notifications/plantillas/{evento}/email");
+    __core_engine_en_contexto(async {
+        let Some(url) = url() else { return };
+        let (db, _pool) = preparar(&url).await;
+        let plantillas = Arc::new(Plantillas::nueva(Arc::clone(&db)));
+        let config = Config::from_pairs(Vec::<(&str, &str)>::new()).expect("config");
+        let estado = AppState {
+            config: Arc::new(config),
+            metrics: Arc::new(Metrics::nueva("notifications-service")),
+            db: Some(Arc::clone(&db)),
+            plantillas: Some(Arc::clone(&plantillas)),
+            webhooks: None,
+        };
+        let app = build_router(estado);
+        let evento = format!("evento.{}", Uuid::new_v4());
+        let empresa = Uuid::new_v4().to_string();
+        let ruta = format!("/api/v2/admin/notifications/plantillas/{evento}/email");
 
-    let (status, _) = enviar_admin(
-        &app,
-        "GET",
-        "/api/v2/admin/notifications/plantillas",
-        None,
-        &[],
-    )
-    .await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED);
+        let (status, _) = enviar_admin(
+            &app,
+            "GET",
+            "/api/v2/admin/notifications/plantillas",
+            None,
+            &[],
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
 
-    let (status, _) = enviar_admin(
-        &app,
-        "GET",
-        "/api/v2/admin/notifications/plantillas",
-        None,
-        &admin("comprador", None),
-    )
-    .await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, _) = enviar_admin(
+            &app,
+            "GET",
+            "/api/v2/admin/notifications/plantillas",
+            None,
+            &admin("comprador", None),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
 
-    let (status, cuerpo) = enviar_admin(
-        &app,
-        "PUT",
-        &ruta,
-        Some(json!({ "cuerpo": "   " })),
-        &admin("admin", Some(&empresa)),
-    )
-    .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert!(cuerpo.is_null());
+        let (status, cuerpo) = enviar_admin(
+            &app,
+            "PUT",
+            &ruta,
+            Some(json!({ "cuerpo": "   " })),
+            &admin("platform_admin", Some(&empresa)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(cuerpo.is_null());
 
-    let (status, cuerpo) = enviar_admin(
-        &app,
-        "PUT",
-        &ruta,
-        Some(json!({ "asunto": "Pedido {{pedido}}", "cuerpo": "Hola {{cliente}}" })),
-        &admin("admin", Some(&empresa)),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(cuerpo["data"]["evento"], evento);
-    assert_eq!(cuerpo["data"]["empresa_id"], empresa);
-    assert_eq!(cuerpo["data"]["canal"], "email");
+        let (status, cuerpo) = enviar_admin(
+            &app,
+            "PUT",
+            &ruta,
+            Some(json!({ "asunto": "Pedido {{pedido}}", "cuerpo": "Hola {{cliente}}" })),
+            &admin("platform_admin", Some(&empresa)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(cuerpo["data"]["evento"], evento);
+        assert_eq!(cuerpo["data"]["empresa_id"], empresa);
+        assert_eq!(cuerpo["data"]["canal"], "email");
 
-    let (status, listado) = enviar_admin(
-        &app,
-        "GET",
-        "/api/v2/admin/notifications/plantillas",
-        None,
-        &admin("admin", Some(&empresa)),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    let datos = listado["data"]["plantillas"].as_array().expect("array");
-    assert!(datos
-        .iter()
-        .any(|fila| fila["evento"] == evento && fila["empresa_id"] == empresa));
+        let (status, listado) = enviar_admin(
+            &app,
+            "GET",
+            "/api/v2/admin/notifications/plantillas",
+            None,
+            &admin("platform_admin", Some(&empresa)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let datos = listado["data"]["plantillas"].as_array().expect("array");
+        assert!(datos
+            .iter()
+            .any(|fila| fila["evento"] == evento && fila["empresa_id"] == empresa));
 
-    let (status, _) = enviar_admin(
-        &app,
-        "PUT",
-        &format!("/api/v2/admin/notifications/plantillas/{evento}/fax"),
-        Some(json!({ "cuerpo": "Hola" })),
-        &admin("admin", Some(&empresa)),
-    )
-    .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, _) = enviar_admin(
+            &app,
+            "PUT",
+            &format!("/api/v2/admin/notifications/plantillas/{evento}/fax"),
+            Some(json!({ "cuerpo": "Hola" })),
+            &admin("platform_admin", Some(&empresa)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
 
-    let estado_sin_plantillas = AppState {
-        config: Arc::new(Config::from_pairs(Vec::<(&str, &str)>::new()).expect("config")),
-        metrics: Arc::new(Metrics::nueva("notifications-service")),
-        db: Some(Arc::clone(&db)),
-        plantillas: None,
-        webhooks: None,
-    };
-    let (status, _) = enviar_admin(
-        &build_router(estado_sin_plantillas),
-        "GET",
-        "/api/v2/admin/notifications/plantillas",
-        None,
-        &admin("admin", None),
-    )
-    .await;
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        let estado_sin_plantillas = AppState {
+            config: Arc::new(Config::from_pairs(Vec::<(&str, &str)>::new()).expect("config")),
+            metrics: Arc::new(Metrics::nueva("notifications-service")),
+            db: Some(Arc::clone(&db)),
+            plantillas: None,
+            webhooks: None,
+        };
+        let (status, _) = enviar_admin(
+            &build_router(estado_sin_plantillas),
+            "GET",
+            "/api/v2/admin/notifications/plantillas",
+            None,
+            &admin("platform_admin", None),
+        )
+        .await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
 
-    db.cerrar().await;
+        db.cerrar().await;
+    })
+    .await
 }
 
 struct RegistroWebhook {
@@ -397,350 +410,387 @@ async fn servidor_webhook(respuestas: Vec<StatusCode>) -> ServidorWebhook {
 
 #[tokio::test]
 async fn debe_entregar_y_firmar_un_webhook_sin_duplicar() {
-    let Some(url) = url() else { return };
-    let (db, pool) = preparar(&url).await;
-    let servidor = servidor_webhook(vec![StatusCode::OK]).await;
-    let webhooks = Webhooks::nueva_para_tests(Arc::clone(&db), 2000, false);
-    let empresa = Uuid::new_v4().to_string();
-    let creado = webhooks
-        .crear(
-            &empresa,
-            &servidor.url,
-            "ERP del piloto",
-            vec!["order.created".into()],
-            &Uuid::new_v4().to_string(),
-        )
-        .await
-        .expect("crear webhook");
-    let secreto = creado["secreto"].as_str().expect("secreto").to_string();
-    let event_id = Uuid::new_v4();
-    let evento = serde_json::json!({
-        "event_id": event_id,
-        "tipo": "order.created",
-        "data": { "empresa_id": empresa, "order_id": Uuid::new_v4() }
-    });
-
-    webhooks.despachar(&evento).await.expect("despachar");
-    webhooks
-        .despachar(&evento)
-        .await
-        .expect("despachar de nuevo");
-
-    {
-        let registros = servidor.recibidos.lock().expect("recibidos");
-        assert_eq!(registros.len(), 1);
-        let cabeceras = &registros[0].headers;
-        assert_eq!(cabeceras["x-core-event"], "order.created");
-        assert_eq!(
-            cabeceras["x-core-signature"],
-            firma_de(&secreto, &registros[0].cuerpo)
-        );
-        let payload: Value = serde_json::from_slice(&registros[0].cuerpo).expect("json");
-        assert_eq!(payload["event_id"], event_id.to_string());
-    }
-
-    let estado: String =
-        sqlx::query_scalar("SELECT estado FROM notifications.webhook_entregas WHERE event_id = $1")
-            .bind(event_id)
-            .fetch_one(&pool)
-            .await
-            .expect("estado");
-    assert_eq!(estado, "entregado");
-    db.cerrar().await;
-}
-
-#[tokio::test]
-async fn enruta_evento_de_pedido_real_y_aísla_lineas_por_tenant() {
-    let Some(url) = url() else { return };
-    let (db, pool) = preparar(&url).await;
-    let servidor = servidor_webhook(vec![StatusCode::OK, StatusCode::OK]).await;
-    let webhooks = Webhooks::nueva_para_tests(Arc::clone(&db), 2000, false);
-    let empresa_a = Uuid::new_v4().to_string();
-    let empresa_b = Uuid::new_v4().to_string();
-    for (empresa, nombre) in [(&empresa_a, "ERP A"), (&empresa_b, "ERP B")] {
-        webhooks
+    __core_engine_en_contexto(async {
+        let Some(url) = url() else { return };
+        let (db, pool) = preparar(&url).await;
+        let servidor = servidor_webhook(vec![StatusCode::OK]).await;
+        let webhooks = Webhooks::nueva_para_tests(Arc::clone(&db), 2000, false);
+        let empresa = Uuid::new_v4().to_string();
+        let creado = webhooks
             .crear(
-                empresa,
+                &empresa,
                 &servidor.url,
-                nombre,
+                "ERP del piloto",
                 vec!["order.created".into()],
                 &Uuid::new_v4().to_string(),
             )
             .await
-            .expect("crear webhook tenant");
-    }
-    let event_id = Uuid::new_v4();
-    let evento = json!({
-        "event_id": event_id,
-        "tipo": "order.created",
-        "data": {
-            "order_id": Uuid::new_v4(),
-            "total_cents": 300,
-            "items": [
-                {"empresa_id": empresa_a, "sku": "A", "cantidad": 1, "total_linea_cents": 100},
-                {"empresa_id": empresa_b, "sku": "B", "cantidad": 2, "total_linea_cents": 200}
-            ]
-        }
-    });
+            .expect("crear webhook");
+        let secreto = creado["secreto"].as_str().expect("secreto").to_string();
+        let event_id = Uuid::new_v4();
+        let evento = serde_json::json!({
+            "event_id": event_id,
+            "tipo": "order.created",
+            "data": { "empresa_id": empresa, "order_id": Uuid::new_v4() }
+        });
 
-    webhooks
-        .despachar(&evento)
+        webhooks.despachar(&evento).await.expect("despachar");
+        webhooks
+            .despachar(&evento)
+            .await
+            .expect("despachar de nuevo");
+
+        {
+            let registros = servidor.recibidos.lock().expect("recibidos");
+            assert_eq!(registros.len(), 1);
+            let cabeceras = &registros[0].headers;
+            assert_eq!(cabeceras["x-core-event"], "order.created");
+            assert_eq!(
+                cabeceras["x-core-signature"],
+                firma_de(&secreto, &registros[0].cuerpo)
+            );
+            let payload: Value = serde_json::from_slice(&registros[0].cuerpo).expect("json");
+            assert_eq!(payload["event_id"], event_id.to_string());
+        }
+
+        let estado: String = sqlx::query_scalar(
+            "SELECT estado FROM notifications.webhook_entregas WHERE event_id = $1",
+        )
+        .bind(event_id)
+        .fetch_one(&pool)
         .await
-        .expect("despachar evento real");
-    let payloads: Vec<Value> = {
-        let registros = servidor.recibidos.lock().expect("recibidos");
-        assert_eq!(registros.len(), 2);
-        registros
-            .iter()
-            .map(|registro| serde_json::from_slice(&registro.cuerpo).expect("payload json"))
-            .collect()
-    };
-    for (empresa, sku, total) in [(&empresa_a, "A", 100), (&empresa_b, "B", 200)] {
-        let payload = payloads
-            .iter()
-            .find(|payload| payload["data"]["empresa_id"] == *empresa)
-            .expect("payload del tenant");
-        assert_eq!(payload["data"]["total_cents"], total);
-        let items = payload["data"]["items"].as_array().expect("items");
-        assert_eq!(items.len(), 1);
-        assert_eq!(items[0]["sku"], sku);
-    }
-    let entregas: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM notifications.webhook_entregas WHERE event_id = $1",
-    )
-    .bind(event_id)
-    .fetch_one(&pool)
+        .expect("estado");
+        assert_eq!(estado, "entregado");
+        db.cerrar().await;
+    })
     .await
-    .expect("entregas");
-    assert_eq!(entregas, 2);
-    db.cerrar().await;
+}
+
+#[tokio::test]
+async fn enruta_evento_de_pedido_real_y_aísla_lineas_por_tenant() {
+    __core_engine_en_contexto(async {
+        let Some(url) = url() else { return };
+        let (db, pool) = preparar(&url).await;
+        let servidor = servidor_webhook(vec![StatusCode::OK, StatusCode::OK]).await;
+        let webhooks = Webhooks::nueva_para_tests(Arc::clone(&db), 2000, false);
+        let empresa_a = Uuid::new_v4().to_string();
+        let empresa_b = Uuid::new_v4().to_string();
+        for (empresa, nombre) in [(&empresa_a, "ERP A"), (&empresa_b, "ERP B")] {
+            webhooks
+                .crear(
+                    empresa,
+                    &servidor.url,
+                    nombre,
+                    vec!["order.created".into()],
+                    &Uuid::new_v4().to_string(),
+                )
+                .await
+                .expect("crear webhook tenant");
+        }
+        let event_id = Uuid::new_v4();
+        let evento = json!({
+            "event_id": event_id,
+            "tipo": "order.created",
+            "data": {
+                "order_id": Uuid::new_v4(),
+                "total_cents": 300,
+                "items": [
+                    {"empresa_id": empresa_a, "sku": "A", "cantidad": 1, "total_linea_cents": 100},
+                    {"empresa_id": empresa_b, "sku": "B", "cantidad": 2, "total_linea_cents": 200}
+                ]
+            }
+        });
+
+        webhooks
+            .despachar(&evento)
+            .await
+            .expect("despachar evento real");
+        let payloads: Vec<Value> = {
+            let registros = servidor.recibidos.lock().expect("recibidos");
+            assert_eq!(registros.len(), 2);
+            registros
+                .iter()
+                .map(|registro| serde_json::from_slice(&registro.cuerpo).expect("payload json"))
+                .collect()
+        };
+        for (empresa, sku, total) in [(&empresa_a, "A", 100), (&empresa_b, "B", 200)] {
+            let payload = payloads
+                .iter()
+                .find(|payload| payload["data"]["empresa_id"] == *empresa)
+                .expect("payload del tenant");
+            assert_eq!(payload["data"]["total_cents"], total);
+            let items = payload["data"]["items"].as_array().expect("items");
+            assert_eq!(items.len(), 1);
+            assert_eq!(items[0]["sku"], sku);
+        }
+        let entregas: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM notifications.webhook_entregas WHERE event_id = $1",
+        )
+        .bind(event_id)
+        .fetch_one(&pool)
+        .await
+        .expect("entregas");
+        assert_eq!(entregas, 2);
+        db.cerrar().await;
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_reintentar_una_entrega_fallida() {
-    let Some(url) = url() else { return };
-    let (db, pool) = preparar(&url).await;
-    let servidor = servidor_webhook(vec![StatusCode::INTERNAL_SERVER_ERROR, StatusCode::OK]).await;
-    let webhooks = Webhooks::nueva_para_tests(Arc::clone(&db), 2000, false);
-    let empresa = Uuid::new_v4().to_string();
-    webhooks
-        .crear(
-            &empresa,
-            &servidor.url,
-            "Reintentos",
-            vec![],
-            &Uuid::new_v4().to_string(),
-        )
-        .await
-        .expect("crear webhook");
-    let event_id = Uuid::new_v4();
-    webhooks
-        .despachar(&serde_json::json!({
-            "event_id": event_id,
-            "tipo": "payment.procesado",
-            "data": { "empresa_id": empresa }
-        }))
-        .await
-        .expect("despachar");
-
-    let (entrega_id, estado, intentos): (Uuid, String, i32) = sqlx::query_as(
-        "SELECT id, estado, intentos FROM notifications.webhook_entregas WHERE event_id = $1",
-    )
-    .bind(event_id)
-    .fetch_one(&pool)
-    .await
-    .expect("entrega");
-    assert_eq!(estado, "fallido");
-    assert_eq!(intentos, 1);
-
-    webhooks
-        .reintentar_entrega(&entrega_id.to_string(), &empresa)
-        .await
-        .expect("reintentar");
-    let (estado, intentos): (String, i32) =
-        sqlx::query_as("SELECT estado, intentos FROM notifications.webhook_entregas WHERE id = $1")
-            .bind(entrega_id)
-            .fetch_one(&pool)
+    __core_engine_en_contexto(async {
+        let Some(url) = url() else { return };
+        let (db, pool) = preparar(&url).await;
+        let servidor =
+            servidor_webhook(vec![StatusCode::INTERNAL_SERVER_ERROR, StatusCode::OK]).await;
+        let webhooks = Webhooks::nueva_para_tests(Arc::clone(&db), 2000, false);
+        let empresa = Uuid::new_v4().to_string();
+        webhooks
+            .crear(
+                &empresa,
+                &servidor.url,
+                "Reintentos",
+                vec![],
+                &Uuid::new_v4().to_string(),
+            )
             .await
-            .expect("entrega reintentada");
-    assert_eq!(estado, "entregado");
-    assert_eq!(intentos, 2);
-    assert_eq!(servidor.recibidos.lock().expect("recibidos").len(), 2);
-    drop(servidor);
-    db.cerrar().await;
+            .expect("crear webhook");
+        let event_id = Uuid::new_v4();
+        webhooks
+            .despachar(&serde_json::json!({
+                "event_id": event_id,
+                "tipo": "payment.procesado",
+                "data": { "empresa_id": empresa }
+            }))
+            .await
+            .expect("despachar");
+
+        let (entrega_id, estado, intentos): (Uuid, String, i32) = sqlx::query_as(
+            "SELECT id, estado, intentos FROM notifications.webhook_entregas WHERE event_id = $1",
+        )
+        .bind(event_id)
+        .fetch_one(&pool)
+        .await
+        .expect("entrega");
+        assert_eq!(estado, "fallido");
+        assert_eq!(intentos, 1);
+
+        webhooks
+            .reintentar_entrega(&entrega_id.to_string(), &empresa)
+            .await
+            .expect("reintentar");
+        let (estado, intentos): (String, i32) = sqlx::query_as(
+            "SELECT estado, intentos FROM notifications.webhook_entregas WHERE id = $1",
+        )
+        .bind(entrega_id)
+        .fetch_one(&pool)
+        .await
+        .expect("entrega reintentada");
+        assert_eq!(estado, "entregado");
+        assert_eq!(intentos, 2);
+        assert_eq!(servidor.recibidos.lock().expect("recibidos").len(), 2);
+        drop(servidor);
+        db.cerrar().await;
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_gestionar_webhooks_por_la_api_admin() {
-    let Some(url) = url() else { return };
-    let (db, _pool) = preparar(&url).await;
-    let servidor = servidor_webhook(vec![StatusCode::OK]).await;
-    let webhooks = Arc::new(Webhooks::nueva_para_tests(Arc::clone(&db), 2000, false));
-    let estado = AppState {
-        config: Arc::new(Config::from_pairs(Vec::<(&str, &str)>::new()).expect("config")),
-        metrics: Arc::new(Metrics::nueva("notifications-service")),
-        db: Some(Arc::clone(&db)),
-        plantillas: None,
-        webhooks: Some(webhooks),
-    };
-    let app = build_router(estado);
-    let empresa = Uuid::new_v4().to_string();
-    let headers = admin("admin", Some(&empresa));
+    __core_engine_en_contexto(async {
+        let Some(url) = url() else { return };
+        let (db, _pool) = preparar(&url).await;
+        let servidor = servidor_webhook(vec![StatusCode::OK]).await;
+        let webhooks = Arc::new(Webhooks::nueva_para_tests(Arc::clone(&db), 2000, false));
+        let estado = AppState {
+            config: Arc::new(Config::from_pairs(Vec::<(&str, &str)>::new()).expect("config")),
+            metrics: Arc::new(Metrics::nueva("notifications-service")),
+            db: Some(Arc::clone(&db)),
+            plantillas: None,
+            webhooks: Some(webhooks),
+        };
+        let app = build_router(estado);
+        let empresa = Uuid::new_v4().to_string();
+        let headers = admin("platform_admin", Some(&empresa));
 
-    let (status, creado) = enviar_admin(
-        &app,
-        "POST",
-        "/api/v2/admin/notifications/webhooks",
-        Some(json!({
-            "url": servidor.url,
-            "descripcion": "ERP",
-            "eventos": ["order.created", "payment.procesado"]
-        })),
-        &headers,
-    )
-    .await;
-    assert_eq!(status, StatusCode::CREATED);
-    assert!(creado["data"]["secreto"].is_string());
-    let id = creado["data"]["id"].as_str().expect("id").to_string();
+        let (status, creado) = enviar_admin(
+            &app,
+            "POST",
+            "/api/v2/admin/notifications/webhooks",
+            Some(json!({
+                "url": servidor.url,
+                "descripcion": "ERP",
+                "eventos": ["order.created", "payment.procesado"]
+            })),
+            &headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert!(creado["data"]["secreto"].is_string());
+        let id = creado["data"]["id"].as_str().expect("id").to_string();
 
-    let (status, listado) = enviar_admin(
-        &app,
-        "GET",
-        "/api/v2/admin/notifications/webhooks",
-        None,
-        &headers,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(listado["data"]["webhooks"][0]["descripcion"], "ERP");
-    assert!(listado["data"]["webhooks"][0].get("secreto").is_none());
+        let (status, listado) = enviar_admin(
+            &app,
+            "GET",
+            "/api/v2/admin/notifications/webhooks",
+            None,
+            &headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(listado["data"]["webhooks"][0]["descripcion"], "ERP");
+        assert!(listado["data"]["webhooks"][0].get("secreto").is_none());
 
-    let (status, rotado) = enviar_admin(
-        &app,
-        "POST",
-        &format!("/api/v2/admin/notifications/webhooks/{id}/rotar-secreto"),
-        None,
-        &headers,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(rotado["data"]["secreto"].is_string());
+        let (status, rotado) = enviar_admin(
+            &app,
+            "POST",
+            &format!("/api/v2/admin/notifications/webhooks/{id}/rotar-secreto"),
+            None,
+            &headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(rotado["data"]["secreto"].is_string());
 
-    let (status, actualizado) = enviar_admin(
-        &app,
-        "PATCH",
-        &format!("/api/v2/admin/notifications/webhooks/{id}"),
-        Some(json!({ "activo": false })),
-        &headers,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(actualizado["data"]["activo"], false);
+        let (status, actualizado) = enviar_admin(
+            &app,
+            "PATCH",
+            &format!("/api/v2/admin/notifications/webhooks/{id}"),
+            Some(json!({ "activo": false })),
+            &headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(actualizado["data"]["activo"], false);
 
-    let (status, _) = enviar_admin(
-        &app,
-        "DELETE",
-        &format!("/api/v2/admin/notifications/webhooks/{id}"),
-        None,
-        &headers,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    db.cerrar().await;
+        let (status, _) = enviar_admin(
+            &app,
+            "DELETE",
+            &format!("/api/v2/admin/notifications/webhooks/{id}"),
+            None,
+            &headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        db.cerrar().await;
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_exportar_y_purgar_plantillas_y_webhooks_del_tenant() {
-    let Some(url) = url() else { return };
-    let (db, pool) = preparar(&url).await;
-    let empresa = Uuid::new_v4().to_string();
-    let plantillas = Arc::new(Plantillas::nueva(Arc::clone(&db)));
-    plantillas
-        .guardar(
-            Some(&empresa),
-            "order.created",
-            "email",
-            "Pedido",
-            "Hola {{cliente}}",
-            true,
+    __core_engine_en_contexto(async {
+        let Some(url) = url() else { return };
+        let (db, pool) = preparar(&url).await;
+        let empresa = Uuid::new_v4().to_string();
+        let plantillas = Arc::new(Plantillas::nueva(Arc::clone(&db)));
+        plantillas
+            .guardar(
+                Some(&empresa),
+                "order.created",
+                "email",
+                "Pedido",
+                "Hola {{cliente}}",
+                true,
+            )
+            .await
+            .expect("plantilla");
+        let webhooks = Arc::new(Webhooks::nueva_para_tests(Arc::clone(&db), 2000, false));
+        webhooks
+            .crear(
+                &empresa,
+                "https://erp.example.com/hook",
+                "ERP",
+                vec!["order.created".into()],
+                &Uuid::new_v4().to_string(),
+            )
+            .await
+            .expect("webhook");
+        let estado = AppState {
+            config: Arc::new(
+                Config::from_pairs([("INTERNAL_API_KEY_NOTIFICATIONS", "clave-interna")])
+                    .expect("config"),
+            ),
+            metrics: Arc::new(Metrics::nueva("notifications-service")),
+            db: Some(Arc::clone(&db)),
+            plantillas: Some(Arc::clone(&plantillas)),
+            webhooks: Some(Arc::clone(&webhooks)),
+        };
+        let app = build_router(estado);
+        let headers = vec![("x-internal-key", "clave-interna")];
+
+        let (status, exportado) = enviar_admin(
+            &app,
+            "POST",
+            "/internal/notifications/tenant/exportar",
+            Some(json!({ "empresa_id": empresa })),
+            &headers,
         )
-        .await
-        .expect("plantilla");
-    let webhooks = Arc::new(Webhooks::nueva_para_tests(Arc::clone(&db), 2000, false));
-    webhooks
-        .crear(
-            &empresa,
-            "https://erp.example.com/hook",
-            "ERP",
-            vec!["order.created".into()],
-            &Uuid::new_v4().to_string(),
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            exportado["datos"]["plantillas"]
+                .as_array()
+                .expect("plantillas")
+                .len(),
+            1
+        );
+        assert_eq!(
+            exportado["datos"]["webhooks"]["webhooks"]
+                .as_array()
+                .expect("webhooks")
+                .len(),
+            1
+        );
+
+        let (status, purgado) = enviar_admin(
+            &app,
+            "POST",
+            "/internal/notifications/tenant/purgar",
+            Some(json!({ "empresa_id": empresa })),
+            &headers,
         )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(purgado["detalle"]["plantillas"], 1);
+        assert_eq!(purgado["detalle"]["webhooks"], 1);
+
+        let plantillas_restantes: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM notifications.plantillas WHERE empresa_id = $1::uuid",
+        )
+        .bind(&empresa)
+        .fetch_one(&pool)
         .await
-        .expect("webhook");
-    let estado = AppState {
-        config: Arc::new(
-            Config::from_pairs([("INTERNAL_API_KEY_NOTIFICATIONS", "clave-interna")])
-                .expect("config"),
-        ),
-        metrics: Arc::new(Metrics::nueva("notifications-service")),
-        db: Some(Arc::clone(&db)),
-        plantillas: Some(Arc::clone(&plantillas)),
-        webhooks: Some(Arc::clone(&webhooks)),
-    };
-    let app = build_router(estado);
-    let headers = vec![("x-internal-key", "clave-interna")];
-
-    let (status, exportado) = enviar_admin(
-        &app,
-        "POST",
-        "/internal/notifications/tenant/exportar",
-        Some(json!({ "empresa_id": empresa })),
-        &headers,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(
-        exportado["datos"]["plantillas"]
-            .as_array()
-            .expect("plantillas")
-            .len(),
-        1
-    );
-    assert_eq!(
-        exportado["datos"]["webhooks"]["webhooks"]
-            .as_array()
-            .expect("webhooks")
-            .len(),
-        1
-    );
-
-    let (status, purgado) = enviar_admin(
-        &app,
-        "POST",
-        "/internal/notifications/tenant/purgar",
-        Some(json!({ "empresa_id": empresa })),
-        &headers,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(purgado["detalle"]["plantillas"], 1);
-    assert_eq!(purgado["detalle"]["webhooks"], 1);
-
-    let plantillas_restantes: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM notifications.plantillas WHERE empresa_id = $1::uuid",
-    )
-    .bind(&empresa)
-    .fetch_one(&pool)
+        .expect("plantillas restantes");
+        let webhooks_restantes: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM notifications.webhooks WHERE empresa_id = $1::uuid",
+        )
+        .bind(&empresa)
+        .fetch_one(&pool)
+        .await
+        .expect("webhooks restantes");
+        assert_eq!(plantillas_restantes, 0);
+        assert_eq!(webhooks_restantes, 0);
+        db.cerrar().await;
+    })
     .await
-    .expect("plantillas restantes");
-    let webhooks_restantes: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM notifications.webhooks WHERE empresa_id = $1::uuid",
-    )
-    .bind(&empresa)
-    .fetch_one(&pool)
-    .await
-    .expect("webhooks restantes");
-    assert_eq!(plantillas_restantes, 0);
-    assert_eq!(webhooks_restantes, 0);
-    db.cerrar().await;
+}
+
+fn __core_engine_contexto_pruebas() -> notifications_service::logs::ContextoCorrelacion {
+    notifications_service::logs::ContextoCorrelacion {
+        request_id: "pruebas".to_string(),
+        servicio: "pruebas".to_string(),
+        usuario_id: Some("00000000-0000-0000-0000-000000000000".to_string()),
+        rol: Some("super_admin".to_string()),
+        tenant_id: None,
+        negocio_id: None,
+    }
+}
+
+async fn __core_engine_en_contexto<F, T>(futuro: F) -> T
+where
+    F: std::future::Future<Output = T>,
+{
+    notifications_service::logs::ejecutar_con_contexto(__core_engine_contexto_pruebas(), futuro)
+        .await
 }

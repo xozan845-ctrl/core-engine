@@ -13,8 +13,8 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 
 const CAPACIDAD: &str = "analitica_negocios";
-const ROLES_EMPRESA: [&str; 3] = ["super_admin", "admin", "empresario"];
-const ROLES_PLATAFORMA: [&str; 2] = ["super_admin", "admin"];
+const ROLES_EMPRESA: [&str; 3] = ["super_admin", "platform_admin", "empresario"];
+const ROLES_PLATAFORMA: [&str; 2] = ["super_admin", "platform_admin"];
 
 pub fn rutas() -> Router<AppState> {
     Router::new()

@@ -57,7 +57,7 @@ fn ok(valor: Value) -> Result<Response, ApiError> {
 
 fn actor(headers: &HeaderMap) -> Result<UsuarioContexto, ApiError> {
     let actor = UsuarioContexto::desde_headers_o_error(headers)?;
-    actor.exigir_roles(&["super_admin", "admin", "empresario"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin", "empresario"], &[])?;
     Ok(actor)
 }
 

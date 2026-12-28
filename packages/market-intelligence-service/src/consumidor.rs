@@ -161,11 +161,14 @@ impl InteligenciaConsumer {
 
     async fn ya_procesado(&self, event_id: &str) -> Result<bool, ApiError> {
         let id = parsear_uuid(event_id)?;
+        let mut __rls_tx_1 = self.db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query("SELECT 1 FROM intelligence.eventos_procesados WHERE event_id = $1")
             .bind(id)
-            .fetch_optional(self.db.pool())
+            .fetch_optional(&mut *__rls_tx_1)
             .await
             .map_err(error_db)?;
+        __rls_tx_1.commit().await.map_err(error_db)?;
         if fila.is_some() {
             logs::warn(
                 "inteligencia.consumer",
@@ -177,15 +180,18 @@ impl InteligenciaConsumer {
 
     async fn marcar_procesado(&self, event_id: &str, tipo: &str) -> Result<(), ApiError> {
         let id = parsear_uuid(event_id)?;
+        let mut __rls_tx_2 = self.db.transaccion().await.map_err(error_db)?;
+
         sqlx::query(
             "INSERT INTO intelligence.eventos_procesados (event_id, tipo, procesado_en)
              VALUES ($1, $2, NOW()) ON CONFLICT (event_id) DO NOTHING",
         )
         .bind(id)
         .bind(tipo)
-        .execute(self.db.pool())
+        .execute(&mut *__rls_tx_2)
         .await
         .map_err(error_db)?;
+        __rls_tx_2.commit().await.map_err(error_db)?;
         Ok(())
     }
 }

@@ -37,6 +37,8 @@ impl ExpiracionOrdenes {
     /// Es idempotente: una orden que ya cambió de estado se ignora y el
     /// siguiente barrido no vuelve a verla.
     pub async fn expirar(&self) -> Result<u64, ApiError> {
+        let mut __rls_tx_1 = self.db.transaccion_servicio().await.map_err(error_db)?;
+
         if self.ttl_minutos == 0 {
             return Ok(0);
         }
@@ -57,9 +59,10 @@ impl ExpiracionOrdenes {
         )
         .bind(self.ttl_minutos as i32)
         .bind(LOTE_MAXIMO)
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_1)
         .await
         .map_err(error_db)?;
+        __rls_tx_1.commit().await.map_err(error_db)?;
 
         let mut expiradas = 0u64;
         for id in ids {

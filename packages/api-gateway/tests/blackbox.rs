@@ -361,7 +361,7 @@ async fn debe_aplicar_401_403_deny_by_default_y_rutas_publicas() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     assert!(cuerpo.contains("NO_AUTORIZADO"), "{cuerpo}");
 
-    let admin = token("user-admin", "admin");
+    let admin = token("user-admin", "platform_admin");
     let (status, _, cuerpo) = pedir(
         &app,
         Request::get("/api/v2/orders")

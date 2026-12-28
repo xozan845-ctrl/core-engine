@@ -123,6 +123,9 @@ impl CalidadDatos {
         let Some(db) = &self.db else {
             return;
         };
+        let Ok(mut tx) = db.transaccion_servicio().await else {
+            return;
+        };
         let resultado = sqlx::query(
             "INSERT INTO intelligence.invalid_events (event_id, event_tipo, errores, payload)
              VALUES ($1, $2, $3, $4::jsonb)",
@@ -131,8 +134,11 @@ impl CalidadDatos {
         .bind(event_tipo)
         .bind(errores.to_vec())
         .bind(payload.to_string())
-        .execute(db.pool())
+        .execute(&mut *tx)
         .await;
+        if tx.commit().await.is_err() {
+            return;
+        }
         if let Err(error) = resultado {
             logs::error(
                 "inteligencia.calidad",

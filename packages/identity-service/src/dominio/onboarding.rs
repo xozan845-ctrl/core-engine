@@ -159,6 +159,8 @@ impl Onboarding {
         negocio_id: &str,
         resultado: Value,
     ) -> Result<Job, ApiError> {
+        let mut __rls_tx_1 = self.db.transaccion().await.map_err(interno)?;
+
         let datos: Value = sqlx::query_scalar(
             "UPDATE identity.provisioning_jobs
                 SET estado = 'completado', paso = 'completado',
@@ -171,14 +173,17 @@ impl Onboarding {
         .bind(empresa_id)
         .bind(negocio_id)
         .bind(resultado)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_1)
         .await
         .map_err(interno)?
         .ok_or_else(|| ApiError::no_encontrado("Onboarding", id))?;
+        __rls_tx_1.commit().await.map_err(interno)?;
         job_de(&datos)
     }
 
     pub async fn fallar(&self, id: &str, error: &str) -> Result<(), ApiError> {
+        let mut __rls_tx_2 = self.db.transaccion().await.map_err(interno)?;
+
         sqlx::query(
             "UPDATE identity.provisioning_jobs
                 SET estado = 'fallido', error = $2, actualizado_en = NOW()
@@ -186,13 +191,16 @@ impl Onboarding {
         )
         .bind(id)
         .bind(error.chars().take(500).collect::<String>())
-        .execute(self.db.pool())
+        .execute(&mut *__rls_tx_2)
         .await
         .map_err(interno)?;
+        __rls_tx_2.commit().await.map_err(interno)?;
         Ok(())
     }
 
     pub async fn obtener(&self, actor_id: &str, id: &str) -> Result<Job, ApiError> {
+        let mut __rls_tx_3 = self.db.transaccion().await.map_err(interno)?;
+
         let datos: Option<Value> = sqlx::query_scalar(
             "SELECT to_jsonb(j) AS datos
                FROM identity.provisioning_jobs j
@@ -200,9 +208,10 @@ impl Onboarding {
         )
         .bind(id)
         .bind(actor_id)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_3)
         .await
         .map_err(interno)?;
+        __rls_tx_3.commit().await.map_err(interno)?;
         datos
             .as_ref()
             .map(job_de)
@@ -215,28 +224,33 @@ impl Onboarding {
         actor_id: &str,
         slug: &str,
     ) -> Result<Option<String>, ApiError> {
-        sqlx::query_scalar(
+        let mut tx = self.db.transaccion().await.map_err(interno)?;
+        let id = sqlx::query_scalar(
             "SELECT id::text FROM identity.empresas
               WHERE slug = $1 AND creado_por = $2::uuid",
         )
         .bind(slug)
         .bind(actor_id)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *tx)
         .await
-        .map_err(interno)
+        .map_err(interno)?;
+        tx.commit().await.map_err(interno)?;
+        Ok(id)
     }
 
     pub async fn negocio_principal(&self, empresa_id: &str) -> Result<String, ApiError> {
-        sqlx::query_scalar(
+        let mut tx = self.db.transaccion().await.map_err(interno)?;
+        let id = sqlx::query_scalar(
             "SELECT id::text FROM identity.negocios
               WHERE empresa_id = $1::uuid AND es_predeterminado
               ORDER BY creado_en LIMIT 1",
         )
         .bind(empresa_id)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *tx)
         .await
-        .map_err(interno)?
-        .ok_or_else(|| {
+        .map_err(interno)?;
+        tx.commit().await.map_err(interno)?;
+        id.ok_or_else(|| {
             ApiError::dominio(
                 "NEGOCIO_PRINCIPAL_AUSENTE",
                 "La empresa no tiene negocio principal.",
@@ -245,6 +259,8 @@ impl Onboarding {
     }
 
     pub async fn capacidades(&self, empresa_id: &str) -> Result<Value, ApiError> {
+        let mut __rls_tx_4 = self.db.transaccion().await.map_err(interno)?;
+
         let datos: Value = sqlx::query_scalar(
             "SELECT COALESCE(
                 jsonb_agg(capacidad_codigo ORDER BY capacidad_codigo),
@@ -254,9 +270,10 @@ impl Onboarding {
               WHERE empresa_id = $1::uuid AND activo",
         )
         .bind(empresa_id)
-        .fetch_one(self.db.pool())
+        .fetch_one(&mut *__rls_tx_4)
         .await
         .map_err(interno)?;
+        __rls_tx_4.commit().await.map_err(interno)?;
         Ok(datos)
     }
 }

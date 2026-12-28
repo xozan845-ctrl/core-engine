@@ -145,7 +145,13 @@ impl Suscripciones {
             consulta = consulta.bind(*parametro);
         }
         consulta = consulta.bind(limite(filtros.limite.as_deref()));
-        let filas = consulta.fetch_all(self.db.pool()).await.map_err(error_db)?;
+        let mut __rls_tx_1 = self.db.transaccion().await.map_err(error_db)?;
+
+        let filas = consulta
+            .fetch_all(&mut *__rls_tx_1)
+            .await
+            .map_err(error_db)?;
+        __rls_tx_1.commit().await.map_err(error_db)?;
         filas.iter().map(suscripcion_de_fila).collect()
     }
 
@@ -190,6 +196,8 @@ impl Suscripciones {
         }
         let metadata = validar_metadata(input.metadata)?;
 
+        let mut __rls_tx_2 = self.db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query(&format!(
             "INSERT INTO orders.suscripciones
                (empresa_id, oferta_id, item_id, cantidad, comprador_id, cliente_parte_id,
@@ -213,9 +221,10 @@ impl Suscripciones {
         .bind(fin_en)
         .bind(sqlx::types::Json(metadata))
         .bind(creado_por)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_2)
         .await
         .map_err(error_db)?;
+        __rls_tx_2.commit().await.map_err(error_db)?;
         let Some(fila) = fila else {
             return Err(ApiError::dominio(
                 "SUSCRIPCION_NO_CREADA",
@@ -288,6 +297,8 @@ impl Suscripciones {
                 })
             }
             Err(error) => {
+                let mut __rls_tx_3 = self.db.transaccion().await.map_err(error_db)?;
+
                 sqlx::query(
                     "UPDATE orders.suscripciones
                         SET proxima_ejecucion = CURRENT_DATE, actualizado_en = NOW()
@@ -295,9 +306,10 @@ impl Suscripciones {
                 )
                 .bind(suscripcion_id)
                 .bind(empresa_id)
-                .execute(self.db.pool())
+                .execute(&mut *__rls_tx_3)
                 .await
                 .map_err(error_db)?;
+                __rls_tx_3.commit().await.map_err(error_db)?;
                 self.registrar_ejecucion(
                     empresa_id,
                     suscripcion_id,
@@ -312,6 +324,8 @@ impl Suscripciones {
     }
 
     pub async fn renovar_vencidas(&self) -> Result<u64, ApiError> {
+        let mut __rls_tx_4 = self.db.transaccion().await.map_err(error_db)?;
+
         let filas = sqlx::query(
             "SELECT id, empresa_id
                FROM orders.suscripciones
@@ -320,9 +334,10 @@ impl Suscripciones {
               ORDER BY proxima_ejecucion
               LIMIT 50",
         )
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_4)
         .await
         .map_err(error_db)?;
+        __rls_tx_4.commit().await.map_err(error_db)?;
 
         let mut renovadas = 0u64;
         for fila in filas {
@@ -346,6 +361,8 @@ impl Suscripciones {
         id: &str,
     ) -> Result<Vec<SuscripcionEjecucion>, ApiError> {
         let suscripcion_id = validar_uuid(id, "suscripcion")?;
+        let mut __rls_tx_5 = self.db.transaccion().await.map_err(error_db)?;
+
         if self.buscar(empresa_id, suscripcion_id).await?.is_none() {
             return Err(ApiError::no_encontrado("Suscripcion", id));
         }
@@ -357,9 +374,10 @@ impl Suscripciones {
         )
         .bind(empresa_id)
         .bind(suscripcion_id)
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_5)
         .await
         .map_err(error_db)?;
+        __rls_tx_5.commit().await.map_err(error_db)?;
         filas.iter().map(ejecucion_de_fila).collect()
     }
 
@@ -428,6 +446,8 @@ impl Suscripciones {
             .buscar(empresa_id, suscripcion_id)
             .await?
             .ok_or_else(|| ApiError::no_encontrado("Suscripcion", id))?;
+        let mut __rls_tx_6 = self.db.transaccion().await.map_err(error_db)?;
+
         if !transicion_permitida(&actual.estado, estado) {
             return Err(ApiError::conflicto(format!(
                 "No se puede pasar de {} a {}.",
@@ -443,9 +463,10 @@ impl Suscripciones {
         .bind(suscripcion_id)
         .bind(empresa_id)
         .bind(estado)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_6)
         .await
         .map_err(error_db)?;
+        __rls_tx_6.commit().await.map_err(error_db)?;
         let Some(fila) = fila else {
             return Err(ApiError::no_encontrado("Suscripcion", id));
         };
@@ -457,6 +478,8 @@ impl Suscripciones {
         empresa_id: &str,
         suscripcion_id: Uuid,
     ) -> Result<Option<Suscripcion>, ApiError> {
+        let mut __rls_tx_7 = self.db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query(&format!(
             "SELECT {COLUMNAS}
                FROM orders.suscripciones
@@ -464,9 +487,10 @@ impl Suscripciones {
         ))
         .bind(suscripcion_id)
         .bind(empresa_id)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_7)
         .await
         .map_err(error_db)?;
+        __rls_tx_7.commit().await.map_err(error_db)?;
         fila.as_ref().map(suscripcion_de_fila).transpose()
     }
 
@@ -478,6 +502,8 @@ impl Suscripciones {
         estado: &str,
         error: &str,
     ) -> Result<(), ApiError> {
+        let mut __rls_tx_8 = self.db.transaccion().await.map_err(error_db)?;
+
         sqlx::query(
             "INSERT INTO orders.suscripcion_ejecuciones
                (empresa_id, suscripcion_id, order_id, estado, error)
@@ -488,9 +514,10 @@ impl Suscripciones {
         .bind(order_id)
         .bind(estado)
         .bind(error)
-        .execute(self.db.pool())
+        .execute(&mut *__rls_tx_8)
         .await
         .map_err(error_db)?;
+        __rls_tx_8.commit().await.map_err(error_db)?;
         Ok(())
     }
 }

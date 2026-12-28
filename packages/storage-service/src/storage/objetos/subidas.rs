@@ -46,6 +46,8 @@ impl Objetos {
             .take(500)
             .collect::<String>();
 
+        let mut __rls_tx_1 = self.db.transaccion().await.map_err(error_db)?;
+
         sqlx::query(
             "INSERT INTO storage.objetos
                (id, tenant_id, bucket, objeto, nombre_original, content_type, carpeta,
@@ -64,9 +66,10 @@ impl Objetos {
         .bind(datos.tamano_bytes)
         .bind(autor.map(|valor| Uuid::parse_str(valor).expect("uuid validado")))
         .bind(datos.publico)
-        .execute(self.db.pool())
+        .execute(&mut *__rls_tx_1)
         .await
         .map_err(error_db)?;
+        __rls_tx_1.commit().await.map_err(error_db)?;
 
         let url_subida = self
             .almacen
@@ -131,10 +134,17 @@ impl Objetos {
             .subir(&solicitud.bucket, &solicitud.objeto, bytes, content_type)
             .await
         {
+            let mut __rls_tx_2 = self
+                .db
+                .transaccion()
+                .await
+                .map_err(|_| ApiError::interno())?;
+
             let _ = sqlx::query("DELETE FROM storage.objetos WHERE id = $1")
                 .bind(Uuid::parse_str(&solicitud.objeto_id).map_err(|_| ApiError::interno())?)
-                .execute(self.db.pool())
+                .execute(&mut *__rls_tx_2)
                 .await;
+            __rls_tx_2.commit().await.map_err(|_| ApiError::interno())?;
             return Err(error_almacen(error));
         }
         self.confirmar(tenant_id, &solicitud.objeto_id).await

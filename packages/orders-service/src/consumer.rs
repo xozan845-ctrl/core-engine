@@ -62,13 +62,16 @@ impl PedidosConsumer {
         }
         let order_id = order_id_de(evento)?;
         self.registrar_reserva_stock(&order_id).await?;
+        let mut __rls_tx_1 = self.db.transaccion().await.map_err(|e| e.to_string())?;
+
         let actual = sqlx::query(
             "SELECT estado, total_cents, metodo_pago, items_json FROM orders.orden_vista WHERE id = $1",
         )
         .bind(parsear_uuid(&order_id).map_err(|e| e.mensaje)?)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_1)
         .await
         .map_err(|e| e.to_string())?;
+        __rls_tx_1.commit().await.map_err(|e| e.to_string())?;
         if let Some(actual) = actual {
             let estado: String = actual.try_get("estado").map_err(|e| e.to_string())?;
             if estado == "creada" {
@@ -78,14 +81,17 @@ impl PedidosConsumer {
                         .map_err(|e| e.to_string())?,
                 );
                 let metodo: String = actual.try_get("metodo_pago").map_err(|e| e.to_string())?;
+                let mut __rls_tx_2 = self.db.transaccion().await.map_err(|e| e.to_string())?;
+
                 let requiere_confirmacion: bool = sqlx::query_scalar(
                     "SELECT requiere_confirmacion FROM orders.metodos_pago WHERE codigo = $1",
                 )
                 .bind(&metodo)
-                .fetch_optional(self.db.pool())
+                .fetch_optional(&mut *__rls_tx_2)
                 .await
                 .map_err(|e| e.to_string())?
                 .unwrap_or(false);
+                __rls_tx_2.commit().await.map_err(|e| e.to_string())?;
                 if requiere_confirmacion {
                     self.marcar_procesado(evento).await?;
                     return Ok(());
@@ -123,11 +129,14 @@ impl PedidosConsumer {
             return Ok(());
         }
         let order_id = order_id_de(evento)?;
+        let mut __rls_tx_3 = self.db.transaccion().await.map_err(|e| e.to_string())?;
+
         let actual = sqlx::query("SELECT estado FROM orders.orden_vista WHERE id = $1")
             .bind(parsear_uuid(&order_id).map_err(|e| e.mensaje)?)
-            .fetch_optional(self.db.pool())
+            .fetch_optional(&mut *__rls_tx_3)
             .await
             .map_err(|e| e.to_string())?;
+        __rls_tx_3.commit().await.map_err(|e| e.to_string())?;
         if let Some(actual) = actual {
             let estado: String = actual.try_get("estado").map_err(|e| e.to_string())?;
             if estado == "creada" {
@@ -178,11 +187,14 @@ impl PedidosConsumer {
 
     async fn ya_procesado(&self, evento: &Value) -> Result<bool, String> {
         let event_id = event_id_de(evento)?;
+        let mut __rls_tx_4 = self.db.transaccion().await.map_err(|e| e.to_string())?;
+
         let fila = sqlx::query("SELECT 1 FROM orders.eventos_procesados WHERE event_id = $1")
             .bind(parsear_uuid(&event_id).map_err(|e| e.mensaje)?)
-            .fetch_optional(self.db.pool())
+            .fetch_optional(&mut *__rls_tx_4)
             .await
             .map_err(|e| e.to_string())?;
+        __rls_tx_4.commit().await.map_err(|e| e.to_string())?;
         Ok(fila.is_some())
     }
 
@@ -192,15 +204,18 @@ impl PedidosConsumer {
             .get("tipo")
             .and_then(Value::as_str)
             .unwrap_or_default();
+        let mut __rls_tx_5 = self.db.transaccion().await.map_err(|e| e.to_string())?;
+
         sqlx::query(
             "INSERT INTO orders.eventos_procesados (event_id, tipo, procesado_en)
              VALUES ($1, $2, NOW()) ON CONFLICT (event_id) DO NOTHING",
         )
         .bind(parsear_uuid(&event_id).map_err(|e| e.mensaje)?)
         .bind(tipo)
-        .execute(self.db.pool())
+        .execute(&mut *__rls_tx_5)
         .await
         .map_err(|e| e.to_string())?;
+        __rls_tx_5.commit().await.map_err(|e| e.to_string())?;
         Ok(())
     }
 }

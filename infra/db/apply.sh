@@ -169,10 +169,28 @@ done
 
 # RLS es obligatorio. Se aplica al final, después de todas las tablas, y luego
 # un endurecimiento que elimina bypass, activa FORCE RLS y cubre tablas nuevas.
-for archivo in "${DIR}/supabase/99_rls.sql" "${DIR}/supabase/99z_rls_hardening.sql"; do
+for archivo in "${DIR}/supabase/99_rls.sql"; do
   [ -f "$archivo" ] || continue
   aplicar_con_ledger "$archivo"
 done
+
+# El endurecimiento es idempotente y se reaplica siempre: antes de las
+# migraciones (para el estado base) y después de ellas (para cubrir tablas
+# creadas por migraciones nuevas). Su registro en el ledger se actualiza sin
+# fallar por drift porque su contrato es ser re-ejecutable.
+reaplicar_endurecimiento() {
+  _archivo="${DIR}/supabase/99z_rls_hardening.sql"
+  [ -f "$_archivo" ] || return 0
+  _checksum="$(sha256sum "$_archivo" | cut -d' ' -f1)"
+  $PSQL -q -c "SET request.jwt.claims = '{\"rol\":\"super_admin\"}'" -f "$_archivo"
+  $PSQL -q -c "
+    INSERT INTO public.schema_migrations (nombre, checksum, aplicado_en)
+    VALUES ('99z_rls_hardening.sql', '$_checksum', NOW())
+    ON CONFLICT (nombre)
+    DO UPDATE SET checksum = EXCLUDED.checksum, aplicado_en = NOW();"
+}
+
+reaplicar_endurecimiento
 
 # Cambios incrementales de RLS posteriores al endurecimiento. Se aplican en
 # orden lexicográfico y quedan registrados igual que el resto.
@@ -180,5 +198,9 @@ for archivo in "$RLS_MIGRATIONS_DIR"/*.sql; do
   [ -f "$archivo" ] || continue
   aplicar_con_ledger "$archivo"
 done
+
+# Reaplicar el endurecimiento tras las migraciones para cubrir tablas nuevas
+# con RLS/FORCE y las políticas normalizadas de `platform_admin`.
+reaplicar_endurecimiento
 
 echo "migraciones: OK ($aplicadas aplicadas)"

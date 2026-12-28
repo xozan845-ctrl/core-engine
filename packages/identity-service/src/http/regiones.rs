@@ -40,7 +40,10 @@ pub async fn listar(
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Response, ApiError> {
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin", "empresario", "vendedor"], &[])?;
+    actor.exigir_roles(
+        &["super_admin", "platform_admin", "empresario", "vendedor"],
+        &[],
+    )?;
     let pack = query
         .get("pack_codigo")
         .map(|valor| valor.trim().to_lowercase())
@@ -75,7 +78,10 @@ pub async fn obtener(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin", "empresario", "vendedor"], &[])?;
+    actor.exigir_roles(
+        &["super_admin", "platform_admin", "empresario", "vendedor"],
+        &[],
+    )?;
     let region = state
         .servicios()?
         .regiones
@@ -99,7 +105,7 @@ pub async fn actualizar(
 ) -> Result<Response, ApiError> {
     validar(CAMBIAR, &dto)?;
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin", "empresario"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin", "empresario"], &[])?;
     let region = dto
         .get("region_tributaria")
         .and_then(Value::as_str)

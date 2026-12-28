@@ -38,7 +38,7 @@ impl Db {
             .after_connect(|conn, _| {
                 Box::pin(async move {
                     sqlx::query("SELECT set_config('request.jwt.claims', $1, false)")
-                        .bind(serde_json::json!({ "rol": "super_admin" }).to_string())
+                        .bind(serde_json::json!({ "rol": "anon" }).to_string())
                         .execute(conn)
                         .await?;
                     Ok::<(), sqlx::Error>(())
@@ -67,33 +67,56 @@ impl Db {
         &self.pool
     }
 
+    /// Comprobación de conectividad para `/ready` sin usar el pool en módulos de negocio.
+    pub async fn ping(&self) -> bool {
+        sqlx::query_scalar::<_, i32>("SELECT 1")
+            .fetch_one(&self.pool)
+            .await
+            .is_ok()
+    }
+
     pub async fn cerrar(&self) {
         self.pool.close().await;
     }
 
     /// Transacción con los claims de RLS del contexto actual.
+    /// Transacción con los claims de RLS del contexto actual (fail-closed, R-DB-2).
     pub async fn transaccion(&self) -> Result<Transaction<'static, Postgres>, sqlx::Error> {
+        let ctx = contexto_actual().ok_or_else(|| {
+            sqlx::Error::Protocol(
+                "transaccion requiere contexto de usuario autenticado (R-DB-2)".to_string(),
+            )
+        })?;
+        let sub = ctx
+            .usuario_id
+            .filter(|valor| !valor.is_empty())
+            .ok_or_else(|| {
+                sqlx::Error::Protocol(
+                    "transaccion requiere usuario autenticado (R-DB-2)".to_string(),
+                )
+            })?;
         let mut tx = self.pool.begin().await?;
-        if let Some(ctx) = contexto_actual() {
-            if let Some(sub) = ctx.usuario_id.filter(|valor| !valor.is_empty()) {
-                let mut claims = Map::new();
-                claims.insert("sub".into(), Value::String(sub));
-                claims.insert(
-                    "rol".into(),
-                    Value::String(ctx.rol.unwrap_or_else(|| "anon".to_string())),
-                );
-                if let Some(tenant) = ctx.tenant_id {
-                    claims.insert("tenant_id".into(), Value::String(tenant));
-                }
-                if let Some(negocio) = ctx.negocio_id {
-                    claims.insert("negocio_id".into(), Value::String(negocio));
-                }
-                sqlx::query("SELECT set_config('request.jwt.claims', $1, true)")
-                    .bind(Value::Object(claims).to_string())
-                    .execute(&mut *tx)
-                    .await?;
-            }
-        }
+        let claims = json!({
+            "sub": sub,
+            "rol": ctx.rol.unwrap_or_else(|| "anon".to_string()),
+            "tenant_id": ctx.tenant_id,
+            "negocio_id": ctx.negocio_id
+        });
+        sqlx::query("SELECT set_config('request.jwt.claims', $1, true)")
+            .bind(claims.to_string())
+            .execute(&mut *tx)
+            .await?;
+        Ok(tx)
+    }
+
+    /// Transacción con claims anónimos para superficies públicas (políticas RLS públicas).
+    pub async fn transaccion_publica(&self) -> Result<Transaction<'static, Postgres>, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        let claims = json!({ "rol": "anon" });
+        sqlx::query("SELECT set_config('request.jwt.claims', $1, true)")
+            .bind(claims.to_string())
+            .execute(&mut *tx)
+            .await?;
         Ok(tx)
     }
 }
@@ -338,6 +361,53 @@ mod tests {
         assert_eq!(
             Valor::desde_json(&json!(["a"]), TipoColumna::Jsonb),
             Valor::Texto("[\"a\"]".into())
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests_rls_fail_closed {
+    use super::*;
+
+    fn db_lazy() -> Db {
+        Db {
+            pool: sqlx::postgres::PgPoolOptions::new()
+                .connect_lazy("postgres://localhost/no_conecta")
+                .expect("pool lazy"),
+        }
+    }
+
+    #[tokio::test]
+    async fn transaccion_sin_contexto_falla_cerrado() {
+        let db = db_lazy();
+        let error = match db.transaccion().await {
+            Ok(_) => panic!("debe fallar sin contexto"),
+            Err(error) => error,
+        };
+        assert!(
+            matches!(error, sqlx::Error::Protocol(_)),
+            "error inesperado: {error}"
+        );
+    }
+
+    #[tokio::test]
+    async fn transaccion_sin_usuario_falla_cerrado() {
+        let db = db_lazy();
+        let contexto = crate::logs::ContextoCorrelacion {
+            request_id: "ctx-test".to_string(),
+            servicio: "test".to_string(),
+            usuario_id: None,
+            rol: Some("empresario".to_string()),
+            tenant_id: None,
+            negocio_id: None,
+        };
+        let error = match crate::logs::ejecutar_con_contexto(contexto, db.transaccion()).await {
+            Ok(_) => panic!("debe fallar sin usuario_id"),
+            Err(error) => error,
+        };
+        assert!(
+            matches!(error, sqlx::Error::Protocol(_)),
+            "error inesperado: {error}"
         );
     }
 }

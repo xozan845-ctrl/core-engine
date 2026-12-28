@@ -158,10 +158,7 @@ async fn health(State(state): State<AppState>) -> Json<crate::metrics::MetricaSa
 
 async fn ready(State(state): State<AppState>) -> impl IntoResponse {
     let listo = match state.db() {
-        Ok(db) => sqlx::query_scalar::<_, i32>("SELECT 1")
-            .fetch_one(db.pool())
-            .await
-            .is_ok(),
+        Ok(db) => db.ping().await,
         Err(_) => false,
     };
     let status = if listo {
@@ -264,11 +261,11 @@ async fn correlacion(State(state): State<AppState>, request: Request, next: Next
     let usuario_id = usuario
         .as_ref()
         .map(|u| u.user_id.clone())
-        .or_else(|| interna.then(|| "00000000-0000-0000-0000-000000000000".to_string()));
+        .or_else(|| Some("00000000-0000-0000-0000-000000000000".to_string()));
     let rol = usuario
         .as_ref()
         .map(|u| u.rol.clone())
-        .or_else(|| interna.then(|| "super_admin".to_string()));
+        .or_else(|| Some(if interna { "super_admin" } else { "anon" }.to_string()));
     let metodo = request.method().as_str().to_string();
     let ruta = request
         .uri()

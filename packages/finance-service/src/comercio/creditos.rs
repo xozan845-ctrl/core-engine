@@ -123,6 +123,8 @@ impl Comercio {
     ) -> Result<Vec<CuentaCredito>, ApiError> {
         let tenant = Self::tenant_credito(usuario, empresa_id, false)?;
         let tenant = parsear_uuid(&tenant)?;
+        let mut __rls_tx_1 = self.db.transaccion().await.map_err(error_db)?;
+
         let filas = sqlx::query(
             "SELECT c.id, c.empresa_id, c.parte_id, p.nombre AS parte_nombre,
                     c.limite_cents, c.activo, c.actualizado_en,
@@ -138,9 +140,10 @@ impl Comercio {
              ORDER BY p.nombre",
         )
         .bind(tenant)
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_1)
         .await
         .map_err(error_db)?;
+        __rls_tx_1.commit().await.map_err(error_db)?;
         Ok(filas
             .iter()
             .map(|fila| {
@@ -172,19 +175,24 @@ impl Comercio {
         let tenant = parsear_uuid(&tenant)?;
         validar_rango(dto.limite_cents as f64, "limiteCents", 0.0, f64::MAX)?;
         let parte_uuid = parsear_uuid(parte_id)?;
+        let mut __rls_tx_2 = self.db.transaccion().await.map_err(error_db)?;
+
         let parte = sqlx::query(
             "SELECT nombre FROM identity.partes
              WHERE id = $1 AND empresa_id = $2 AND eliminado_en IS NULL",
         )
         .bind(parte_uuid)
         .bind(tenant)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_2)
         .await
         .map_err(error_db)?;
+        __rls_tx_2.commit().await.map_err(error_db)?;
         let Some(parte) = parte else {
             return Err(ApiError::no_encontrado("Parte", parte_id));
         };
         let nombre: String = parte.try_get("nombre").unwrap_or_default();
+
+        let mut __rls_tx_3 = self.db.transaccion().await.map_err(error_db)?;
 
         let fila = sqlx::query(
             "INSERT INTO finance.credito_cuentas (empresa_id, parte_id, limite_cents, activo)
@@ -199,12 +207,15 @@ impl Comercio {
         .bind(parte_uuid)
         .bind(dto.limite_cents as i32)
         .bind(dto.activo)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_3)
         .await
         .map_err(error_db)?
         .ok_or_else(|| {
             ApiError::dominio("CUENTA_CREDITO_FALLIDA", "No se pudo guardar la cuenta.")
         })?;
+        __rls_tx_3.commit().await.map_err(error_db)?;
+
+        let mut __rls_tx_4 = self.db.transaccion().await.map_err(error_db)?;
 
         let usado: Option<i32> = sqlx::query_scalar(
             "SELECT COALESCE(SUM((datos ->> 'balanceCents')::int), 0)::int AS usado
@@ -214,9 +225,10 @@ impl Comercio {
         )
         .bind(tenant)
         .bind(parte_uuid)
-        .fetch_one(self.db.pool())
+        .fetch_one(&mut *__rls_tx_4)
         .await
         .map_err(error_db)?;
+        __rls_tx_4.commit().await.map_err(error_db)?;
         let limite = fila.try_get::<i32, _>("limite_cents").unwrap_or(0) as i64;
         let usado = usado.unwrap_or(0) as i64;
         Ok(CuentaCredito {
@@ -241,15 +253,18 @@ impl Comercio {
         }
         let empresa = parsear_uuid(&input.empresa_id)?;
         let parte = parsear_uuid(&input.parte_id)?;
+        let mut __rls_tx_5 = self.db.transaccion().await.map_err(error_db)?;
+
         let cuenta = sqlx::query(
             "SELECT limite_cents, activo FROM finance.credito_cuentas
              WHERE empresa_id = $1 AND parte_id = $2",
         )
         .bind(empresa)
         .bind(parte)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_5)
         .await
         .map_err(error_db)?;
+        __rls_tx_5.commit().await.map_err(error_db)?;
         let Some(cuenta) = cuenta else {
             return Err(ApiError::conflicto(
                 "La parte no tiene una cuenta de credito activa.",
@@ -263,6 +278,8 @@ impl Comercio {
         }
         let limite = cuenta.try_get::<i32, _>("limite_cents").unwrap_or(0) as i64;
 
+        let mut __rls_tx_6 = self.db.transaccion().await.map_err(error_db)?;
+
         let existente = sqlx::query(
             "SELECT id, datos FROM finance.workspace_registros
              WHERE recurso = 'creditos' AND eliminado_en IS NULL
@@ -270,9 +287,12 @@ impl Comercio {
              LIMIT 1",
         )
         .bind(&input.order_id)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_6)
         .await
         .map_err(error_db)?;
+        __rls_tx_6.commit().await.map_err(error_db)?;
+        let mut __rls_tx_7 = self.db.transaccion().await.map_err(error_db)?;
+
         if let Some(existente) = existente {
             let datos: Value = jsonb(&existente, "datos").map_err(error_db)?;
             return Ok(json!({
@@ -288,13 +308,16 @@ impl Comercio {
         )
         .bind(parte)
         .bind(empresa)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_7)
         .await
         .map_err(error_db)?;
+        __rls_tx_7.commit().await.map_err(error_db)?;
         let Some(parte_fila) = parte_fila else {
             return Err(ApiError::no_encontrado("Parte", &input.parte_id));
         };
         let nombre: String = parte_fila.try_get("nombre").unwrap_or_default();
+
+        let mut __rls_tx_8 = self.db.transaccion().await.map_err(error_db)?;
 
         let usado: Option<i32> = sqlx::query_scalar(
             "SELECT COALESCE(SUM((datos ->> 'balanceCents')::int), 0)::int AS usado
@@ -304,9 +327,10 @@ impl Comercio {
         )
         .bind(empresa)
         .bind(parte)
-        .fetch_one(self.db.pool())
+        .fetch_one(&mut *__rls_tx_8)
         .await
         .map_err(error_db)?;
+        __rls_tx_8.commit().await.map_err(error_db)?;
         let disponible = limite - usado.unwrap_or(0) as i64;
         if input.monto_cents > disponible {
             return Err(ApiError::conflicto(
@@ -324,6 +348,8 @@ impl Comercio {
             "orderId": input.order_id,
             "sellerId": input.vendedor_id.unwrap_or_default(),
         });
+        let mut __rls_tx_9 = self.db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query(
             "INSERT INTO finance.workspace_registros
                (tenant_id, propietario_id, recurso, datos, parte_id)
@@ -333,12 +359,13 @@ impl Comercio {
         .bind(empresa)
         .bind(sqlx::types::Json(&datos))
         .bind(parte)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_9)
         .await
         .map_err(error_db)?
         .ok_or_else(|| {
             ApiError::dominio("CREDITO_NO_CREADO", "No se pudo registrar el credito.")
         })?;
+        __rls_tx_9.commit().await.map_err(error_db)?;
         Ok(json!({
             "credito_id": uuid_texto(&fila, "id").map_err(error_db)?,
             "balance_cents": input.monto_cents,
@@ -347,6 +374,8 @@ impl Comercio {
     }
 
     pub async fn anular_credito_orden(&self, order_id: &str) -> Result<bool, ApiError> {
+        let mut __rls_tx_10 = self.db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query(
             "UPDATE finance.workspace_registros
              SET eliminado_en = NOW(), actualizado_en = NOW()
@@ -355,9 +384,10 @@ impl Comercio {
              RETURNING id",
         )
         .bind(order_id)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_10)
         .await
         .map_err(error_db)?;
+        __rls_tx_10.commit().await.map_err(error_db)?;
         Ok(fila.is_some())
     }
 
