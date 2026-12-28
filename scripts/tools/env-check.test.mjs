@@ -16,7 +16,7 @@ function createFixture(t) {
   }
   writeFileSync(
     join(root, 'docker-compose.yml'),
-    'services:\n  db:\n    environment:\n      FOO: ${FOO}\n      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}\n      ENV_FILE: ${ENV_FILE}\n',
+    '# ENV_FILE: ${ENV_FILE}\nx-foo: ${FOO}\nservices:\n  postgres:\n    environment:\n      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}\n',
   );
   return root;
 }
