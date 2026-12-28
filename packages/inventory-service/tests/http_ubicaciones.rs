@@ -38,7 +38,7 @@ async fn estado() -> (DbLock, AppState, Arc<Db>) {
     let config = Config::from_pairs([
         ("SERVICIO", "inventory-service"),
         ("DATABASE_URL", url.as_str()),
-        ("INTERNAL_API_KEY", "secreta"),
+        ("INTERNAL_API_KEY_INVENTORY", "secreta"),
         ("IDENTITY_SERVICE_URL", identity_service_url.as_str()),
     ])
     .expect("config");

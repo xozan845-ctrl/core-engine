@@ -19,7 +19,7 @@ impl Clientes {
                 self.identity_url
             ))
             .header("content-type", "application/json")
-            .header("x-internal-key", &self.clave)
+            .header("x-internal-key", &self.clave_identity)
             .json(&json!({
                 "empresa_ids": empresas,
                 "capacidades": capacidades,
@@ -43,7 +43,7 @@ impl Clientes {
                 self.finance_url
             ))
             .query(&[("base", base), ("quote", quote)])
-            .header("x-internal-key", &self.clave)
+            .header("x-internal-key", &self.clave_finance)
             .send()
             .await
             .ok()?;
@@ -69,7 +69,7 @@ impl Clientes {
                 self.finance_url
             ))
             .query(&[("empresa_id", empresa_id)])
-            .header("x-internal-key", &self.clave);
+            .header("x-internal-key", &self.clave_finance);
         if let Some(negocio_id) = negocio_id {
             peticion = peticion.query(&[("negocio_id", negocio_id)]);
         }
@@ -148,7 +148,7 @@ impl Clientes {
                 "{}/internal/empresas/{empresa_id}/configuracion",
                 self.identity_url
             ))
-            .header("x-internal-key", &self.clave)
+            .header("x-internal-key", &self.clave_identity)
             .send()
             .await
         {
@@ -183,7 +183,7 @@ impl Clientes {
         let Some(respuesta) = self
             .http
             .get(format!("{}/internal/ofertas?ids={unidos}", self.stores_url))
-            .header("x-internal-key", &self.clave)
+            .header("x-internal-key", &self.clave_stores)
             .send()
             .await
             .ok()
@@ -212,7 +212,7 @@ impl Clientes {
                 urlencoding::encode(item_id),
                 urlencoding::encode(empresa_id)
             ))
-            .header("x-internal-key", &self.clave)
+            .header("x-internal-key", &self.clave_stores)
             .send()
             .await
             .ok()?;
@@ -235,7 +235,7 @@ impl Clientes {
                 urlencoding::encode(empresa_id),
                 urlencoding::encode(item_id)
             ))
-            .header("x-internal-key", &self.clave)
+            .header("x-internal-key", &self.clave_stores)
             .send()
             .await
             .ok()?;
@@ -266,7 +266,7 @@ impl Clientes {
             .http
             .post(format!("{}/internal/items/precios", self.pricing_url))
             .header("content-type", "application/json")
-            .header("x-internal-key", &self.clave)
+            .header("x-internal-key", &self.clave_pricing)
             .json(&cuerpo)
             .send()
             .await
@@ -303,7 +303,7 @@ impl Clientes {
                 "{}/internal/v2/items/lote?skus={unidos}",
                 self.item_url
             ))
-            .header("x-internal-key", &self.clave)
+            .header("x-internal-key", &self.clave_item)
             .send()
             .await
             .ok()?;
@@ -328,7 +328,7 @@ impl Clientes {
             let respuesta = self
                 .http
                 .post(format!("{}/internal/inventario/stock", self.inventory_url))
-                .header("x-internal-key", &self.clave)
+                .header("x-internal-key", &self.clave_inventory)
                 .json(&json!({ "empresa_id": empresa, "skus": codigos }))
                 .send()
                 .await
@@ -372,7 +372,7 @@ impl Clientes {
         let respuesta = self
             .http
             .post(format!("{}/internal/inventario/stock", self.inventory_url))
-            .header("x-internal-key", &self.clave)
+            .header("x-internal-key", &self.clave_inventory)
             .json(&json!({
                 "empresa_id": empresa_id,
                 "ubicacion_id": ubicacion_id,

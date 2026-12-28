@@ -122,7 +122,8 @@ struct RespuestaVendedores {
 pub struct KpisHttp {
     inventario_url: String,
     identidad_url: String,
-    clave: String,
+    clave_inventario: String,
+    clave_identidad: String,
     timeout: Duration,
     cliente: reqwest::Client,
 }
@@ -131,13 +132,15 @@ impl KpisHttp {
     pub fn nueva(
         inventario_url: String,
         identidad_url: String,
-        clave: Option<String>,
+        clave_inventario: Option<String>,
+        clave_identidad: Option<String>,
         timeout_ms: u64,
     ) -> Self {
         Self {
             inventario_url,
             identidad_url,
-            clave: clave.unwrap_or_default(),
+            clave_inventario: clave_inventario.unwrap_or_default(),
+            clave_identidad: clave_identidad.unwrap_or_default(),
             timeout: Duration::from_millis(timeout_ms),
             cliente: reqwest::Client::new(),
         }
@@ -153,7 +156,7 @@ impl Kpis for KpisHttp {
                 "{}/internal/inventario/resumen",
                 self.inventario_url
             ))
-            .header("x-internal-key", &self.clave)
+            .header("x-internal-key", &self.clave_inventario)
             .timeout(self.timeout)
             .send()
             .await
@@ -176,7 +179,7 @@ impl Kpis for KpisHttp {
         let respuesta = match self
             .cliente
             .get(format!("{}/internal/contar-vendedores", self.identidad_url))
-            .header("x-internal-key", &self.clave)
+            .header("x-internal-key", &self.clave_identidad)
             .timeout(self.timeout)
             .send()
             .await

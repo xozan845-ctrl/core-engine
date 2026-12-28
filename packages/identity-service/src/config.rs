@@ -12,6 +12,24 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::env;
 
+/// Destinos cuyas claves internas usa este servicio (R-DS-5).
+pub const INTERNAL_KEY_VARS: [(&str, &str); 14] = [
+    ("analytics", "INTERNAL_API_KEY_ANALYTICS"),
+    ("commissions", "INTERNAL_API_KEY_COMMISSIONS"),
+    ("field", "INTERNAL_API_KEY_FIELD"),
+    ("finance", "INTERNAL_API_KEY_FINANCE"),
+    ("identity", "INTERNAL_API_KEY_IDENTITY"),
+    ("intelligence", "INTERNAL_API_KEY_INTELLIGENCE"),
+    ("inventory", "INTERNAL_API_KEY_INVENTORY"),
+    ("item", "INTERNAL_API_KEY_ITEM"),
+    ("logistics", "INTERNAL_API_KEY_LOGISTICS"),
+    ("notifications", "INTERNAL_API_KEY_NOTIFICATIONS"),
+    ("orders", "INTERNAL_API_KEY_ORDERS"),
+    ("pricing", "INTERNAL_API_KEY_PRICING"),
+    ("storage", "INTERNAL_API_KEY_STORAGE"),
+    ("stores", "INTERNAL_API_KEY_STORES"),
+];
+
 pub const NOMBRE_SERVICIO: &str = "identity-service";
 pub const PUERTO_IDENTITY: u16 = 3001;
 pub const JWT_ACCESS_TTL_DEFAULT: &str = "900s";
@@ -35,6 +53,7 @@ pub struct Config {
     pub frontend_url: String,
     pub storage_service_url: String,
     pub internal_api_key: Option<String>,
+    pub claves_internas: HashMap<String, String>,
     pub identity_signing_key: Option<String>,
     pub identidad_firma_obligatoria: bool,
     pub stores_service_url: String,
@@ -134,6 +153,21 @@ impl Config {
             return Err(ConfigError::Faltante("IDENTITY_SIGNING_KEY"));
         }
 
+        let produccion_interna = leer("NODE_ENV")
+            .map(|valor| valor.eq_ignore_ascii_case("production"))
+            .unwrap_or(false);
+        let mut claves_internas = HashMap::new();
+        for (destino, variable) in INTERNAL_KEY_VARS {
+            match leer(variable) {
+                Some(valor) => {
+                    claves_internas.insert(destino.to_string(), valor);
+                }
+                None if produccion_interna => return Err(ConfigError::Faltante(variable)),
+                None => {}
+            }
+        }
+        let internal_api_key = claves_internas.get("identity").cloned();
+
         Ok(Self {
             puerto,
             servicio: leer("SERVICIO").unwrap_or_else(|| NOMBRE_SERVICIO.to_string()),
@@ -155,7 +189,8 @@ impl Config {
                 .unwrap_or_else(|| "http://storage-service:3010".to_string())
                 .trim_end_matches('/')
                 .to_string(),
-            internal_api_key: leer("INTERNAL_API_KEY"),
+            internal_api_key,
+            claves_internas,
             identity_signing_key,
             identidad_firma_obligatoria,
             stores_service_url: leer("STORES_SERVICE_URL")
@@ -234,6 +269,11 @@ impl Config {
                 .filter(|valor| *valor >= 0)
                 .unwrap_or(2),
         })
+    }
+
+    /// Clave interna del destino (`INTERNAL_API_KEY_<DESTINO>`).
+    pub fn clave_interna(&self, destino: &str) -> Option<String> {
+        self.claves_internas.get(destino).cloned()
     }
 
     /// `DATABASE_URL` es obligatoria para el arranque real (R-MS-5).
@@ -343,6 +383,15 @@ pub enum ConfigError {
 mod tests {
     use super::*;
 
+    fn agregar_claves_internas(
+        mut vars: Vec<(&'static str, &'static str)>,
+    ) -> Vec<(&'static str, &'static str)> {
+        for (_, variable) in INTERNAL_KEY_VARS {
+            vars.push((variable, "clave-interna"));
+        }
+        vars
+    }
+
     #[test]
     fn debe_usar_defaults_de_desarrollo() {
         let config = Config::from_pairs(Vec::<(&str, &str)>::new()).expect("config");
@@ -389,7 +438,7 @@ mod tests {
 
     #[test]
     fn debe_exigir_correo_verificado_en_produccion_o_por_flag() {
-        let produccion = Config::from_pairs([
+        let produccion = Config::from_pairs(agregar_claves_internas(vec![
             ("NODE_ENV", "production"),
             ("JWT_SECRET", "s3creto"),
             ("IDENTITY_SIGNING_KEY", "clave"),
@@ -398,7 +447,7 @@ mod tests {
             ("EMAIL_MODE", "smtp"),
             ("SMTP_HOST", "smtp.test"),
             ("EMAIL_FROM", "no-reply@test.dev"),
-        ])
+        ]))
         .expect("config");
         assert!(produccion.exigir_correo_verificado);
 
@@ -414,7 +463,7 @@ mod tests {
 
     #[test]
     fn no_debe_exigir_correo_verificado_si_el_correo_es_simulado() {
-        let produccion = Config::from_pairs([
+        let produccion = Config::from_pairs(agregar_claves_internas(vec![
             ("NODE_ENV", "production"),
             ("JWT_SECRET", "s3creto"),
             ("IDENTITY_SIGNING_KEY", "clave"),
@@ -422,7 +471,7 @@ mod tests {
             ("ADMIN_PASSWORD", "AdminSeguro2026!"),
             ("EMAIL_MODE", "log"),
             ("AUTH_EXIGIR_CORREO_VERIFICADO", "true"),
-        ])
+        ]))
         .expect("config");
         assert!(!produccion.exigir_correo_verificado);
     }
@@ -533,7 +582,7 @@ mod tests {
             Err(ConfigError::Invalida("SMTP_TLS_ENABLED", _))
         ));
 
-        let produccion = Config::from_pairs([
+        let produccion = Config::from_pairs(agregar_claves_internas(vec![
             ("NODE_ENV", "production"),
             ("JWT_SECRET", "jwt-secret"),
             ("IDENTITY_SIGNING_KEY", "clave"),
@@ -548,7 +597,7 @@ mod tests {
                 "MFA_ENCRYPTION_KEY",
                 "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
             ),
-        ])
+        ]))
         .expect("config");
         assert!(matches!(
             produccion.validar_arranque(),
@@ -563,5 +612,25 @@ mod tests {
         assert_eq!(ttl_a_segundos("2h"), 7_200);
         assert_eq!(ttl_a_segundos("7d"), 604_800);
         assert_eq!(ttl_a_segundos("basura"), 604_800);
+    }
+    #[test]
+    fn debe_leer_claves_internas_por_destino() {
+        let (destino, variable) = INTERNAL_KEY_VARS[0];
+        let config = Config::from_pairs([(variable, "clave-destino")]).expect("config");
+        assert_eq!(
+            config.clave_interna(destino).as_deref(),
+            Some("clave-destino")
+        );
+    }
+
+    #[test]
+    fn debe_exigir_claves_internas_por_destino_en_produccion() {
+        let error = Config::from_pairs([
+            ("NODE_ENV", "production"),
+            ("JWT_SECRET", "secreto"),
+            ("IDENTITY_SIGNING_KEY", "clave"),
+        ])
+        .expect_err("clave interna");
+        assert_eq!(error, ConfigError::Faltante(INTERNAL_KEY_VARS[0].1));
     }
 }

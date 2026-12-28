@@ -211,7 +211,7 @@ impl Productos {
                 urlencoding::encode(objeto_id),
                 urlencoding::encode(empresa_id)
             ))
-            .header("x-internal-key", &self.clave_interna)
+            .header("x-internal-key", &self.clave_storage)
             .send()
             .await
             .map_err(|_| {

@@ -49,29 +49,31 @@ async fn main() {
 
     let capacidades = Arc::new(CapacidadesHttp::nueva(
         config.identity_service_url.clone(),
-        config.internal_api_key.clone(),
+        config.clave_interna("identity"),
         config.internal_request_timeout_ms,
     ));
     let temas = Arc::new(TemasIdentityHttp::nueva(
         config.identity_service_url.clone(),
-        config.internal_api_key.clone(),
+        config.clave_interna("identity"),
         config.tema_herencia_ttl_ms,
     ));
     let storage = Arc::new(ObjetosStorageHttp::nueva(
         config.storage_service_url.clone(),
-        config.internal_api_key.clone(),
+        config.clave_interna("storage"),
         config.internal_request_timeout_ms,
     ));
     let catalogo = Arc::new(CatalogoHttp::nueva(
         config.item_service_url.clone(),
         config.pricing_service_url.clone(),
         config.inventory_service_url.clone(),
-        config.internal_api_key.clone(),
+        config.clave_interna("item"),
+        config.clave_interna("pricing"),
+        config.clave_interna("inventory"),
         config.internal_request_timeout_ms,
     ));
     let ordenes = Arc::new(OrdenesHttp::nueva(
         config.orders_service_url.clone(),
-        config.internal_api_key.clone(),
+        config.clave_interna("orders"),
         config.internal_request_timeout_ms,
     ));
 
@@ -89,7 +91,7 @@ async fn main() {
 
     let suscripciones = Arc::new(SuscripcionesHttp::nueva(
         config.identity_service_url.clone(),
-        config.internal_api_key.clone(),
+        config.clave_interna("identity"),
         config.internal_request_timeout_ms,
     ));
     let tiendas = Arc::new(Tiendas::nueva(

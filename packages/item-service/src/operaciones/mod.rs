@@ -14,7 +14,6 @@
 
 use crate::db::{fila_a_json, interno, Db};
 use crate::errors::ApiError;
-use crate::items::Items;
 use crate::money::Money;
 use crate::outbox::Outbox;
 use crate::paginacion::{crear_pagina, parsear_paginacion};
@@ -82,21 +81,10 @@ impl Operaciones {
     pub fn nueva(
         db: Arc<Db>,
         outbox: Option<Arc<Outbox>>,
+        productos: Arc<Productos>,
+        servicios: Arc<Servicios>,
         proyecciones: Option<Arc<Proyecciones>>,
     ) -> Self {
-        let items = Arc::new(match proyecciones.clone() {
-            Some(proyecciones) => Items::con_proyecciones(db.clone(), proyecciones),
-            None => Items::nueva(db.clone()),
-        });
-        let productos = Arc::new(Productos::nueva(
-            db.clone(),
-            outbox.clone(),
-            Some(items.clone()),
-        ));
-        let servicios = Arc::new(
-            Servicios::con_productos(db.clone(), productos.clone(), Some(items))
-                .con_proyecciones(proyecciones.clone()),
-        );
         Self {
             productos,
             servicios,

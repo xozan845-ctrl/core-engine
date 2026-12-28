@@ -18,7 +18,8 @@ fn filas_de_precios(valor: &Value) -> Option<&[Value]> {
 pub struct Proyecciones {
     pricing_url: String,
     inventory_url: String,
-    clave: String,
+    clave_pricing: String,
+    clave_inventory: String,
     timeout: Duration,
     cliente: reqwest::Client,
 }
@@ -27,13 +28,15 @@ impl Proyecciones {
     pub fn nueva(
         pricing_url: String,
         inventory_url: String,
-        clave: String,
+        clave_pricing: String,
+        clave_inventory: String,
         timeout_ms: u64,
     ) -> Self {
         Self {
             pricing_url: pricing_url.trim_end_matches('/').to_string(),
             inventory_url: inventory_url.trim_end_matches('/').to_string(),
-            clave,
+            clave_pricing,
+            clave_inventory,
             timeout: Duration::from_millis(timeout_ms.max(1)),
             cliente: reqwest::Client::new(),
         }
@@ -52,7 +55,7 @@ impl Proyecciones {
                 self.pricing_url,
                 urlencoding::encode(item_id)
             ))
-            .header("x-internal-key", &self.clave)
+            .header("x-internal-key", &self.clave_pricing)
             .timeout(self.timeout)
             .json(&json!({
                 "empresa_id": empresa_id,
@@ -78,7 +81,7 @@ impl Proyecciones {
                 urlencoding::encode(item_id)
             ))
             .query(&[("empresa_id", empresa_id), ("cantidad", "1")])
-            .header("x-internal-key", &self.clave)
+            .header("x-internal-key", &self.clave_pricing)
             .timeout(self.timeout)
             .send()
             .await
@@ -115,7 +118,7 @@ impl Proyecciones {
         let respuesta = self
             .cliente
             .post(format!("{}/internal/items/precios", self.pricing_url))
-            .header("x-internal-key", &self.clave)
+            .header("x-internal-key", &self.clave_pricing)
             .timeout(self.timeout)
             .json(&payload)
             .send()
@@ -153,7 +156,7 @@ impl Proyecciones {
         let respuesta = self
             .cliente
             .post(format!("{}/internal/inventario/stock", self.inventory_url))
-            .header("x-internal-key", &self.clave)
+            .header("x-internal-key", &self.clave_inventory)
             .timeout(self.timeout)
             .json(&json!({ "empresa_id": empresa_id, "skus": skus }))
             .send()
@@ -200,7 +203,7 @@ impl Proyecciones {
                 "{}/internal/inventario/stock/inicial",
                 self.inventory_url
             ))
-            .header("x-internal-key", &self.clave)
+            .header("x-internal-key", &self.clave_inventory)
             .timeout(self.timeout)
             .json(&json!({
                 "empresa_id": empresa_id,
@@ -264,7 +267,8 @@ mod tests {
     #[tokio::test]
     async fn debe_fijar_precio_y_stock_por_api_interna() {
         let url = servidor().await;
-        let proyecciones = Proyecciones::nueva(url.clone(), url, "clave".into(), 1000);
+        let proyecciones =
+            Proyecciones::nueva(url.clone(), url, "clave".into(), "clave".into(), 1000);
         proyecciones
             .fijar_precio("empresa", "item", 1000)
             .await
@@ -291,7 +295,8 @@ mod tests {
     #[tokio::test]
     async fn debe_leer_precio_y_stock_por_api_interna() {
         let url = servidor().await;
-        let proyecciones = Proyecciones::nueva(url.clone(), url, "clave".into(), 1000);
+        let proyecciones =
+            Proyecciones::nueva(url.clone(), url, "clave".into(), "clave".into(), 1000);
 
         assert_eq!(proyecciones.precio("empresa", "item").await, Some(1200));
         let precios = proyecciones
@@ -312,6 +317,7 @@ mod tests {
         let proyecciones = Proyecciones::nueva(
             "http://127.0.0.1:9".into(),
             "http://127.0.0.1:9".into(),
+            String::new(),
             String::new(),
             100,
         );
