@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import {
   APP_ENV_ALLOWLIST,
   APP_SERVICES,
+  DATABASE_URL_VARS,
   IDENTITY_SIGNING_KEYS,
   INFRA_ENV_ALLOWLIST,
   SECRETS_ONLY_IN,
@@ -30,7 +31,7 @@ export const COMPOSE_FILES = [
 ];
 
 const EXTERNAL_VARS = new Set(['ENV_FILE']);
-const SECRET_KEY = /(PASSWORD|SECRET|TOKEN|API_KEY|PRIVATE_KEY)/i;
+const SECRET_KEY = /(PASSWORD|SECRET|TOKEN|API_KEY|PRIVATE_KEY|DATABASE_URL|POSTGRES_URL)/i;
 
 function envKeys(file) {
   const keys = new Set();
@@ -174,10 +175,14 @@ function checkComposeEnvIsolation(name, content, problems) {
 
     if (APP_ENV_ALLOWLIST[service]) {
       const required =
-        service === 'gateway' ? IDENTITY_SIGNING_KEYS : ['IDENTITY_SIGNING_KEY'];
+        service === 'gateway'
+          ? IDENTITY_SIGNING_KEYS
+          : ['IDENTITY_SIGNING_KEY', 'DATABASE_URL'];
       for (const key of required) {
         if (!info.env.has(key)) {
-          problems.push(`${name}: ${service} debe declarar ${key} para firmar/verificar identidad`);
+          problems.push(
+            `${name}: ${service} debe declarar ${key} para firmar/verificar identidad y conectar a su rol`,
+          );
         }
       }
     }
@@ -187,6 +192,16 @@ function checkComposeEnvIsolation(name, content, problems) {
     for (const service of APP_SERVICES) {
       if (!services.has(service)) {
         problems.push(`${name}: falta el servicio ${service}`);
+      }
+    }
+    const migrator = services.get('db-migrate');
+    if (migrator) {
+      for (const key of DATABASE_URL_VARS) {
+        if (!migrator.env.has(key)) {
+          problems.push(
+            `${name}: db-migrate debe declarar ${key} para configurar la contraseña de cada rol`,
+          );
+        }
       }
     }
   }

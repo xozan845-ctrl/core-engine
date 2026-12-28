@@ -4,6 +4,7 @@ import { defineSuite } from '../../engine/suite.mjs';
 import { repoRoot } from '../../engine/lib/paths.mjs';
 import { readText } from '../../engine/lib/fs.mjs';
 import { checkEnv } from '../../engine/lib/env.mjs';
+import { SERVICE_DESTINOS } from '../../config/env-allowlist.mjs';
 import { GHCR_OWNER, SERVICES, WORKFLOWS_DIR } from '../../config/project.mjs';
 
 /**
@@ -226,6 +227,41 @@ export default defineSuite({
         /^!\.env\*\.example$/m,
         '.gitignore debe re-incluir las plantillas `*.example`',
       );
+    });
+
+    test('R-CD-7: cada microservicio usa su propio rol PostgreSQL y db-migrate recibe sus URLs', () => {
+      for (const rel of [
+        'docker-compose.yml',
+        'docker-compose.stage.yml',
+        'docker-compose.dev.yml',
+      ]) {
+        const content = read(rel);
+        assert.ok(
+          !content.includes('DATABASE_URL: ${DATABASE_URL}'),
+          `${rel}: los servicios no deben compartir DATABASE_URL`,
+        );
+        for (const destino of SERVICE_DESTINOS) {
+          assert.ok(
+            content.includes(`DATABASE_URL: \${DATABASE_URL_${destino}:?`),
+            `${rel}: falta la URL propia del servicio ${destino}`,
+          );
+          assert.ok(
+            content.includes(`DATABASE_URL_${destino}: \${DATABASE_URL_${destino}:?`),
+            `${rel}: db-migrate debe recibir DATABASE_URL_${destino}`,
+          );
+        }
+        assert.equal(
+          (content.match(/DATABASE_URL: \$\{DATABASE_URL_[A-Z]+:\?/g) ?? []).length,
+          SERVICE_DESTINOS.length,
+          `${rel}: debe haber exactamente una URL propia por microservicio`,
+        );
+      }
+      for (const rel of ['docker-compose.yml', 'docker-compose.stage.yml']) {
+        assert.ok(
+          !read(rel).includes('CORE_ENGINE_APP_PASSWORD'),
+          `${rel}: el rol legado compartido no debe recibir secretos en stage/prod`,
+        );
+      }
     });
 
     test('R-CD-7/R-CD-9: compose segmenta redes y solo gateway/MinIO publican puertos', () => {
