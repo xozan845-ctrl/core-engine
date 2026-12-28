@@ -34,7 +34,7 @@ API pública de negocio: su superficie HTTP es solo operativa (`/health`,
 | `RABBITMQ_URL` | **Sí** | — | Consumidor |
 | `PORT` | No | `3012` | Puerto |
 | `SERVICIO` | No | `notifications-service` | Etiqueta |
-| `INTERNAL_API_KEY` | Recomendada | — | Clientes internos |
+| `INTERNAL_API_KEY_NOTIFICATIONS` | Recomendada | — | Clientes internos |
 | `ORDERS_SERVICE_URL` | No | `http://orders-service:3004` | Orden |
 | `IDENTITY_SERVICE_URL` | No | `http://identity-service:3001` | Usuarios |
 | `INTERNAL_REQUEST_TIMEOUT_MS` | No | `3000` | Timeout interno |

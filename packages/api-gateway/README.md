@@ -47,7 +47,7 @@ reescritura y sus invariantes están en
 | `JWT_ACTIVE_KID` | Sí si hay `JWT_KEYS` | — | `kid` de la clave activa; debe existir en `JWT_KEYS` |
 | `NODE_ENV` | No | — | `production` activa el *fail-fast* de `JWT_SECRET` |
 | `ENTORNO` | No | vacío | `stage`/`staging` o producción seleccionan la lista de readiness; hoy ambas son la misma lista de 14 servicios downstream (15 servicios desplegables con el gateway, ADR-0060) |
-| `INTERNAL_API_KEY` | Recomendada | — | Habilita `/ready`, `/metrics`, `/docs`, `/docs-json`, `/docs-yaml` y los assets `/docs/assets/*` cuando el diagnóstico no es público |
+| `INTERNAL_API_KEY` | Recomendada | — | Clave solo del gateway para `/ready`, `/metrics`, `/docs`, `/docs-json`, `/docs-yaml` y `/docs/assets/*` cuando el diagnóstico no es público; no se comparte con microservicios |
 | `CORS_ORIGINS` | No | vacío | Lista separada por comas; sin coincidencia no se emite CORS |
 | `DIAGNOSTICOS_PUBLICOS` | No | `false` | `true` abre `/docs`, `/docs-json`, `/docs-yaml`, `/metrics` sin clave (solo dev) |
 | `READY_PUBLIC` | No | `false` | `true` abre `/ready` sin clave (solo dev/CI) |
