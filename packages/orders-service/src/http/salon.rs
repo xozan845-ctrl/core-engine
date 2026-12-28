@@ -227,7 +227,11 @@ async fn autorizar(
     state: &AppState,
     headers: &HeaderMap,
 ) -> Result<crate::auth::UsuarioContexto, ApiError> {
-    let usuario = super::autorizar(headers, &["super_admin", "admin", "empresario"], &[])?;
+    let usuario = super::autorizar(
+        headers,
+        &["super_admin", "platform_admin", "empresario"],
+        &[],
+    )?;
     super::exigir_capacidades(state, &usuario, &["mesas"]).await?;
     Ok(usuario)
 }

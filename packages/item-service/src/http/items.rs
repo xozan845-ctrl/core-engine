@@ -391,7 +391,7 @@ async fn item_con_empresa(
     usuario: &UsuarioContexto,
     id: &str,
 ) -> Result<Value, ApiError> {
-    let item = if usuario.rol != "super_admin" && usuario.rol != "admin" {
+    let item = if usuario.rol != "super_admin" && usuario.rol != "platform_admin" {
         let tenant = usuario
             .tenant_id
             .as_deref()

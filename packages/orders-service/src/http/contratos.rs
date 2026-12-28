@@ -71,7 +71,11 @@ async fn listar(
     headers: HeaderMap,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Response, ApiError> {
-    let usuario = super::autorizar(&headers, &["super_admin", "admin", "empresario"], &[])?;
+    let usuario = super::autorizar(
+        &headers,
+        &["super_admin", "platform_admin", "empresario"],
+        &[],
+    )?;
     super::exigir_capacidades(&state, &usuario, &["contratos"]).await?;
     let empresa = usuario.empresa_de(query(&params, "empresa_id"))?;
     let filtros = crate::contratos::FiltrosContrato {
@@ -90,7 +94,11 @@ async fn crear(
     Query(params): Query<HashMap<String, String>>,
     Cuerpo(cuerpo): Cuerpo,
 ) -> Result<Response, ApiError> {
-    let usuario = super::autorizar(&headers, &["super_admin", "admin", "empresario"], &[])?;
+    let usuario = super::autorizar(
+        &headers,
+        &["super_admin", "platform_admin", "empresario"],
+        &[],
+    )?;
     super::exigir_capacidades(&state, &usuario, &["contratos"]).await?;
     validar(CREAR, &cuerpo)?;
     let empresa = usuario.empresa_de(query(&params, "empresa_id"))?;
@@ -112,7 +120,11 @@ async fn obtener(
     Path(id): Path<String>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Response, ApiError> {
-    let usuario = super::autorizar(&headers, &["super_admin", "admin", "empresario"], &[])?;
+    let usuario = super::autorizar(
+        &headers,
+        &["super_admin", "platform_admin", "empresario"],
+        &[],
+    )?;
     super::exigir_capacidades(&state, &usuario, &["contratos"]).await?;
     let empresa = usuario.empresa_de(query(&params, "empresa_id"))?;
     ok(state.contratos()?.obtener(&empresa, &id).await?)
@@ -125,7 +137,11 @@ async fn actualizar(
     Query(params): Query<HashMap<String, String>>,
     Cuerpo(cuerpo): Cuerpo,
 ) -> Result<Response, ApiError> {
-    let usuario = super::autorizar(&headers, &["super_admin", "admin", "empresario"], &[])?;
+    let usuario = super::autorizar(
+        &headers,
+        &["super_admin", "platform_admin", "empresario"],
+        &[],
+    )?;
     super::exigir_capacidades(&state, &usuario, &["contratos"]).await?;
     validar(ACTUALIZAR, &cuerpo)?;
     let empresa = usuario.empresa_de(query(&params, "empresa_id"))?;
@@ -141,7 +157,11 @@ async fn finalizar(
     Query(params): Query<HashMap<String, String>>,
     Cuerpo(cuerpo): Cuerpo,
 ) -> Result<Response, ApiError> {
-    let usuario = super::autorizar(&headers, &["super_admin", "admin", "empresario"], &[])?;
+    let usuario = super::autorizar(
+        &headers,
+        &["super_admin", "platform_admin", "empresario"],
+        &[],
+    )?;
     super::exigir_capacidades(&state, &usuario, &["contratos"]).await?;
     validar(FINALIZAR, &cuerpo)?;
     let empresa = usuario.empresa_de(query(&params, "empresa_id"))?;
@@ -159,7 +179,11 @@ async fn movimientos(
     Path(id): Path<String>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Response, ApiError> {
-    let usuario = super::autorizar(&headers, &["super_admin", "admin", "empresario"], &[])?;
+    let usuario = super::autorizar(
+        &headers,
+        &["super_admin", "platform_admin", "empresario"],
+        &[],
+    )?;
     super::exigir_capacidades(&state, &usuario, &["contratos"]).await?;
     let empresa = usuario.empresa_de(query(&params, "empresa_id"))?;
     ok(state.contratos()?.listar_eventos(&empresa, &id).await?)

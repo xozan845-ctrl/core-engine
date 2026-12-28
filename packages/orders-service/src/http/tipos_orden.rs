@@ -29,7 +29,7 @@ pub fn rutas() -> Router<AppState> {
 
 fn admin(headers: &HeaderMap) -> Result<UsuarioContexto, ApiError> {
     let actor = UsuarioContexto::desde_headers_o_error(headers)?;
-    actor.exigir_roles(&["super_admin", "admin"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin"], &[])?;
     Ok(actor)
 }
 

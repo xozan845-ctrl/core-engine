@@ -13,6 +13,8 @@ impl Facturacion {
         let Some(empresa_id) = empresa_id else {
             return Ok(());
         };
+        let mut __rls_tx_1 = self.db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query(
             "SELECT facturacion_electronica, proveedor_electronico
                FROM finance.configuracion_fiscal
@@ -22,9 +24,10 @@ impl Facturacion {
         )
         .bind(empresa_id)
         .bind(negocio_id)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_1)
         .await
         .map_err(error_db)?;
+        __rls_tx_1.commit().await.map_err(error_db)?;
         let Some(fila) = fila else {
             return Ok(());
         };
@@ -106,12 +109,13 @@ impl Facturacion {
             .map_err(|_| ApiError::interno())?;
         self.validar_electronica(orden.empresa_id.as_deref(), orden.negocio_id.as_deref())
             .await?;
+        let mut __rls_tx_2 = self.db.transaccion().await.map_err(error_db)?;
         let region = match orden.empresa_id.as_deref() {
             Some(empresa_id) => sqlx::query_scalar::<_, Option<String>>(
                 "SELECT region_tributaria FROM identity.empresas WHERE id = $1::uuid",
             )
             .bind(empresa_id)
-            .fetch_optional(self.db.pool())
+            .fetch_optional(&mut *__rls_tx_2)
             .await
             .map_err(error_db)?
             .flatten(),
@@ -135,7 +139,7 @@ impl Facturacion {
         .bind(empresa_uuid)
         .bind(negocio_uuid)
         .bind(region.as_deref())
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_2)
         .await
         .map_err(error_db)?
         .ok_or_else(|| {
@@ -148,16 +152,20 @@ impl Facturacion {
                 ),
             )
         })?;
+        __rls_tx_2.commit().await.map_err(error_db)?;
         let serie = serie_de_fila(&serie);
+
+        let mut __rls_tx_3 = self.db.transaccion().await.map_err(error_db)?;
 
         let fila_jurisdiccion = sqlx::query(
             "SELECT tasa_iva, moneda, retencion_activa, tasa_retencion, retencion_codigo
                FROM finance.jurisdicciones WHERE codigo_pais = $1",
         )
         .bind(&serie.jurisdiccion)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_3)
         .await
         .map_err(error_db)?;
+        __rls_tx_3.commit().await.map_err(error_db)?;
         // La tasa y la moneda salen de la región de la serie. Sin región no se
         // inventa un IVA: fallar cerrado es parte del contrato fiscal.
         let Some(fila_jurisdiccion) = fila_jurisdiccion else {
@@ -379,6 +387,7 @@ impl Facturacion {
                         fecha: None,
                         moneda: None,
                         creado_por: Some("sistema".to_string()),
+                        empresa_id: comprobante.empresa_id.clone(),
                         detalles: vec![
                             DetalleAsiento {
                                 cuenta_codigo: "2.1.2".to_string(),
@@ -433,6 +442,8 @@ impl Facturacion {
         mut comprobante: Comprobante,
     ) -> Result<Comprobante, ApiError> {
         if let Some(empresa_id) = comprobante.empresa_id.as_deref() {
+            let mut __rls_tx_4 = self.db.transaccion().await.map_err(error_db)?;
+
             let configuracion = sqlx::query(
                 "SELECT facturacion_electronica, proveedor_electronico, ambiente_electronico
                    FROM finance.configuracion_fiscal
@@ -442,9 +453,10 @@ impl Facturacion {
             )
             .bind(empresa_id)
             .bind(comprobante.negocio_id.as_deref())
-            .fetch_optional(self.db.pool())
+            .fetch_optional(&mut *__rls_tx_4)
             .await
             .map_err(error_db)?;
+            __rls_tx_4.commit().await.map_err(error_db)?;
             if let Some(fila) = configuracion {
                 let electronica: bool = fila.try_get("facturacion_electronica").unwrap_or(false);
                 if electronica {
@@ -475,6 +487,8 @@ impl Facturacion {
                         Ok(referencia) => (referencia.estado, referencia.referencia),
                         Err(_) => ("error".to_string(), String::new()),
                     };
+                    let mut __rls_tx_5 = self.db.transaccion().await.map_err(error_db)?;
+
                     sqlx::query(
                         "UPDATE finance.comprobantes
                             SET electronica_estado = $2, electronica_referencia = $3,
@@ -484,9 +498,10 @@ impl Facturacion {
                     .bind(&comprobante.id)
                     .bind(&estado)
                     .bind(&referencia)
-                    .execute(self.db.pool())
+                    .execute(&mut *__rls_tx_5)
                     .await
                     .map_err(error_db)?;
+                    __rls_tx_5.commit().await.map_err(error_db)?;
                     comprobante.electronica_estado = Some(estado);
                     comprobante.electronica_referencia =
                         Some(referencia).filter(|valor| !valor.is_empty());
@@ -522,14 +537,19 @@ impl Facturacion {
         })?;
         self.validar_electronica(Some(&dto.empresa_id), dto.negocio_id.as_deref())
             .await?;
+        let mut __rls_tx_6 = self.db.transaccion().await.map_err(error_db)?;
+
         let region = sqlx::query_scalar::<_, Option<String>>(
             "SELECT region_tributaria FROM identity.empresas WHERE id = $1::uuid",
         )
         .bind(&dto.empresa_id)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_6)
         .await
         .map_err(error_db)?
         .flatten();
+        __rls_tx_6.commit().await.map_err(error_db)?;
+        let mut __rls_tx_7 = self.db.transaccion().await.map_err(error_db)?;
+
         let serie = sqlx::query(
             "SELECT serie, empresa_id, negocio_id, tipo, prefijo, secuencial_actual, ruc_emisor,
                     jurisdiccion, activa
@@ -544,7 +564,7 @@ impl Facturacion {
         .bind(empresa_uuid)
         .bind(negocio_uuid)
         .bind(region.as_deref())
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_7)
         .await
         .map_err(error_db)?
         .ok_or_else(|| {
@@ -553,12 +573,15 @@ impl Facturacion {
                 "No hay serie activa para NOTA_CREDITO en la región del tenant.",
             )
         })?;
+        __rls_tx_7.commit().await.map_err(error_db)?;
         let serie = serie_de_fila(&serie);
+        let mut __rls_tx_8 = self.db.transaccion().await.map_err(error_db)?;
+
         let moneda = sqlx::query_scalar::<_, String>(
             "SELECT moneda FROM finance.jurisdicciones WHERE codigo_pais = $1",
         )
         .bind(&serie.jurisdiccion)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_8)
         .await
         .map_err(error_db)?
         .or(dto.moneda.clone())
@@ -571,6 +594,7 @@ impl Facturacion {
                 ),
             )
         })?;
+        __rls_tx_8.commit().await.map_err(error_db)?;
         let numero = format!("{}{:08}", serie.prefijo, serie.secuencial_actual + 1);
         let estado = if self.emitir { "EMITIDO" } else { "BORRADOR" };
         let datos_cliente = json!({
@@ -645,6 +669,7 @@ impl Facturacion {
                         fecha: None,
                         moneda: None,
                         creado_por: Some("sistema".to_string()),
+                        empresa_id: comprobante.empresa_id.clone(),
                         detalles: vec![
                             DetalleAsiento {
                                 cuenta_codigo: "2.1.3".to_string(),

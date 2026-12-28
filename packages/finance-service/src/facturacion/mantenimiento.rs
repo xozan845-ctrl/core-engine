@@ -19,13 +19,14 @@ impl Facturacion {
             .iter()
             .filter_map(|valor| uuid::Uuid::parse_str(valor).ok())
             .collect();
+        let mut tx = self.db.transaccion_servicio().await.map_err(error_db)?;
         let mut datos = Map::new();
         let comprobantes: Value = sqlx::query_scalar(
             "SELECT COALESCE(jsonb_agg(to_jsonb(c) ORDER BY c.creado_en), '[]'::jsonb)
                FROM finance.comprobantes c WHERE c.empresa_id = $1",
         )
         .bind(empresa)
-        .fetch_one(self.db.pool())
+        .fetch_one(&mut *tx)
         .await
         .map_err(error_db)?;
         datos.insert("comprobantes".into(), comprobantes);
@@ -42,7 +43,7 @@ impl Facturacion {
               )",
         )
         .bind(empresa)
-        .fetch_one(self.db.pool())
+        .fetch_one(&mut *tx)
         .await
         .map_err(error_db)?;
         datos.insert("comprobantes_pdf".into(), pdfs);
@@ -65,7 +66,7 @@ impl Facturacion {
         ] {
             let valor: Value = sqlx::query_scalar(sql)
                 .bind(empresa)
-                .fetch_one(self.db.pool())
+                .fetch_one(&mut *tx)
                 .await
                 .map_err(error_db)?;
             datos.insert(nombre.into(), valor);
@@ -75,7 +76,7 @@ impl Facturacion {
                FROM finance.series_comprobantes t WHERE t.negocio_id = ANY($1::uuid[])",
         )
         .bind(&negocios)
-        .fetch_one(self.db.pool())
+        .fetch_one(&mut *tx)
         .await
         .map_err(error_db)?;
         datos.insert("series_comprobantes".into(), series);
@@ -88,7 +89,7 @@ impl Facturacion {
                 )",
         )
         .bind(empresa)
-        .fetch_one(self.db.pool())
+        .fetch_one(&mut *tx)
         .await
         .map_err(error_db)?;
         datos.insert("asientos".into(), asientos);
@@ -97,10 +98,11 @@ impl Facturacion {
                FROM finance.metricas_vendedores t WHERE t.vendedor_id = ANY($1::uuid[])",
         )
         .bind(&usuarios)
-        .fetch_one(self.db.pool())
+        .fetch_one(&mut *tx)
         .await
         .map_err(error_db)?;
         datos.insert("metricas_vendedores".into(), metricas);
+        tx.commit().await.map_err(error_db)?;
         Ok(Value::Object(datos))
     }
 
@@ -119,7 +121,7 @@ impl Facturacion {
             .iter()
             .filter_map(|valor| uuid::Uuid::parse_str(valor).ok())
             .collect();
-        let mut tx = self.db.transaccion().await.map_err(error_db)?;
+        let mut tx = self.db.transaccion_servicio().await.map_err(error_db)?;
         sqlx::query(
             "UPDATE finance.comprobantes
                 SET datos_cliente = jsonb_build_object('redactado', true),

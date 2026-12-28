@@ -32,6 +32,8 @@ jobs:
         run: npm run test:smoke
       - name: Guard baselines against new debt or exceptions
         run: npm run baseline:guard -- --base-ref "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+      - name: Guard RLS pool bypass (R-DB-2/P0-2)
+        run: npm run guard:pool
       - name: Validate project rules (R-CI-7, R-GC-1..4)
         run: node scripts/cli.mjs rules
       - name: Architecture catalog and baseline in sync (R-AF-2/R-AF-4)

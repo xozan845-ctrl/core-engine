@@ -789,920 +789,983 @@ fn infra_con_base(
 
 #[tokio::test]
 async fn debe_aplicar_el_descuento_manual_global() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra(db, 10);
-    let mut comando = compra(2);
-    comando.descuento_porcentaje = Some(10);
-    let orden = checkout
-        .ejecutar(&comando, COMPRADOR)
-        .await
-        .expect("venta con descuento");
-    assert_eq!(orden.total_cents, 18_000);
-    assert_eq!(orden.items[0].descuento_cents, 2_000);
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra(db, 10);
+        let mut comando = compra(2);
+        comando.descuento_porcentaje = Some(10);
+        let orden = checkout
+            .ejecutar(&comando, COMPRADOR)
+            .await
+            .expect("venta con descuento");
+        assert_eq!(orden.total_cents, 18_000);
+        assert_eq!(orden.items[0].descuento_cents, 2_000);
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_proyectar_notas_y_fecha_de_venta() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra(Arc::clone(&db), 10);
-    let mut comando = compra(1);
-    comando.notas = Some("  Entregar mañana  ".into());
-    comando.fecha_venta = Some("2026-12-15".into());
-    let orden = checkout.ejecutar(&comando, COMPRADOR).await.expect("orden");
-    assert_eq!(orden.notas, "Entregar mañana");
-    assert_eq!(orden.fecha_venta.as_deref(), Some("2026-12-15"));
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra(Arc::clone(&db), 10);
+        let mut comando = compra(1);
+        comando.notas = Some("  Entregar mañana  ".into());
+        comando.fecha_venta = Some("2026-12-15".into());
+        let orden = checkout.ejecutar(&comando, COMPRADOR).await.expect("orden");
+        assert_eq!(orden.notas, "Entregar mañana");
+        assert_eq!(orden.fecha_venta.as_deref(), Some("2026-12-15"));
 
-    let vista = OrderViewRepository
-        .encontrar(&db, &orden.id)
+        let vista = OrderViewRepository
+            .encontrar(&db, &orden.id)
+            .await
+            .expect("vista")
+            .expect("existe");
+        assert_eq!(vista.notas, "Entregar mañana");
+        assert_eq!(vista.fecha_venta.as_deref(), Some("2026-12-15"));
+
+        let payload: Value = sqlx::query_scalar(
+            "SELECT payload FROM orders.outbox WHERE tipo = 'order.created' LIMIT 1",
+        )
+        .fetch_one(db.pool())
         .await
-        .expect("vista")
-        .expect("existe");
-    assert_eq!(vista.notas, "Entregar mañana");
-    assert_eq!(vista.fecha_venta.as_deref(), Some("2026-12-15"));
-
-    let payload: Value = sqlx::query_scalar(
-        "SELECT payload FROM orders.outbox WHERE tipo = 'order.created' LIMIT 1",
-    )
-    .fetch_one(db.pool())
+        .expect("outbox");
+        assert_eq!(payload["data"]["notas"], "Entregar mañana");
+        assert_eq!(payload["data"]["fecha_venta"], "2026-12-15");
+    })
     .await
-    .expect("outbox");
-    assert_eq!(payload["data"]["notas"], "Entregar mañana");
-    assert_eq!(payload["data"]["fecha_venta"], "2026-12-15");
 }
 
 #[tokio::test]
 async fn debe_crear_orden_con_evento_y_outbox() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra(Arc::clone(&db), 10);
-    let orden = checkout
-        .ejecutar(&compra(2), COMPRADOR)
-        .await
-        .expect("orden");
-    assert_eq!(orden.estado, "creada");
-    assert_eq!(orden.total_cents, 20_000);
-    assert_eq!(orden.items.len(), 1);
-    let vista = OrderViewRepository
-        .encontrar(&db, &orden.id)
-        .await
-        .expect("vista")
-        .expect("existe");
-    assert_eq!(vista.estado, "creada");
-    assert_eq!(vista.items.len(), 1);
-    let outbox: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM orders.outbox")
-        .fetch_one(db.pool())
-        .await
-        .expect("count");
-    assert_eq!(outbox, 1);
-    let eventos: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM orders.eventos")
-        .fetch_one(db.pool())
-        .await
-        .expect("eventos");
-    assert_eq!(eventos, 1);
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra(Arc::clone(&db), 10);
+        let orden = checkout
+            .ejecutar(&compra(2), COMPRADOR)
+            .await
+            .expect("orden");
+        assert_eq!(orden.estado, "creada");
+        assert_eq!(orden.total_cents, 20_000);
+        assert_eq!(orden.items.len(), 1);
+        let vista = OrderViewRepository
+            .encontrar(&db, &orden.id)
+            .await
+            .expect("vista")
+            .expect("existe");
+        assert_eq!(vista.estado, "creada");
+        assert_eq!(vista.items.len(), 1);
+        let outbox: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM orders.outbox")
+            .fetch_one(db.pool())
+            .await
+            .expect("count");
+        assert_eq!(outbox, 1);
+        let eventos: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM orders.eventos")
+            .fetch_one(db.pool())
+            .await
+            .expect("eventos");
+        assert_eq!(eventos, 1);
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_rechazar_una_venta_de_vendedor_sobre_ofertas_de_otra_empresa() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra(db, 10);
-    let mut comando = compra(1);
-    comando.empresa_esperada = Some("99999999-9999-4999-8999-999999999999".to_string());
-    let error = checkout
-        .ejecutar(&comando, VENDEDOR)
-        .await
-        .expect_err("otra empresa");
-    assert_eq!(error.codigo, "ACCESO_DENEGADO");
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra(db, 10);
+        let mut comando = compra(1);
+        comando.empresa_esperada = Some("99999999-9999-4999-8999-999999999999".to_string());
+        let error = checkout
+            .ejecutar(&comando, VENDEDOR)
+            .await
+            .expect_err("otra empresa");
+        assert_eq!(error.codigo, "ACCESO_DENEGADO");
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_rechazar_una_venta_de_vendedor_sobre_ofertas_ajenas() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra(db, 10);
-    let mut comando = compra(1);
-    comando.vendedor_esperado = Some("99999999-9999-4999-8999-999999999999".to_string());
-    let error = checkout
-        .ejecutar(&comando, VENDEDOR)
-        .await
-        .expect_err("otro vendedor");
-    assert_eq!(error.codigo, "ACCESO_DENEGADO");
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra(db, 10);
+        let mut comando = compra(1);
+        comando.vendedor_esperado = Some("99999999-9999-4999-8999-999999999999".to_string());
+        let error = checkout
+            .ejecutar(&comando, VENDEDOR)
+            .await
+            .expect_err("otro vendedor");
+        assert_eq!(error.codigo, "ACCESO_DENEGADO");
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_usar_el_comprador_indicado_en_la_venta_del_vendedor() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra(db, 10);
-    let mut comando = compra(1);
-    comando.comprador_id = Some(COMPRADOR.to_string());
-    let orden = checkout.ejecutar(&comando, VENDEDOR).await.expect("venta");
-    assert_eq!(orden.comprador_id, COMPRADOR);
-    assert_eq!(orden.vendedor_id.as_deref(), Some(VENDEDOR));
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra(db, 10);
+        let mut comando = compra(1);
+        comando.comprador_id = Some(COMPRADOR.to_string());
+        let orden = checkout.ejecutar(&comando, VENDEDOR).await.expect("venta");
+        assert_eq!(orden.comprador_id, COMPRADOR);
+        assert_eq!(orden.vendedor_id.as_deref(), Some(VENDEDOR));
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_calcular_iva_por_linea_con_precios_incluidos() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra_fiscal(
-        Arc::clone(&db),
-        10,
-        ConfiguracionFiscal {
-            tasa_iva: 0.15,
-            impuesto_activo: true,
-            precios_con_impuesto: true,
-            moneda: "NIO".into(),
-            moneda_iso: "NIO".into(),
-            tasas: Vec::new(),
-            tasa_default_codigo: "GENERAL".into(),
-            retencion_activa: false,
-            tasa_retencion: 0.0,
-            retencion_codigo: "IR".into(),
-        },
-    );
-    let orden = checkout
-        .ejecutar(&compra(2), COMPRADOR)
-        .await
-        .expect("orden con iva incluido");
-    assert_eq!(orden.total_cents, 20_000);
-    assert_eq!(orden.impuesto_cents, 2_609);
-    assert_eq!(orden.items[0].impuesto_cents, 2_609);
-    assert_eq!(orden.items[0].tasa_impuesto_bps, 1_500);
-    assert_eq!(orden.items[0].total_linea_cents, 20_000);
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra_fiscal(
+            Arc::clone(&db),
+            10,
+            ConfiguracionFiscal {
+                tasa_iva: 0.15,
+                impuesto_activo: true,
+                precios_con_impuesto: true,
+                moneda: "NIO".into(),
+                moneda_iso: "NIO".into(),
+                tasas: Vec::new(),
+                tasa_default_codigo: "GENERAL".into(),
+                retencion_activa: false,
+                tasa_retencion: 0.0,
+                retencion_codigo: "IR".into(),
+            },
+        );
+        let orden = checkout
+            .ejecutar(&compra(2), COMPRADOR)
+            .await
+            .expect("orden con iva incluido");
+        assert_eq!(orden.total_cents, 20_000);
+        assert_eq!(orden.impuesto_cents, 2_609);
+        assert_eq!(orden.items[0].impuesto_cents, 2_609);
+        assert_eq!(orden.items[0].tasa_impuesto_bps, 1_500);
+        assert_eq!(orden.items[0].total_linea_cents, 20_000);
 
-    let vista = OrderViewRepository
-        .encontrar(&db, &orden.id)
-        .await
-        .expect("vista")
-        .expect("existe");
-    assert_eq!(vista.impuesto_cents, 2_609);
-    assert_eq!(vista.total_cents, 20_000);
+        let vista = OrderViewRepository
+            .encontrar(&db, &orden.id)
+            .await
+            .expect("vista")
+            .expect("existe");
+        assert_eq!(vista.impuesto_cents, 2_609);
+        assert_eq!(vista.total_cents, 20_000);
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_calcular_iva_por_linea_con_precios_sin_impuesto() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra_fiscal(
-        Arc::clone(&db),
-        10,
-        ConfiguracionFiscal {
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra_fiscal(
+            Arc::clone(&db),
+            10,
+            ConfiguracionFiscal {
+                tasa_iva: 0.15,
+                impuesto_activo: true,
+                precios_con_impuesto: false,
+                moneda: "NIO".into(),
+                moneda_iso: "NIO".into(),
+                tasas: Vec::new(),
+                tasa_default_codigo: "GENERAL".into(),
+                retencion_activa: false,
+                tasa_retencion: 0.0,
+                retencion_codigo: "IR".into(),
+            },
+        );
+        let orden = checkout
+            .ejecutar(&compra(2), COMPRADOR)
+            .await
+            .expect("orden con iva sumado");
+        assert_eq!(orden.total_cents, 23_000);
+        assert_eq!(orden.impuesto_cents, 3_000);
+        assert_eq!(orden.items[0].impuesto_cents, 3_000);
+        assert_eq!(orden.items[0].total_linea_cents, 23_000);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn debe_aplicar_exencion_y_fallar_con_tasa_desconocida_por_linea() {
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let fiscal = ConfiguracionFiscal {
             tasa_iva: 0.15,
             impuesto_activo: true,
             precios_con_impuesto: false,
             moneda: "NIO".into(),
             moneda_iso: "NIO".into(),
-            tasas: Vec::new(),
+            tasas: vec![
+                TasaImpuestoExterna {
+                    codigo: "GENERAL".into(),
+                    nombre: "General".into(),
+                    tasa: 0.15,
+                    exenta: false,
+                },
+                TasaImpuestoExterna {
+                    codigo: "EXENTA".into(),
+                    nombre: "Exento".into(),
+                    tasa: 0.0,
+                    exenta: true,
+                },
+            ],
             tasa_default_codigo: "GENERAL".into(),
             retencion_activa: false,
             tasa_retencion: 0.0,
             retencion_codigo: "IR".into(),
-        },
-    );
-    let orden = checkout
-        .ejecutar(&compra(2), COMPRADOR)
-        .await
-        .expect("orden con iva sumado");
-    assert_eq!(orden.total_cents, 23_000);
-    assert_eq!(orden.impuesto_cents, 3_000);
-    assert_eq!(orden.items[0].impuesto_cents, 3_000);
-    assert_eq!(orden.items[0].total_linea_cents, 23_000);
-}
+        };
+        let (checkout, _, _) = infra_fiscal(Arc::clone(&db), 10, fiscal);
+        let exenta = checkout
+            .ejecutar(
+                &ComandoCrear {
+                    items: Some(vec![LineaEntrada {
+                        oferta_id: OFERTA.to_string(),
+                        cantidad: 2,
+                        fulfillment: Some("none".to_string()),
+                        fulfillment_config: None,
+                        ubicacion_id: None,
+                        impuesto_codigo: Some("EXENTA".into()),
+                    }]),
+                    ..compra(2)
+                },
+                COMPRADOR,
+            )
+            .await
+            .expect("orden exenta");
+        assert_eq!(exenta.impuesto_cents, 0);
+        assert_eq!(exenta.items[0].tasa_impuesto_bps, 0);
+        assert_eq!(exenta.items[0].impuesto_codigo.as_deref(), Some("EXENTA"));
+        assert_eq!(exenta.items[0].total_linea_cents, 20_000);
 
-#[tokio::test]
-async fn debe_aplicar_exencion_y_fallar_con_tasa_desconocida_por_linea() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let fiscal = ConfiguracionFiscal {
-        tasa_iva: 0.15,
-        impuesto_activo: true,
-        precios_con_impuesto: false,
-        moneda: "NIO".into(),
-        moneda_iso: "NIO".into(),
-        tasas: vec![
-            TasaImpuestoExterna {
-                codigo: "GENERAL".into(),
-                nombre: "General".into(),
-                tasa: 0.15,
-                exenta: false,
-            },
-            TasaImpuestoExterna {
-                codigo: "EXENTA".into(),
-                nombre: "Exento".into(),
-                tasa: 0.0,
-                exenta: true,
-            },
-        ],
-        tasa_default_codigo: "GENERAL".into(),
-        retencion_activa: false,
-        tasa_retencion: 0.0,
-        retencion_codigo: "IR".into(),
-    };
-    let (checkout, _, _) = infra_fiscal(Arc::clone(&db), 10, fiscal);
-    let exenta = checkout
-        .ejecutar(
-            &ComandoCrear {
-                items: Some(vec![LineaEntrada {
-                    oferta_id: OFERTA.to_string(),
-                    cantidad: 2,
-                    fulfillment: Some("none".to_string()),
-                    fulfillment_config: None,
-                    ubicacion_id: None,
-                    impuesto_codigo: Some("EXENTA".into()),
-                }]),
-                ..compra(2)
-            },
-            COMPRADOR,
-        )
-        .await
-        .expect("orden exenta");
-    assert_eq!(exenta.impuesto_cents, 0);
-    assert_eq!(exenta.items[0].tasa_impuesto_bps, 0);
-    assert_eq!(exenta.items[0].impuesto_codigo.as_deref(), Some("EXENTA"));
-    assert_eq!(exenta.items[0].total_linea_cents, 20_000);
-
-    let error = checkout
-        .ejecutar(
-            &ComandoCrear {
-                items: Some(vec![LineaEntrada {
-                    oferta_id: OFERTA.to_string(),
-                    cantidad: 1,
-                    fulfillment: Some("none".to_string()),
-                    fulfillment_config: None,
-                    ubicacion_id: None,
-                    impuesto_codigo: Some("NO_EXISTE".into()),
-                }]),
-                ..compra(1)
-            },
-            COMPRADOR,
-        )
-        .await
-        .expect_err("tasa desconocida");
-    assert_eq!(error.codigo, "IMPUESTO_NO_DISPONIBLE");
+        let error = checkout
+            .ejecutar(
+                &ComandoCrear {
+                    items: Some(vec![LineaEntrada {
+                        oferta_id: OFERTA.to_string(),
+                        cantidad: 1,
+                        fulfillment: Some("none".to_string()),
+                        fulfillment_config: None,
+                        ubicacion_id: None,
+                        impuesto_codigo: Some("NO_EXISTE".into()),
+                    }]),
+                    ..compra(1)
+                },
+                COMPRADOR,
+            )
+            .await
+            .expect_err("tasa desconocida");
+        assert_eq!(error.codigo, "IMPUESTO_NO_DISPONIBLE");
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_expirar_ordenes_impagas_y_emitir_liberacion_de_stock() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra(Arc::clone(&db), 10);
-    let mut comando = compra(2);
-    comando.metodo_pago = Some("efectivo".into());
-    let orden = checkout
-        .ejecutar(&comando, COMPRADOR)
-        .await
-        .expect("orden impaga");
-    assert_eq!(orden.estado, "creada");
-
-    // Simula que la orden lleva más tiempo que el TTL en la proyección.
-    sqlx::query(
-        "UPDATE orders.orden_vista
-            SET creado_en = NOW() - INTERVAL '2 hours'
-          WHERE id = $1::uuid",
-    )
-    .bind(Uuid::parse_str(&orden.id).expect("uuid"))
-    .execute(db.pool())
-    .await
-    .expect("antiguedad");
-
-    let expiracion = ExpiracionOrdenes::nueva(Arc::clone(&db), Arc::clone(&checkout), 30);
-    assert_eq!(expiracion.expirar().await.expect("expirar"), 1);
-
-    let vista = OrderViewRepository
-        .encontrar(&db, &orden.id)
-        .await
-        .expect("vista")
-        .expect("existe");
-    assert_eq!(vista.estado, "cancelada");
-
-    let tipos: Vec<String> = sqlx::query_scalar(
-        "SELECT tipo FROM orders.outbox
-          WHERE payload->'data'->>'order_id' = $1
-          ORDER BY creado_en",
-    )
-    .bind(&orden.id)
-    .fetch_all(db.pool())
-    .await
-    .expect("outbox");
-    assert!(tipos.contains(&"order.cancelled".to_string()));
-    // Una orden impaga no debe generar un asiento de devolución.
-    assert!(!tipos.contains(&"devolucion.solicitada".to_string()));
-    let estado_pago: String =
-        sqlx::query_scalar("SELECT estado FROM orders.pagos WHERE order_id = $1::uuid")
-            .bind(&orden.id)
-            .fetch_one(db.pool())
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra(Arc::clone(&db), 10);
+        let mut comando = compra(2);
+        comando.metodo_pago = Some("efectivo".into());
+        let orden = checkout
+            .ejecutar(&comando, COMPRADOR)
             .await
-            .expect("pago");
-    assert_eq!(estado_pago, "rechazado");
+            .expect("orden impaga");
+        assert_eq!(orden.estado, "creada");
 
-    // El segundo barrido no vuelve a cancelar ni a emitir eventos.
-    assert_eq!(expiracion.expirar().await.expect("segundo barrido"), 0);
-    let liberaciones: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*)::bigint FROM orders.outbox
-          WHERE tipo = 'order.cancelled'
-            AND payload->'data'->>'order_id' = $1",
-    )
-    .bind(&orden.id)
-    .fetch_one(db.pool())
+        // Simula que la orden lleva más tiempo que el TTL en la proyección.
+        sqlx::query(
+            "UPDATE orders.orden_vista
+                SET creado_en = NOW() - INTERVAL '2 hours'
+              WHERE id = $1::uuid",
+        )
+        .bind(Uuid::parse_str(&orden.id).expect("uuid"))
+        .execute(db.pool())
+        .await
+        .expect("antiguedad");
+
+        let expiracion = ExpiracionOrdenes::nueva(Arc::clone(&db), Arc::clone(&checkout), 30);
+        assert_eq!(expiracion.expirar().await.expect("expirar"), 1);
+
+        let vista = OrderViewRepository
+            .encontrar(&db, &orden.id)
+            .await
+            .expect("vista")
+            .expect("existe");
+        assert_eq!(vista.estado, "cancelada");
+
+        let tipos: Vec<String> = sqlx::query_scalar(
+            "SELECT tipo FROM orders.outbox
+              WHERE payload->'data'->>'order_id' = $1
+              ORDER BY creado_en",
+        )
+        .bind(&orden.id)
+        .fetch_all(db.pool())
+        .await
+        .expect("outbox");
+        assert!(tipos.contains(&"order.cancelled".to_string()));
+        // Una orden impaga no debe generar un asiento de devolución.
+        assert!(!tipos.contains(&"devolucion.solicitada".to_string()));
+        let estado_pago: String =
+            sqlx::query_scalar("SELECT estado FROM orders.pagos WHERE order_id = $1::uuid")
+                .bind(&orden.id)
+                .fetch_one(db.pool())
+                .await
+                .expect("pago");
+        assert_eq!(estado_pago, "rechazado");
+
+        // El segundo barrido no vuelve a cancelar ni a emitir eventos.
+        assert_eq!(expiracion.expirar().await.expect("segundo barrido"), 0);
+        let liberaciones: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*)::bigint FROM orders.outbox
+              WHERE tipo = 'order.cancelled'
+                AND payload->'data'->>'order_id' = $1",
+        )
+        .bind(&orden.id)
+        .fetch_one(db.pool())
+        .await
+        .expect("liberaciones");
+        assert_eq!(liberaciones, 1);
+    })
     .await
-    .expect("liberaciones");
-    assert_eq!(liberaciones, 1);
 }
 
 #[tokio::test]
 async fn no_debe_expirar_una_orden_con_pago_confirmado() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra(Arc::clone(&db), 10);
-    let orden = checkout
-        .ejecutar(&compra(2), COMPRADOR)
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra(Arc::clone(&db), 10);
+        let orden = checkout
+            .ejecutar(&compra(2), COMPRADOR)
+            .await
+            .expect("orden pagada");
+        assert_eq!(orden.estado, "creada");
+        sqlx::query(
+            "UPDATE orders.orden_vista
+                SET creado_en = NOW() - INTERVAL '2 hours'
+              WHERE id = $1::uuid",
+        )
+        .bind(Uuid::parse_str(&orden.id).expect("uuid"))
+        .execute(db.pool())
         .await
-        .expect("orden pagada");
-    assert_eq!(orden.estado, "creada");
-    sqlx::query(
-        "UPDATE orders.orden_vista
-            SET creado_en = NOW() - INTERVAL '2 hours'
-          WHERE id = $1::uuid",
-    )
-    .bind(Uuid::parse_str(&orden.id).expect("uuid"))
-    .execute(db.pool())
-    .await
-    .expect("antiguedad");
+        .expect("antiguedad");
 
-    let expiracion = ExpiracionOrdenes::nueva(Arc::clone(&db), Arc::clone(&checkout), 30);
-    assert_eq!(expiracion.expirar().await.expect("expirar"), 0);
-    let vista = OrderViewRepository
-        .encontrar(&db, &orden.id)
-        .await
-        .expect("vista")
-        .expect("existe");
-    assert_eq!(vista.estado, "creada");
+        let expiracion = ExpiracionOrdenes::nueva(Arc::clone(&db), Arc::clone(&checkout), 30);
+        assert_eq!(expiracion.expirar().await.expect("expirar"), 0);
+        let vista = OrderViewRepository
+            .encontrar(&db, &orden.id)
+            .await
+            .expect("vista")
+            .expect("existe");
+        assert_eq!(vista.estado, "creada");
+    })
+    .await
 }
 
 #[tokio::test]
 async fn una_expiracion_con_candidato_obsoleto_no_cancela_orden_pagada() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra(Arc::clone(&db), 10);
-    let orden = checkout
-        .ejecutar(&compra_con_metodo(1, "efectivo"), COMPRADOR)
-        .await
-        .expect("orden pendiente");
-    sqlx::query(
-        "UPDATE orders.orden_vista
-            SET creado_en = NOW() - INTERVAL '2 hours'
-          WHERE id = $1::uuid",
-    )
-    .bind(Uuid::parse_str(&orden.id).expect("uuid"))
-    .execute(db.pool())
-    .await
-    .expect("antiguedad");
-
-    // Congela la vista del poller: la fila sí era candidata antes del pago.
-    let candidato: Option<Uuid> = sqlx::query_scalar(
-        "SELECT v.id FROM orders.orden_vista v
-          WHERE v.id = $1::uuid AND v.estado = 'creada'
-            AND v.creado_en < NOW() - INTERVAL '30 minutes'
-            AND NOT EXISTS (
-                  SELECT 1 FROM orders.pagos p WHERE p.order_id = v.id
-                    AND p.estado IN ('confirmado', 'reembolsado_parcial', 'reembolsado')
-            )",
-    )
-    .bind(Uuid::parse_str(&orden.id).expect("uuid"))
-    .fetch_optional(db.pool())
-    .await
-    .expect("candidato");
-    assert!(candidato.is_some());
-
-    checkout
-        .transicionar(
-            &orden.id,
-            "pagada",
-            Some("pago_confirmado"),
-            Some("sistema"),
-            Some((
-                orders_service::checkout::PAYMENT_PROCESADO,
-                json!({"order_id": orden.id, "monto_cents": orden.total_cents}),
-            )),
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra(Arc::clone(&db), 10);
+        let orden = checkout
+            .ejecutar(&compra_con_metodo(1, "efectivo"), COMPRADOR)
+            .await
+            .expect("orden pendiente");
+        sqlx::query(
+            "UPDATE orders.orden_vista
+                SET creado_en = NOW() - INTERVAL '2 hours'
+              WHERE id = $1::uuid",
         )
+        .bind(Uuid::parse_str(&orden.id).expect("uuid"))
+        .execute(db.pool())
         .await
-        .expect("el pago gana la carrera");
+        .expect("antiguedad");
 
-    // Simula que el poller conserva el ID ya seleccionado. La transición vuelve
-    // a leer bajo el lock y no ejecuta la cancelación obsoleta.
-    let error = checkout
-        .transicionar(
-            &orden.id,
-            "cancelada",
-            Some("expirada_por_ttl"),
-            Some("sistema"),
-            None,
+        // Congela la vista del poller: la fila sí era candidata antes del pago.
+        let candidato: Option<Uuid> = sqlx::query_scalar(
+            "SELECT v.id FROM orders.orden_vista v
+              WHERE v.id = $1::uuid AND v.estado = 'creada'
+                AND v.creado_en < NOW() - INTERVAL '30 minutes'
+                AND NOT EXISTS (
+                      SELECT 1 FROM orders.pagos p WHERE p.order_id = v.id
+                        AND p.estado IN ('confirmado', 'reembolsado_parcial', 'reembolsado')
+                )",
         )
+        .bind(Uuid::parse_str(&orden.id).expect("uuid"))
+        .fetch_optional(db.pool())
         .await
-        .expect_err("la expiración obsoleta debe rechazarse");
-    assert_eq!(error.codigo, "TRANSICION_INVALIDA");
+        .expect("candidato");
+        assert!(candidato.is_some());
 
-    let vista = OrderViewRepository
-        .encontrar(&db, &orden.id)
-        .await
-        .expect("vista")
-        .expect("orden");
-    assert_eq!(vista.estado, "pagada");
+        checkout
+            .transicionar(
+                &orden.id,
+                "pagada",
+                Some("pago_confirmado"),
+                Some("sistema"),
+                Some((
+                    orders_service::checkout::PAYMENT_PROCESADO,
+                    json!({"order_id": orden.id, "monto_cents": orden.total_cents}),
+                )),
+            )
+            .await
+            .expect("el pago gana la carrera");
+
+        // Simula que el poller conserva el ID ya seleccionado. La transición vuelve
+        // a leer bajo el lock y no ejecuta la cancelación obsoleta.
+        let error = checkout
+            .transicionar(
+                &orden.id,
+                "cancelada",
+                Some("expirada_por_ttl"),
+                Some("sistema"),
+                None,
+            )
+            .await
+            .expect_err("la expiración obsoleta debe rechazarse");
+        assert_eq!(error.codigo, "TRANSICION_INVALIDA");
+
+        let vista = OrderViewRepository
+            .encontrar(&db, &orden.id)
+            .await
+            .expect("vista")
+            .expect("orden");
+        assert_eq!(vista.estado, "pagada");
+    })
+    .await
 }
 
 #[tokio::test]
 async fn una_expiracion_que_selecciono_antes_no_cancela_si_el_pago_gana_la_carrera() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra(Arc::clone(&db), 10);
-    let orden = checkout
-        .ejecutar(&compra_con_metodo(1, "efectivo"), COMPRADOR)
-        .await
-        .expect("orden pendiente");
-    sqlx::query(
-        "UPDATE orders.orden_vista
-            SET creado_en = NOW() - INTERVAL '2 hours'
-          WHERE id = $1::uuid",
-    )
-    .bind(Uuid::parse_str(&orden.id).expect("uuid"))
-    .execute(db.pool())
-    .await
-    .expect("antiguedad");
-
-    // Simula el candidato que el poller leyó antes de que terminara el pago.
-    let candidato: Option<Uuid> = sqlx::query_scalar(
-        "SELECT v.id FROM orders.orden_vista v
-          WHERE v.id = $1::uuid AND v.estado = 'creada'
-            AND v.creado_en < NOW() - INTERVAL '30 minutes'
-            AND NOT EXISTS (
-                  SELECT 1 FROM orders.pagos p WHERE p.order_id = v.id
-                    AND p.estado IN ('confirmado', 'reembolsado_parcial', 'reembolsado')
-            )",
-    )
-    .bind(Uuid::parse_str(&orden.id).expect("uuid"))
-    .fetch_optional(db.pool())
-    .await
-    .expect("seleccionar candidato");
-    assert!(candidato.is_some(), "la orden era candidata antes del pago");
-
-    checkout
-        .transicionar(
-            &orden.id,
-            "pagada",
-            Some("pago_confirmado"),
-            Some("sistema"),
-            Some((
-                orders_service::checkout::PAYMENT_PROCESADO,
-                json!({"order_id": orden.id, "monto_cents": orden.total_cents}),
-            )),
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra(Arc::clone(&db), 10);
+        let orden = checkout
+            .ejecutar(&compra_con_metodo(1, "efectivo"), COMPRADOR)
+            .await
+            .expect("orden pendiente");
+        sqlx::query(
+            "UPDATE orders.orden_vista
+                SET creado_en = NOW() - INTERVAL '2 hours'
+              WHERE id = $1::uuid",
         )
+        .bind(Uuid::parse_str(&orden.id).expect("uuid"))
+        .execute(db.pool())
         .await
-        .expect("el pago gana la carrera");
+        .expect("antiguedad");
 
-    // El poller conserva un ID leído antes del pago; el cambio de estado vuelve
-    // a validar la historia bajo el lock y rechaza la expiración obsoleta.
-    let error = checkout
-        .transicionar(
-            &orden.id,
-            "cancelada",
-            Some("expirada_por_ttl"),
-            Some("sistema"),
-            None,
+        // Simula el candidato que el poller leyó antes de que terminara el pago.
+        let candidato: Option<Uuid> = sqlx::query_scalar(
+            "SELECT v.id FROM orders.orden_vista v
+              WHERE v.id = $1::uuid AND v.estado = 'creada'
+                AND v.creado_en < NOW() - INTERVAL '30 minutes'
+                AND NOT EXISTS (
+                      SELECT 1 FROM orders.pagos p WHERE p.order_id = v.id
+                        AND p.estado IN ('confirmado', 'reembolsado_parcial', 'reembolsado')
+                )",
         )
+        .bind(Uuid::parse_str(&orden.id).expect("uuid"))
+        .fetch_optional(db.pool())
         .await
-        .expect_err("no cancelar orden ya pagada");
-    assert_eq!(error.codigo, "TRANSICION_INVALIDA");
+        .expect("seleccionar candidato");
+        assert!(candidato.is_some(), "la orden era candidata antes del pago");
 
-    let vista = OrderViewRepository
-        .encontrar(&db, &orden.id)
-        .await
-        .expect("vista")
-        .expect("existe");
-    assert_eq!(vista.estado, "pagada");
-    let expiracion = ExpiracionOrdenes::nueva(Arc::clone(&db), Arc::clone(&checkout), 30);
-    assert_eq!(expiracion.expirar().await.expect("siguiente barrido"), 0);
+        checkout
+            .transicionar(
+                &orden.id,
+                "pagada",
+                Some("pago_confirmado"),
+                Some("sistema"),
+                Some((
+                    orders_service::checkout::PAYMENT_PROCESADO,
+                    json!({"order_id": orden.id, "monto_cents": orden.total_cents}),
+                )),
+            )
+            .await
+            .expect("el pago gana la carrera");
+
+        // El poller conserva un ID leído antes del pago; el cambio de estado vuelve
+        // a validar la historia bajo el lock y rechaza la expiración obsoleta.
+        let error = checkout
+            .transicionar(
+                &orden.id,
+                "cancelada",
+                Some("expirada_por_ttl"),
+                Some("sistema"),
+                None,
+            )
+            .await
+            .expect_err("no cancelar orden ya pagada");
+        assert_eq!(error.codigo, "TRANSICION_INVALIDA");
+
+        let vista = OrderViewRepository
+            .encontrar(&db, &orden.id)
+            .await
+            .expect("vista")
+            .expect("existe");
+        assert_eq!(vista.estado, "pagada");
+        let expiracion = ExpiracionOrdenes::nueva(Arc::clone(&db), Arc::clone(&checkout), 30);
+        assert_eq!(expiracion.expirar().await.expect("siguiente barrido"), 0);
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_emitir_devolucion_al_cancelar_una_orden_pagada() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra(Arc::clone(&db), 10);
-    let orden = checkout
-        .ejecutar(&compra(2), COMPRADOR)
-        .await
-        .expect("orden");
-    checkout
-        .transicionar(
-            &orden.id,
-            "pagada",
-            Some("pago_confirmado"),
-            Some(COMPRADOR),
-            None,
-        )
-        .await
-        .expect("pagar");
-    checkout
-        .transicionar(
-            &orden.id,
-            "cancelada",
-            Some("cancelacion_manual"),
-            Some(COMPRADOR),
-            None,
-        )
-        .await
-        .expect("cancelar");
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra(Arc::clone(&db), 10);
+        let orden = checkout
+            .ejecutar(&compra(2), COMPRADOR)
+            .await
+            .expect("orden");
+        checkout
+            .transicionar(
+                &orden.id,
+                "pagada",
+                Some("pago_confirmado"),
+                Some(COMPRADOR),
+                None,
+            )
+            .await
+            .expect("pagar");
+        checkout
+            .transicionar(
+                &orden.id,
+                "cancelada",
+                Some("cancelacion_manual"),
+                Some(COMPRADOR),
+                None,
+            )
+            .await
+            .expect("cancelar");
 
-    let tipos: Vec<String> = sqlx::query_scalar(
-        "SELECT tipo FROM orders.outbox
-          WHERE payload->'data'->>'order_id' = $1
-          ORDER BY creado_en",
-    )
-    .bind(&orden.id)
-    .fetch_all(db.pool())
+        let tipos: Vec<String> = sqlx::query_scalar(
+            "SELECT tipo FROM orders.outbox
+              WHERE payload->'data'->>'order_id' = $1
+              ORDER BY creado_en",
+        )
+        .bind(&orden.id)
+        .fetch_all(db.pool())
+        .await
+        .expect("outbox");
+        assert!(tipos.contains(&"order.cancelled".to_string()));
+        assert!(tipos.contains(&"devolucion.solicitada".to_string()));
+    })
     .await
-    .expect("outbox");
-    assert!(tipos.contains(&"order.cancelled".to_string()));
-    assert!(tipos.contains(&"devolucion.solicitada".to_string()));
 }
 
 #[tokio::test]
 async fn debe_crear_una_orden_de_venta_directa_sin_vendedor_ni_comision() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra_directo(Arc::clone(&db), 10);
-    let orden = checkout
-        .ejecutar(&compra(2), COMPRADOR)
-        .await
-        .expect("orden directa");
-    assert!(orden.vendedor_id.is_none());
-    assert_eq!(orden.comision_cents, 0);
-    assert!(!orden.items[0].comision);
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra_directo(Arc::clone(&db), 10);
+        let orden = checkout
+            .ejecutar(&compra(2), COMPRADOR)
+            .await
+            .expect("orden directa");
+        assert!(orden.vendedor_id.is_none());
+        assert_eq!(orden.comision_cents, 0);
+        assert!(!orden.items[0].comision);
 
-    let vista = OrderViewRepository
-        .encontrar(&db, &orden.id)
-        .await
-        .expect("vista")
-        .expect("existe");
-    assert!(vista.vendedor_id.is_none());
-    assert_eq!(vista.comision_cents, 0);
+        let vista = OrderViewRepository
+            .encontrar(&db, &orden.id)
+            .await
+            .expect("vista")
+            .expect("existe");
+        assert!(vista.vendedor_id.is_none());
+        assert_eq!(vista.comision_cents, 0);
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_aplicar_la_promocion_al_total_de_la_orden() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra_promocion(
-        Arc::clone(&db),
-        10,
-        PromocionLinea {
-            id: "promo-1".into(),
-            nombre: "25%".into(),
-            tipo: "descuento_porcentaje".into(),
-            cantidad_requerida: None,
-            cantidad_gratis: None,
-            descuento_porcentaje: Some(25),
-        },
-    );
-    let orden = checkout
-        .ejecutar(&compra(2), COMPRADOR)
-        .await
-        .expect("orden con promocion");
-    assert_eq!(orden.items[0].descuento_cents, 5_000);
-    assert_eq!(orden.items[0].promocion_id.as_deref(), Some("promo-1"));
-    assert_eq!(orden.total_cents, 15_000);
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra_promocion(
+            Arc::clone(&db),
+            10,
+            PromocionLinea {
+                id: "promo-1".into(),
+                nombre: "25%".into(),
+                tipo: "descuento_porcentaje".into(),
+                cantidad_requerida: None,
+                cantidad_gratis: None,
+                descuento_porcentaje: Some(25),
+            },
+        );
+        let orden = checkout
+            .ejecutar(&compra(2), COMPRADOR)
+            .await
+            .expect("orden con promocion");
+        assert_eq!(orden.items[0].descuento_cents, 5_000);
+        assert_eq!(orden.items[0].promocion_id.as_deref(), Some("promo-1"));
+        assert_eq!(orden.total_cents, 15_000);
 
-    let vista = OrderViewRepository
-        .encontrar(&db, &orden.id)
-        .await
-        .expect("vista")
-        .expect("existe");
-    assert_eq!(vista.total_cents, 15_000);
-    assert_eq!(vista.items[0].descuento_cents, 5_000);
+        let vista = OrderViewRepository
+            .encontrar(&db, &orden.id)
+            .await
+            .expect("vista")
+            .expect("existe");
+        assert_eq!(vista.total_cents, 15_000);
+        assert_eq!(vista.items[0].descuento_cents, 5_000);
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_reembolsar_conciliar_y_contracargar_un_pago() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra(Arc::clone(&db), 10);
-    let pagos = Pagos::nueva(Arc::clone(&db));
-    let orden = checkout
-        .ejecutar(&compra(2), COMPRADOR)
-        .await
-        .expect("orden");
-    let (pago_id, proveedor, referencia, estado): (Uuid, String, String, String) = sqlx::query_as(
-        "SELECT id, proveedor, referencia, estado FROM orders.pagos WHERE order_id = $1::uuid",
-    )
-    .bind(Uuid::parse_str(&orden.id).expect("uuid"))
-    .fetch_one(db.pool())
-    .await
-    .expect("pago");
-    assert_eq!(estado, "confirmado");
-    assert_eq!(proveedor, "simulado");
-    assert!(!referencia.is_empty());
+    __core_engine_en_contexto(async {
 
-    let parcial = pagos
-        .reembolsar(&pago_id.to_string(), 5_000, "prueba", COMPRADOR)
-        .await
-        .expect("reembolso parcial");
-    assert_eq!(parcial.estado, "reembolsado_parcial");
-    assert_eq!(parcial.monto_reembolsado_cents, 5_000);
-
-    let total = pagos
-        .reembolsar(&pago_id.to_string(), 15_000, "resto", COMPRADOR)
-        .await
-        .expect("reembolso total");
-    assert_eq!(total.estado, "reembolsado");
-    assert_eq!(total.monto_reembolsado_cents, 20_000);
-
-    let conciliado = pagos
-        .conciliar(&pago_id.to_string(), COMPRADOR)
-        .await
-        .expect("conciliar");
-    assert!(conciliado.conciliado_en.is_some());
-
-    let eventos: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM orders.pagos_eventos WHERE pago_id = $1")
-            .bind(pago_id)
-            .fetch_one(db.pool())
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra(Arc::clone(&db), 10);
+        let pagos = Pagos::nueva(Arc::clone(&db));
+        let orden = checkout
+            .ejecutar(&compra(2), COMPRADOR)
             .await
-            .expect("eventos");
-    assert_eq!(eventos, 3);
-}
-
-#[tokio::test]
-async fn debe_dejar_pendiente_un_cargo_de_pasarela_real() {
-    use axum::extract::Json as AxumJson;
-    use axum::routing::post;
-    use axum::Router;
-
-    async fn cargos(AxumJson(cuerpo): AxumJson<Value>) -> AxumJson<Value> {
-        let id = cuerpo["orden_id"].as_str().unwrap_or("sin-orden");
-        AxumJson(json!({ "referencia": format!("ext-{id}") }))
-    }
-
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let app = Router::new().route("/cargos", post(cargos));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("puerto mock");
-    let base = format!("http://{}", listener.local_addr().expect("direccion mock"));
-    let servidor = tokio::spawn(async move {
-        axum::serve(listener, app).await.expect("servidor mock");
-    });
-
-    sqlx::query(
-        "INSERT INTO orders.metodos_pago
-           (codigo, nombre, requiere_confirmacion, activo, config)
-         VALUES ('tarjeta', 'Tarjeta', false, true, '{\"cargo_externo\":true}'::jsonb)",
-    )
-    .execute(db.pool())
-    .await
-    .expect("metodo tarjeta");
-
-    let (checkout, _, _) = infra_con_proveedor(
-        Arc::clone(&db),
-        10,
-        Arc::new(ProveedorHttp::nuevo(base, None)),
-    );
-    let orden = checkout
-        .ejecutar(&compra_con_metodo(1, "tarjeta"), COMPRADOR)
-        .await
-        .expect("orden");
-    assert_eq!(orden.estado, "creada");
-    assert!(orden.pago_url.is_none());
-
-    let (estado, proveedor, referencia): (String, String, String) = sqlx::query_as(
-        "SELECT estado, proveedor, referencia FROM orders.pagos
-          WHERE order_id = $1::uuid",
-    )
-    .bind(Uuid::parse_str(&orden.id).expect("uuid"))
-    .fetch_one(db.pool())
-    .await
-    .expect("pago");
-    assert_eq!(estado, "pendiente");
-    assert_eq!(proveedor, "http");
-    assert!(!referencia.is_empty());
-
-    // Sin pasarela real en la plataforma no se puede cobrar con tarjeta.
-    let (checkout_simulado, _, _) = infra(Arc::clone(&db), 10);
-    let error = checkout_simulado
-        .ejecutar(&compra_con_metodo(1, "tarjeta"), COMPRADOR)
-        .await
-        .expect_err("no debe cobrar sin pasarela");
-    assert_eq!(error.codigo, "PAGO_SIMULADO_NO_PERMITIDO");
-
-    servidor.abort();
-}
-
-#[tokio::test]
-async fn debe_conciliar_un_pago_de_tilopay_aprobado() {
-    use axum::extract::Json as AxumJson;
-    use axum::routing::post;
-    use axum::Router;
-    use orders_service::conciliacion::ConciliacionPagos;
-    use orders_service::pagos_flujo::FlujoPagos;
-
-    async fn login() -> AxumJson<Value> {
-        AxumJson(json!({ "access_token": "tok", "expires_in": 3600 }))
-    }
-    async fn link() -> AxumJson<Value> {
-        AxumJson(json!({ "type": "200", "url": "https://pago.example/1" }))
-    }
-    async fn consult() -> AxumJson<Value> {
-        AxumJson(json!({
-            "type": "200",
-            "response": [{
-                "code": "1",
-                "comision": 3.5,
-                "impuesto": 0.5,
-                "retencion": 0.1,
-                "monto_liquidado": 96.0,
-                "moneda_liquidacion": "USD"
-            }]
-        }))
-    }
-
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let app = Router::new()
-        .route("/api/v1/login", post(login))
-        .route("/api/v1/createLinkPayment", post(link))
-        .route("/api/v1/consult", post(consult));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("puerto mock");
-    let base = format!("http://{}", listener.local_addr().expect("direccion mock"));
-    let servidor = tokio::spawn(async move {
-        axum::serve(listener, app).await.expect("servidor mock");
-    });
-
-    std::env::set_var("TILOPAY_TEST_RECON_USER", "usuario");
-    std::env::set_var("TILOPAY_TEST_RECON_PASSWORD", "secreto");
-    std::env::set_var("TILOPAY_TEST_RECON_KEY", "llave");
-    let configuracion = json!({
-        "base_url": base,
-        "apiuser_env": "TILOPAY_TEST_RECON_USER",
-        "password_env": "TILOPAY_TEST_RECON_PASSWORD",
-        "key_env": "TILOPAY_TEST_RECON_KEY",
-    });
-    sqlx::query(
-        "INSERT INTO orders.metodos_pago
-           (codigo, nombre, requiere_confirmacion, activo, config)
-         VALUES ('tarjeta', 'Tarjeta', false, true, '{\"cargo_externo\":true}'::jsonb)",
-    )
-    .execute(db.pool())
-    .await
-    .expect("metodo tarjeta");
-
-    let proveedor = Arc::new(Tilopay::nuevo(&configuracion).expect("proveedor tilopay"));
-    let (checkout, _, _) = infra_con_proveedor(Arc::clone(&db), 10, proveedor.clone());
-    let orden = checkout
-        .ejecutar(&compra_con_metodo(1, "tarjeta"), COMPRADOR)
-        .await
-        .expect("orden");
-    assert_eq!(orden.estado, "creada");
-    assert!(orden.pago_url.is_some());
-    // Simula `stock.reservado` de inventory antes de la confirmación de la
-    // pasarela (la orden sigue `creada` hasta que el pago se aprueba).
-    sqlx::query(
-        "INSERT INTO orders.reservas_stock (order_id)
-         VALUES ($1::uuid) ON CONFLICT (order_id) DO NOTHING",
-    )
-    .bind(Uuid::parse_str(&orden.id).expect("uuid"))
-    .execute(db.pool())
-    .await
-    .expect("marcador reserva stock");
-
-    let pagos_conciliacion = Arc::new(Pagos::con_proveedor(Arc::clone(&db), proveedor));
-    let conciliacion = ConciliacionPagos::nueva(
-        Arc::clone(&pagos_conciliacion),
-        Arc::new(FlujoPagos::nuevo(Arc::clone(&checkout))),
-        0,
-        200,
-    );
-    let resumen = conciliacion.ejecutar().await.expect("conciliacion");
-    assert_eq!(resumen.confirmados, 1);
-
-    let estado: String =
-        sqlx::query_scalar("SELECT estado FROM orders.pagos WHERE order_id = $1::uuid")
-            .bind(Uuid::parse_str(&orden.id).expect("uuid"))
-            .fetch_one(db.pool())
-            .await
-            .expect("pago");
-    assert_eq!(estado, "confirmado");
-    let liquidacion: (i32, i32, i32, i32, String, String) = sqlx::query_as(
-        "SELECT comision_pasarela_cents, impuesto_pasarela_cents, retencion_cents,
-                monto_liquidado_cents, moneda_liquidacion, proveedor_liquidacion
-           FROM orders.pagos WHERE order_id = $1::uuid",
-    )
-    .bind(Uuid::parse_str(&orden.id).expect("uuid"))
-    .fetch_one(db.pool())
-    .await
-    .expect("liquidacion");
-    assert_eq!(liquidacion.0, 350);
-    assert_eq!(liquidacion.1, 50);
-    assert_eq!(liquidacion.2, 10);
-    assert_eq!(liquidacion.3, 9_600);
-    assert_eq!(liquidacion.4, "USD");
-    assert_eq!(liquidacion.5, "tilopay");
-    let orden_estado: String =
-        sqlx::query_scalar("SELECT estado FROM orders.orden_vista WHERE id = $1::uuid")
-            .bind(Uuid::parse_str(&orden.id).expect("uuid"))
-            .fetch_one(db.pool())
-            .await
-            .expect("orden vista");
-    assert_eq!(orden_estado, "pagada");
-
-    // Carrera de expiración: la orden se cancela antes de que llegue el pago.
-    let orden_tardia = checkout
-        .ejecutar(&compra_con_metodo(1, "tarjeta"), COMPRADOR)
-        .await
-        .expect("orden tardia");
-    checkout
-        .transicionar(
-            &orden_tardia.id,
-            "cancelada",
-            Some("expirada_por_ttl"),
-            Some("sistema"),
-            None,
+            .expect("orden");
+        let (pago_id, proveedor, referencia, estado): (Uuid, String, String, String) = sqlx::query_as(
+            "SELECT id, proveedor, referencia, estado FROM orders.pagos WHERE order_id = $1::uuid",
         )
-        .await
-        .expect("cancelar orden");
-    let resumen_tardio = conciliacion.ejecutar().await.expect("conciliacion tardia");
-    assert_eq!(
-        (
-            resumen_tardio.revisados,
-            resumen_tardio.confirmados,
-            resumen_tardio.rechazados,
-            resumen_tardio.errores
-        ),
-        (1, 1, 0, 0),
-        "resumen tardio"
-    );
-
-    let estado_tardio: String =
-        sqlx::query_scalar("SELECT estado FROM orders.pagos WHERE order_id = $1::uuid")
-            .bind(Uuid::parse_str(&orden_tardia.id).expect("uuid"))
-            .fetch_one(db.pool())
-            .await
-            .expect("pago tardio");
-    assert_eq!(estado_tardio, "confirmado");
-    let orden_tardia_estado: String =
-        sqlx::query_scalar("SELECT estado FROM orders.orden_vista WHERE id = $1::uuid")
-            .bind(Uuid::parse_str(&orden_tardia.id).expect("uuid"))
-            .fetch_one(db.pool())
-            .await
-            .expect("orden tardia vista");
-    assert_eq!(orden_tardia_estado, "cancelada");
-    let incidentes: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*)
-           FROM orders.pagos_eventos e
-           JOIN orders.pagos p ON p.id = e.pago_id
-          WHERE p.order_id = $1::uuid AND e.tipo = 'pago.tardio'",
-    )
-    .bind(Uuid::parse_str(&orden_tardia.id).expect("uuid"))
-    .fetch_one(db.pool())
-    .await
-    .expect("incidencias");
-    assert_eq!(incidentes, 1);
-
-    servidor.abort();
-}
-
-#[tokio::test]
-async fn debe_registrar_un_contracargo_sin_mover_la_orden() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra(Arc::clone(&db), 10);
-    let pagos = Pagos::nueva(Arc::clone(&db));
-    let orden = checkout
-        .ejecutar(&compra(1), COMPRADOR)
-        .await
-        .expect("orden");
-    let pago_id: Uuid = sqlx::query_scalar("SELECT id FROM orders.pagos WHERE order_id = $1::uuid")
         .bind(Uuid::parse_str(&orden.id).expect("uuid"))
         .fetch_one(db.pool())
         .await
         .expect("pago");
-    let pago = pagos
-        .contracargar(&pago_id.to_string(), 10_000, "fraude", COMPRADOR)
+        assert_eq!(estado, "confirmado");
+        assert_eq!(proveedor, "simulado");
+        assert!(!referencia.is_empty());
+
+        let parcial = pagos
+            .reembolsar(&pago_id.to_string(), 5_000, "prueba", COMPRADOR)
+            .await
+            .expect("reembolso parcial");
+        assert_eq!(parcial.estado, "reembolsado_parcial");
+        assert_eq!(parcial.monto_reembolsado_cents, 5_000);
+
+        let total = pagos
+            .reembolsar(&pago_id.to_string(), 15_000, "resto", COMPRADOR)
+            .await
+            .expect("reembolso total");
+        assert_eq!(total.estado, "reembolsado");
+        assert_eq!(total.monto_reembolsado_cents, 20_000);
+
+        let conciliado = pagos
+            .conciliar(&pago_id.to_string(), COMPRADOR)
+            .await
+            .expect("conciliar");
+        assert!(conciliado.conciliado_en.is_some());
+
+        let eventos: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM orders.pagos_eventos WHERE pago_id = $1")
+                .bind(pago_id)
+                .fetch_one(db.pool())
+                .await
+                .expect("eventos");
+        assert_eq!(eventos, 3);
+
+        })
         .await
-        .expect("contracargo");
-    assert_eq!(pago.estado, "contracargo");
-    assert_eq!(pago.monto_reembolsado_cents, 10_000);
-    let estado_orden: String =
-        sqlx::query_scalar("SELECT estado FROM orders.orden_vista WHERE id = $1::uuid")
-            .bind(Uuid::parse_str(&orden.id).expect("uuid"))
-            .fetch_one(db.pool())
+}
+
+#[tokio::test]
+async fn debe_dejar_pendiente_un_cargo_de_pasarela_real() {
+    __core_engine_en_contexto(async {
+        use axum::extract::Json as AxumJson;
+        use axum::routing::post;
+        use axum::Router;
+
+        async fn cargos(AxumJson(cuerpo): AxumJson<Value>) -> AxumJson<Value> {
+            let id = cuerpo["orden_id"].as_str().unwrap_or("sin-orden");
+            AxumJson(json!({ "referencia": format!("ext-{id}") }))
+        }
+
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let app = Router::new().route("/cargos", post(cargos));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("puerto mock");
+        let base = format!("http://{}", listener.local_addr().expect("direccion mock"));
+        let servidor = tokio::spawn(async move {
+            axum::serve(listener, app).await.expect("servidor mock");
+        });
+
+        sqlx::query(
+            "INSERT INTO orders.metodos_pago
+               (codigo, nombre, requiere_confirmacion, activo, config)
+             VALUES ('tarjeta', 'Tarjeta', false, true, '{\"cargo_externo\":true}'::jsonb)",
+        )
+        .execute(db.pool())
+        .await
+        .expect("metodo tarjeta");
+
+        let (checkout, _, _) = infra_con_proveedor(
+            Arc::clone(&db),
+            10,
+            Arc::new(ProveedorHttp::nuevo(base, None)),
+        );
+        let orden = checkout
+            .ejecutar(&compra_con_metodo(1, "tarjeta"), COMPRADOR)
             .await
             .expect("orden");
-    assert_eq!(estado_orden, "creada");
+        assert_eq!(orden.estado, "creada");
+        assert!(orden.pago_url.is_none());
+
+        let (estado, proveedor, referencia): (String, String, String) = sqlx::query_as(
+            "SELECT estado, proveedor, referencia FROM orders.pagos
+              WHERE order_id = $1::uuid",
+        )
+        .bind(Uuid::parse_str(&orden.id).expect("uuid"))
+        .fetch_one(db.pool())
+        .await
+        .expect("pago");
+        assert_eq!(estado, "pendiente");
+        assert_eq!(proveedor, "http");
+        assert!(!referencia.is_empty());
+
+        // Sin pasarela real en la plataforma no se puede cobrar con tarjeta.
+        let (checkout_simulado, _, _) = infra(Arc::clone(&db), 10);
+        let error = checkout_simulado
+            .ejecutar(&compra_con_metodo(1, "tarjeta"), COMPRADOR)
+            .await
+            .expect_err("no debe cobrar sin pasarela");
+        assert_eq!(error.codigo, "PAGO_SIMULADO_NO_PERMITIDO");
+
+        servidor.abort();
+    })
+    .await
+}
+
+#[tokio::test]
+async fn debe_conciliar_un_pago_de_tilopay_aprobado() {
+    __core_engine_en_contexto(async {
+        use axum::extract::Json as AxumJson;
+        use axum::routing::post;
+        use axum::Router;
+        use orders_service::conciliacion::ConciliacionPagos;
+        use orders_service::pagos_flujo::FlujoPagos;
+
+        async fn login() -> AxumJson<Value> {
+            AxumJson(json!({ "access_token": "tok", "expires_in": 3600 }))
+        }
+        async fn link() -> AxumJson<Value> {
+            AxumJson(json!({ "type": "200", "url": "https://pago.example/1" }))
+        }
+        async fn consult() -> AxumJson<Value> {
+            AxumJson(json!({
+                "type": "200",
+                "response": [{
+                    "code": "1",
+                    "comision": 3.5,
+                    "impuesto": 0.5,
+                    "retencion": 0.1,
+                    "monto_liquidado": 96.0,
+                    "moneda_liquidacion": "USD"
+                }]
+            }))
+        }
+
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let app = Router::new()
+            .route("/api/v1/login", post(login))
+            .route("/api/v1/createLinkPayment", post(link))
+            .route("/api/v1/consult", post(consult));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("puerto mock");
+        let base = format!("http://{}", listener.local_addr().expect("direccion mock"));
+        let servidor = tokio::spawn(async move {
+            axum::serve(listener, app).await.expect("servidor mock");
+        });
+
+        std::env::set_var("TILOPAY_TEST_RECON_USER", "usuario");
+        std::env::set_var("TILOPAY_TEST_RECON_PASSWORD", "secreto");
+        std::env::set_var("TILOPAY_TEST_RECON_KEY", "llave");
+        let configuracion = json!({
+            "base_url": base,
+            "apiuser_env": "TILOPAY_TEST_RECON_USER",
+            "password_env": "TILOPAY_TEST_RECON_PASSWORD",
+            "key_env": "TILOPAY_TEST_RECON_KEY",
+        });
+        sqlx::query(
+            "INSERT INTO orders.metodos_pago
+               (codigo, nombre, requiere_confirmacion, activo, config)
+             VALUES ('tarjeta', 'Tarjeta', false, true, '{\"cargo_externo\":true}'::jsonb)",
+        )
+        .execute(db.pool())
+        .await
+        .expect("metodo tarjeta");
+
+        let proveedor = Arc::new(Tilopay::nuevo(&configuracion).expect("proveedor tilopay"));
+        let (checkout, _, _) = infra_con_proveedor(Arc::clone(&db), 10, proveedor.clone());
+        let orden = checkout
+            .ejecutar(&compra_con_metodo(1, "tarjeta"), COMPRADOR)
+            .await
+            .expect("orden");
+        assert_eq!(orden.estado, "creada");
+        assert!(orden.pago_url.is_some());
+        // Simula `stock.reservado` de inventory antes de la confirmación de la
+        // pasarela (la orden sigue `creada` hasta que el pago se aprueba).
+        sqlx::query(
+            "INSERT INTO orders.reservas_stock (order_id)
+             VALUES ($1::uuid) ON CONFLICT (order_id) DO NOTHING",
+        )
+        .bind(Uuid::parse_str(&orden.id).expect("uuid"))
+        .execute(db.pool())
+        .await
+        .expect("marcador reserva stock");
+
+        let pagos_conciliacion = Arc::new(Pagos::con_proveedor(Arc::clone(&db), proveedor));
+        let conciliacion = ConciliacionPagos::nueva(
+            Arc::clone(&pagos_conciliacion),
+            Arc::new(FlujoPagos::nuevo(Arc::clone(&checkout))),
+            0,
+            200,
+        );
+        let resumen = conciliacion.ejecutar().await.expect("conciliacion");
+        assert_eq!(resumen.confirmados, 1);
+
+        let estado: String =
+            sqlx::query_scalar("SELECT estado FROM orders.pagos WHERE order_id = $1::uuid")
+                .bind(Uuid::parse_str(&orden.id).expect("uuid"))
+                .fetch_one(db.pool())
+                .await
+                .expect("pago");
+        assert_eq!(estado, "confirmado");
+        let liquidacion: (i32, i32, i32, i32, String, String) = sqlx::query_as(
+            "SELECT comision_pasarela_cents, impuesto_pasarela_cents, retencion_cents,
+                    monto_liquidado_cents, moneda_liquidacion, proveedor_liquidacion
+               FROM orders.pagos WHERE order_id = $1::uuid",
+        )
+        .bind(Uuid::parse_str(&orden.id).expect("uuid"))
+        .fetch_one(db.pool())
+        .await
+        .expect("liquidacion");
+        assert_eq!(liquidacion.0, 350);
+        assert_eq!(liquidacion.1, 50);
+        assert_eq!(liquidacion.2, 10);
+        assert_eq!(liquidacion.3, 9_600);
+        assert_eq!(liquidacion.4, "USD");
+        assert_eq!(liquidacion.5, "tilopay");
+        let orden_estado: String =
+            sqlx::query_scalar("SELECT estado FROM orders.orden_vista WHERE id = $1::uuid")
+                .bind(Uuid::parse_str(&orden.id).expect("uuid"))
+                .fetch_one(db.pool())
+                .await
+                .expect("orden vista");
+        assert_eq!(orden_estado, "pagada");
+
+        // Carrera de expiración: la orden se cancela antes de que llegue el pago.
+        let orden_tardia = checkout
+            .ejecutar(&compra_con_metodo(1, "tarjeta"), COMPRADOR)
+            .await
+            .expect("orden tardia");
+        checkout
+            .transicionar(
+                &orden_tardia.id,
+                "cancelada",
+                Some("expirada_por_ttl"),
+                Some("sistema"),
+                None,
+            )
+            .await
+            .expect("cancelar orden");
+        let resumen_tardio = conciliacion.ejecutar().await.expect("conciliacion tardia");
+        assert_eq!(
+            (
+                resumen_tardio.revisados,
+                resumen_tardio.confirmados,
+                resumen_tardio.rechazados,
+                resumen_tardio.errores
+            ),
+            (1, 1, 0, 0),
+            "resumen tardio"
+        );
+
+        let estado_tardio: String =
+            sqlx::query_scalar("SELECT estado FROM orders.pagos WHERE order_id = $1::uuid")
+                .bind(Uuid::parse_str(&orden_tardia.id).expect("uuid"))
+                .fetch_one(db.pool())
+                .await
+                .expect("pago tardio");
+        assert_eq!(estado_tardio, "confirmado");
+        let orden_tardia_estado: String =
+            sqlx::query_scalar("SELECT estado FROM orders.orden_vista WHERE id = $1::uuid")
+                .bind(Uuid::parse_str(&orden_tardia.id).expect("uuid"))
+                .fetch_one(db.pool())
+                .await
+                .expect("orden tardia vista");
+        assert_eq!(orden_tardia_estado, "cancelada");
+        let incidentes: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*)
+               FROM orders.pagos_eventos e
+               JOIN orders.pagos p ON p.id = e.pago_id
+              WHERE p.order_id = $1::uuid AND e.tipo = 'pago.tardio'",
+        )
+        .bind(Uuid::parse_str(&orden_tardia.id).expect("uuid"))
+        .fetch_one(db.pool())
+        .await
+        .expect("incidencias");
+        assert_eq!(incidentes, 1);
+
+        servidor.abort();
+    })
+    .await
+}
+
+#[tokio::test]
+async fn debe_registrar_un_contracargo_sin_mover_la_orden() {
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra(Arc::clone(&db), 10);
+        let pagos = Pagos::nueva(Arc::clone(&db));
+        let orden = checkout
+            .ejecutar(&compra(1), COMPRADOR)
+            .await
+            .expect("orden");
+        let pago_id: Uuid =
+            sqlx::query_scalar("SELECT id FROM orders.pagos WHERE order_id = $1::uuid")
+                .bind(Uuid::parse_str(&orden.id).expect("uuid"))
+                .fetch_one(db.pool())
+                .await
+                .expect("pago");
+        let pago = pagos
+            .contracargar(&pago_id.to_string(), 10_000, "fraude", COMPRADOR)
+            .await
+            .expect("contracargo");
+        assert_eq!(pago.estado, "contracargo");
+        assert_eq!(pago.monto_reembolsado_cents, 10_000);
+        let estado_orden: String =
+            sqlx::query_scalar("SELECT estado FROM orders.orden_vista WHERE id = $1::uuid")
+                .bind(Uuid::parse_str(&orden.id).expect("uuid"))
+                .fetch_one(db.pool())
+                .await
+                .expect("orden");
+        assert_eq!(estado_orden, "creada");
+    })
+    .await
 }
 
 fn compra_con_metodo(cantidad: i64, metodo: &str) -> ComandoCrear {
@@ -1731,757 +1794,797 @@ fn compra_con_cupon(cantidad: i64, codigo: &str) -> ComandoCrear {
 
 #[tokio::test]
 async fn debe_aplicar_un_cupon_al_total_y_a_la_vista() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra_cupon(
-        Arc::clone(&db),
-        10,
-        CuponValidado {
-            cupon_id: "cupon-1".into(),
-            codigo: "VERANO-25".into(),
-            descuento_cents: 5_000,
-        },
-    );
-    let orden = checkout
-        .ejecutar(&compra_con_cupon(2, "VERANO-25"), COMPRADOR)
-        .await
-        .expect("orden con cupon");
-    assert_eq!(orden.descuento_cupon_cents, 5_000);
-    assert_eq!(orden.cupon_codigo.as_deref(), Some("VERANO-25"));
-    assert_eq!(orden.total_cents, 15_000);
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra_cupon(
+            Arc::clone(&db),
+            10,
+            CuponValidado {
+                cupon_id: "cupon-1".into(),
+                codigo: "VERANO-25".into(),
+                descuento_cents: 5_000,
+            },
+        );
+        let orden = checkout
+            .ejecutar(&compra_con_cupon(2, "VERANO-25"), COMPRADOR)
+            .await
+            .expect("orden con cupon");
+        assert_eq!(orden.descuento_cupon_cents, 5_000);
+        assert_eq!(orden.cupon_codigo.as_deref(), Some("VERANO-25"));
+        assert_eq!(orden.total_cents, 15_000);
 
-    let vista = OrderViewRepository
-        .encontrar(&db, &orden.id)
-        .await
-        .expect("vista")
-        .expect("existe");
-    assert_eq!(vista.total_cents, 15_000);
-    assert_eq!(vista.descuento_cupon_cents, 5_000);
-    assert_eq!(vista.cupon_codigo.as_deref(), Some("VERANO-25"));
+        let vista = OrderViewRepository
+            .encontrar(&db, &orden.id)
+            .await
+            .expect("vista")
+            .expect("existe");
+        assert_eq!(vista.total_cents, 15_000);
+        assert_eq!(vista.descuento_cupon_cents, 5_000);
+        assert_eq!(vista.cupon_codigo.as_deref(), Some("VERANO-25"));
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_conservar_la_ubicacion_elegida_en_la_linea_de_la_orden() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra(Arc::clone(&db), 10);
-    let ubicacion = Uuid::new_v4().to_string();
-    let orden = checkout
-        .ejecutar(&compra_en_ubicacion(1, &ubicacion), COMPRADOR)
-        .await
-        .expect("orden con ubicacion");
-    assert_eq!(
-        orden.items[0].ubicacion_id.as_deref(),
-        Some(ubicacion.as_str())
-    );
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra(Arc::clone(&db), 10);
+        let ubicacion = Uuid::new_v4().to_string();
+        let orden = checkout
+            .ejecutar(&compra_en_ubicacion(1, &ubicacion), COMPRADOR)
+            .await
+            .expect("orden con ubicacion");
+        assert_eq!(
+            orden.items[0].ubicacion_id.as_deref(),
+            Some(ubicacion.as_str())
+        );
 
-    let vista = OrderViewRepository
-        .encontrar(&db, &orden.id)
-        .await
-        .expect("vista")
-        .expect("existe");
-    assert_eq!(
-        vista.items[0].ubicacion_id.as_deref(),
-        Some(ubicacion.as_str())
-    );
+        let vista = OrderViewRepository
+            .encontrar(&db, &orden.id)
+            .await
+            .expect("vista")
+            .expect("existe");
+        assert_eq!(
+            vista.items[0].ubicacion_id.as_deref(),
+            Some(ubicacion.as_str())
+        );
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_dejar_pendiente_el_pago_manual_hasta_confirmacion() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra(Arc::clone(&db), 10);
-    let orden = checkout
-        .ejecutar(&compra_con_metodo(1, "efectivo"), COMPRADOR)
-        .await
-        .expect("orden");
-    assert_eq!(orden.estado, "creada");
-    assert_eq!(orden.metodo_pago, "efectivo");
-    let (estado, metodo): (String, String) =
-        sqlx::query_as("SELECT estado, metodo_codigo FROM orders.pagos WHERE order_id = $1::uuid")
-            .bind(Uuid::parse_str(&orden.id).expect("uuid"))
-            .fetch_one(db.pool())
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra(Arc::clone(&db), 10);
+        let orden = checkout
+            .ejecutar(&compra_con_metodo(1, "efectivo"), COMPRADOR)
             .await
-            .expect("pago");
-    assert_eq!(estado, "pendiente");
-    assert_eq!(metodo, "efectivo");
+            .expect("orden");
+        assert_eq!(orden.estado, "creada");
+        assert_eq!(orden.metodo_pago, "efectivo");
+        let (estado, metodo): (String, String) = sqlx::query_as(
+            "SELECT estado, metodo_codigo FROM orders.pagos WHERE order_id = $1::uuid",
+        )
+        .bind(Uuid::parse_str(&orden.id).expect("uuid"))
+        .fetch_one(db.pool())
+        .await
+        .expect("pago");
+        assert_eq!(estado, "pendiente");
+        assert_eq!(metodo, "efectivo");
 
-    let consumer = PedidosConsumer::nuevo(Arc::clone(&db), Arc::clone(&checkout));
-    consumer
-        .manejar(json!({
-            "event_id": Uuid::new_v4().to_string(),
-            "tipo": STOCK_RESERVADO,
-            "data": {"order_id": orden.id}
-        }))
+        let consumer = PedidosConsumer::nuevo(Arc::clone(&db), Arc::clone(&checkout));
+        consumer
+            .manejar(json!({
+                "event_id": Uuid::new_v4().to_string(),
+                "tipo": STOCK_RESERVADO,
+                "data": {"order_id": orden.id}
+            }))
+            .await
+            .expect("consumir");
+        let vista = OrderViewRepository
+            .encontrar(&db, &orden.id)
+            .await
+            .expect("vista")
+            .expect("existe");
+        assert_eq!(vista.estado, "creada");
+        let reservas: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*)::bigint FROM orders.reservas_stock WHERE order_id = $1::uuid",
+        )
+        .bind(Uuid::parse_str(&orden.id).expect("uuid"))
+        .fetch_one(db.pool())
         .await
-        .expect("consumir");
-    let vista = OrderViewRepository
-        .encontrar(&db, &orden.id)
-        .await
-        .expect("vista")
-        .expect("existe");
-    assert_eq!(vista.estado, "creada");
-    let reservas: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*)::bigint FROM orders.reservas_stock WHERE order_id = $1::uuid",
-    )
-    .bind(Uuid::parse_str(&orden.id).expect("uuid"))
-    .fetch_one(db.pool())
+        .expect("reserva");
+        assert_eq!(reservas, 1);
+    })
     .await
-    .expect("reserva");
-    assert_eq!(reservas, 1);
 }
 
 #[tokio::test]
 async fn no_debe_confirmar_pago_sin_reserva_de_stock() {
-    use orders_service::pagos_flujo::FlujoPagos;
+    __core_engine_en_contexto(async {
+        use orders_service::pagos_flujo::FlujoPagos;
 
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra(Arc::clone(&db), 10);
-    let orden = checkout
-        .ejecutar(&compra_con_metodo(1, "efectivo"), COMPRADOR)
-        .await
-        .expect("orden");
-    let pagos = Arc::new(Pagos::nueva(Arc::clone(&db)));
-    let pago_id: Uuid = sqlx::query_scalar("SELECT id FROM orders.pagos WHERE order_id = $1::uuid")
-        .bind(Uuid::parse_str(&orden.id).expect("uuid"))
-        .fetch_one(db.pool())
-        .await
-        .expect("pago id");
-    let pago = pagos
-        .obtener(&pago_id.to_string())
-        .await
-        .expect("obtener pago")
-        .expect("pago");
-    let flujo = FlujoPagos::nuevo(Arc::clone(&checkout));
-
-    let error = pagos
-        .confirmar(&pago_id.to_string(), COMPRADOR)
-        .await
-        .expect_err("confirmar pago sin stock");
-    assert_eq!(error.codigo, "STOCK_NO_RESERVADO");
-    assert_eq!(error.status, axum::http::StatusCode::CONFLICT);
-    let estado_pago: String =
-        sqlx::query_scalar("SELECT estado FROM orders.pagos WHERE id = $1::uuid")
-            .bind(pago_id)
-            .fetch_one(db.pool())
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra(Arc::clone(&db), 10);
+        let orden = checkout
+            .ejecutar(&compra_con_metodo(1, "efectivo"), COMPRADOR)
             .await
-            .expect("estado pago");
-    assert_eq!(estado_pago, "pendiente");
-    let error_flujo = flujo
-        .confirmar(&pago, COMPRADOR)
-        .await
-        .expect_err("avanzar orden sin stock");
-    assert_eq!(error_flujo.codigo, "STOCK_NO_RESERVADO");
-    let vista = OrderViewRepository
-        .encontrar(&db, &orden.id)
-        .await
-        .expect("vista")
-        .expect("existe");
-    assert_eq!(vista.estado, "creada");
+            .expect("orden");
+        let pagos = Arc::new(Pagos::nueva(Arc::clone(&db)));
+        let pago_id: Uuid =
+            sqlx::query_scalar("SELECT id FROM orders.pagos WHERE order_id = $1::uuid")
+                .bind(Uuid::parse_str(&orden.id).expect("uuid"))
+                .fetch_one(db.pool())
+                .await
+                .expect("pago id");
+        let pago = pagos
+            .obtener(&pago_id.to_string())
+            .await
+            .expect("obtener pago")
+            .expect("pago");
+        let flujo = FlujoPagos::nuevo(Arc::clone(&checkout));
 
-    let consumer = PedidosConsumer::nuevo(Arc::clone(&db), Arc::clone(&checkout));
-    consumer
-        .manejar(json!({
-            "event_id": Uuid::new_v4().to_string(),
-            "tipo": STOCK_RESERVADO,
-            "data": {"order_id": orden.id}
-        }))
-        .await
-        .expect("stock reservado");
-    pagos
-        .confirmar(&pago_id.to_string(), COMPRADOR)
-        .await
-        .expect("confirmar pago con reserva");
-    flujo
-        .confirmar(&pago, COMPRADOR)
-        .await
-        .expect("avanzar orden con reserva");
-    let vista = OrderViewRepository
-        .encontrar(&db, &orden.id)
-        .await
-        .expect("vista")
-        .expect("existe");
-    assert_eq!(vista.estado, "pagada");
+        let error = pagos
+            .confirmar(&pago_id.to_string(), COMPRADOR)
+            .await
+            .expect_err("confirmar pago sin stock");
+        assert_eq!(error.codigo, "STOCK_NO_RESERVADO");
+        assert_eq!(error.status, axum::http::StatusCode::CONFLICT);
+        let estado_pago: String =
+            sqlx::query_scalar("SELECT estado FROM orders.pagos WHERE id = $1::uuid")
+                .bind(pago_id)
+                .fetch_one(db.pool())
+                .await
+                .expect("estado pago");
+        assert_eq!(estado_pago, "pendiente");
+        let error_flujo = flujo
+            .confirmar(&pago, COMPRADOR)
+            .await
+            .expect_err("avanzar orden sin stock");
+        assert_eq!(error_flujo.codigo, "STOCK_NO_RESERVADO");
+        let vista = OrderViewRepository
+            .encontrar(&db, &orden.id)
+            .await
+            .expect("vista")
+            .expect("existe");
+        assert_eq!(vista.estado, "creada");
+
+        let consumer = PedidosConsumer::nuevo(Arc::clone(&db), Arc::clone(&checkout));
+        consumer
+            .manejar(json!({
+                "event_id": Uuid::new_v4().to_string(),
+                "tipo": STOCK_RESERVADO,
+                "data": {"order_id": orden.id}
+            }))
+            .await
+            .expect("stock reservado");
+        pagos
+            .confirmar(&pago_id.to_string(), COMPRADOR)
+            .await
+            .expect("confirmar pago con reserva");
+        flujo
+            .confirmar(&pago, COMPRADOR)
+            .await
+            .expect("avanzar orden con reserva");
+        let vista = OrderViewRepository
+            .encontrar(&db, &orden.id)
+            .await
+            .expect("vista")
+            .expect("existe");
+        assert_eq!(vista.estado, "pagada");
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_resolver_concurrencia_entre_confirmacion_y_reserva_de_stock() {
-    use orders_service::pagos_flujo::FlujoPagos;
+    __core_engine_en_contexto(async {
+        use orders_service::pagos_flujo::FlujoPagos;
 
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra(Arc::clone(&db), 10);
-    let orden = checkout
-        .ejecutar(&compra_con_metodo(1, "efectivo"), COMPRADOR)
-        .await
-        .expect("orden");
-    let pagos = Arc::new(Pagos::nueva(Arc::clone(&db)));
-    let pago_id: Uuid = sqlx::query_scalar("SELECT id FROM orders.pagos WHERE order_id = $1::uuid")
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra(Arc::clone(&db), 10);
+        let orden = checkout
+            .ejecutar(&compra_con_metodo(1, "efectivo"), COMPRADOR)
+            .await
+            .expect("orden");
+        let pagos = Arc::new(Pagos::nueva(Arc::clone(&db)));
+        let pago_id: Uuid =
+            sqlx::query_scalar("SELECT id FROM orders.pagos WHERE order_id = $1::uuid")
+                .bind(Uuid::parse_str(&orden.id).expect("uuid"))
+                .fetch_one(db.pool())
+                .await
+                .expect("pago id");
+        let pago = pagos
+            .obtener(&pago_id.to_string())
+            .await
+            .expect("obtener pago")
+            .expect("pago");
+        let consumer = PedidosConsumer::nuevo(Arc::clone(&db), Arc::clone(&checkout));
+        let flujo = FlujoPagos::nuevo(Arc::clone(&checkout));
+        let evento = json!({
+            "event_id": Uuid::new_v4().to_string(),
+            "tipo": STOCK_RESERVADO,
+            "data": {"order_id": orden.id}
+        });
+
+        let (consumo, confirmacion) =
+            tokio::join!(consumer.manejar(evento), flujo.confirmar(&pago, COMPRADOR),);
+        consumo.expect("consumidor de stock");
+        if let Err(error) = confirmacion {
+            assert_eq!(error.codigo, "STOCK_NO_RESERVADO");
+            flujo
+                .confirmar(&pago, COMPRADOR)
+                .await
+                .expect("reintento de confirmacion tras reserva");
+        }
+        let vista = OrderViewRepository
+            .encontrar(&db, &orden.id)
+            .await
+            .expect("vista")
+            .expect("existe");
+        assert_eq!(vista.estado, "pagada");
+        let reservas: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*)::bigint FROM orders.reservas_stock WHERE order_id = $1::uuid",
+        )
         .bind(Uuid::parse_str(&orden.id).expect("uuid"))
         .fetch_one(db.pool())
         .await
-        .expect("pago id");
-    let pago = pagos
-        .obtener(&pago_id.to_string())
-        .await
-        .expect("obtener pago")
-        .expect("pago");
-    let consumer = PedidosConsumer::nuevo(Arc::clone(&db), Arc::clone(&checkout));
-    let flujo = FlujoPagos::nuevo(Arc::clone(&checkout));
-    let evento = json!({
-        "event_id": Uuid::new_v4().to_string(),
-        "tipo": STOCK_RESERVADO,
-        "data": {"order_id": orden.id}
-    });
-
-    let (consumo, confirmacion) =
-        tokio::join!(consumer.manejar(evento), flujo.confirmar(&pago, COMPRADOR),);
-    consumo.expect("consumidor de stock");
-    if let Err(error) = confirmacion {
-        assert_eq!(error.codigo, "STOCK_NO_RESERVADO");
-        flujo
-            .confirmar(&pago, COMPRADOR)
-            .await
-            .expect("reintento de confirmacion tras reserva");
-    }
-    let vista = OrderViewRepository
-        .encontrar(&db, &orden.id)
-        .await
-        .expect("vista")
-        .expect("existe");
-    assert_eq!(vista.estado, "pagada");
-    let reservas: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*)::bigint FROM orders.reservas_stock WHERE order_id = $1::uuid",
-    )
-    .bind(Uuid::parse_str(&orden.id).expect("uuid"))
-    .fetch_one(db.pool())
+        .expect("reserva");
+        assert_eq!(reservas, 1);
+    })
     .await
-    .expect("reserva");
-    assert_eq!(reservas, 1);
 }
 
 #[tokio::test]
 async fn debe_rechazar_un_metodo_de_pago_desconocido() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra(Arc::clone(&db), 10);
-    let error = checkout
-        .ejecutar(&compra_con_metodo(1, "no_existe"), COMPRADOR)
-        .await
-        .expect_err("metodo invalido");
-    assert_eq!(error.codigo, "METODO_PAGO_INVALIDO");
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra(Arc::clone(&db), 10);
+        let error = checkout
+            .ejecutar(&compra_con_metodo(1, "no_existe"), COMPRADOR)
+            .await
+            .expect_err("metodo invalido");
+        assert_eq!(error.codigo, "METODO_PAGO_INVALIDO");
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_procesar_stock_reservado_y_ser_idempotente() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra(Arc::clone(&db), 10);
-    let orden = checkout
-        .ejecutar(&compra(1), COMPRADOR)
-        .await
-        .expect("orden");
-    let consumer = PedidosConsumer::nuevo(Arc::clone(&db), Arc::clone(&checkout));
-    let evento = json!({
-        "event_id": Uuid::new_v4().to_string(),
-        "tipo": STOCK_RESERVADO,
-        "data": {"order_id": orden.id}
-    });
-    consumer.manejar(evento.clone()).await.expect("consumir");
-    let vista = OrderViewRepository
-        .encontrar(&db, &orden.id)
-        .await
-        .expect("vista")
-        .expect("existe");
-    assert_eq!(vista.estado, "pagada");
-    let pagos: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM orders.outbox WHERE tipo = 'payment.procesado'")
-            .fetch_one(db.pool())
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra(Arc::clone(&db), 10);
+        let orden = checkout
+            .ejecutar(&compra(1), COMPRADOR)
             .await
-            .expect("pagos");
-    assert_eq!(pagos, 1);
-    consumer.manejar(evento).await.expect("reintento");
-    let pagos: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM orders.outbox WHERE tipo = 'payment.procesado'")
-            .fetch_one(db.pool())
+            .expect("orden");
+        let consumer = PedidosConsumer::nuevo(Arc::clone(&db), Arc::clone(&checkout));
+        let evento = json!({
+            "event_id": Uuid::new_v4().to_string(),
+            "tipo": STOCK_RESERVADO,
+            "data": {"order_id": orden.id}
+        });
+        consumer.manejar(evento.clone()).await.expect("consumir");
+        let vista = OrderViewRepository
+            .encontrar(&db, &orden.id)
             .await
-            .expect("pagos");
-    assert_eq!(pagos, 1);
+            .expect("vista")
+            .expect("existe");
+        assert_eq!(vista.estado, "pagada");
+        let pagos: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM orders.outbox WHERE tipo = 'payment.procesado'",
+        )
+        .fetch_one(db.pool())
+        .await
+        .expect("pagos");
+        assert_eq!(pagos, 1);
+        consumer.manejar(evento).await.expect("reintento");
+        let pagos: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM orders.outbox WHERE tipo = 'payment.procesado'",
+        )
+        .fetch_one(db.pool())
+        .await
+        .expect("pagos");
+        assert_eq!(pagos, 1);
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_cancelar_la_orden_cuando_falla_el_stock() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra(Arc::clone(&db), 10);
-    let orden = checkout
-        .ejecutar(&compra(1), COMPRADOR)
-        .await
-        .expect("orden");
-    let consumer = PedidosConsumer::nuevo(Arc::clone(&db), Arc::clone(&checkout));
-    consumer
-        .manejar(json!({
-            "event_id": Uuid::new_v4().to_string(),
-            "tipo": STOCK_FALLIDO,
-            "data": {"order_id": orden.id, "items": [{"sku": "SKU-1"}]}
-        }))
-        .await
-        .expect("consumir");
-    let vista = OrderViewRepository
-        .encontrar(&db, &orden.id)
-        .await
-        .expect("vista")
-        .expect("existe");
-    assert_eq!(vista.estado, "cancelada");
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra(Arc::clone(&db), 10);
+        let orden = checkout
+            .ejecutar(&compra(1), COMPRADOR)
+            .await
+            .expect("orden");
+        let consumer = PedidosConsumer::nuevo(Arc::clone(&db), Arc::clone(&checkout));
+        consumer
+            .manejar(json!({
+                "event_id": Uuid::new_v4().to_string(),
+                "tipo": STOCK_FALLIDO,
+                "data": {"order_id": orden.id, "items": [{"sku": "SKU-1"}]}
+            }))
+            .await
+            .expect("consumir");
+        let vista = OrderViewRepository
+            .encontrar(&db, &orden.id)
+            .await
+            .expect("vista")
+            .expect("existe");
+        assert_eq!(vista.estado, "cancelada");
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_gestionar_el_carrito_y_vaciarlo_en_el_checkout() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, carrito, _) = infra(Arc::clone(&db), 10);
-    let vista = carrito
-        .agregar(COMPRADOR, OFERTA, 2)
-        .await
-        .expect("carrito");
-    assert_eq!(vista.total, "200.00");
-    assert_eq!(vista.items[0].cantidad, 2);
-    let comando = ComandoCrear {
-        tipo_orden: "compra".to_string(),
-        usar_carrito: true,
-        ..Default::default()
-    };
-    let orden = checkout
-        .ejecutar(&comando, COMPRADOR)
-        .await
-        .expect("checkout");
-    assert_eq!(orden.items[0].cantidad, 2);
-    let vacio = carrito.obtener(COMPRADOR).await.expect("carrito");
-    assert!(vacio.items.is_empty());
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, carrito, _) = infra(Arc::clone(&db), 10);
+        let vista = carrito
+            .agregar(COMPRADOR, OFERTA, 2)
+            .await
+            .expect("carrito");
+        assert_eq!(vista.total, "200.00");
+        assert_eq!(vista.items[0].cantidad, 2);
+        let comando = ComandoCrear {
+            tipo_orden: "compra".to_string(),
+            usar_carrito: true,
+            ..Default::default()
+        };
+        let orden = checkout
+            .ejecutar(&comando, COMPRADOR)
+            .await
+            .expect("checkout");
+        assert_eq!(orden.items[0].cantidad, 2);
+        let vacio = carrito.obtener(COMPRADOR).await.expect("carrito");
+        assert!(vacio.items.is_empty());
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_crear_y_finalizar_un_contrato() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let contratos = Contratos::nueva(Arc::clone(&db));
-    let contrato = contratos
-        .crear(
-            EMPRESA,
-            VENDEDOR,
-            CrearContratoInput {
-                titulo: "Alquiler de equipo".to_string(),
-                deposito: Some("500.00".to_string()),
-                garantia: Some("200.00".to_string()),
-                tipo: Some("alquiler".to_string()),
-                ..Default::default()
-            },
-        )
-        .await
-        .expect("contrato");
-    assert_eq!(contrato.estado, "borrador");
-    assert_eq!(contrato.deposito, "500.00");
-    let activo = contratos
-        .actualizar(
-            EMPRESA,
-            &contrato.id,
-            orders_service::contratos::ActualizarContratoInput {
-                estado: Some("activo".to_string()),
-                ..Default::default()
-            },
-        )
-        .await
-        .expect("activar");
-    assert_eq!(activo.estado, "activo");
-    let finalizado = contratos
-        .finalizar(
-            EMPRESA,
-            &contrato.id,
-            VENDEDOR,
-            FinalizarContratoInput {
-                retenido: Some("50.00".to_string()),
-                motivo: Some("desgaste".to_string()),
-            },
-        )
-        .await
-        .expect("finalizar");
-    assert_eq!(finalizado.estado, "finalizado");
-    assert_eq!(finalizado.retenido, "50.00");
-    let movimientos = contratos
-        .listar_eventos(EMPRESA, &contrato.id)
-        .await
-        .expect("movimientos");
-    assert!(movimientos.iter().any(|m| m.tipo == "retencion"));
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let contratos = Contratos::nueva(Arc::clone(&db));
+        let contrato = contratos
+            .crear(
+                EMPRESA,
+                VENDEDOR,
+                CrearContratoInput {
+                    titulo: "Alquiler de equipo".to_string(),
+                    deposito: Some("500.00".to_string()),
+                    garantia: Some("200.00".to_string()),
+                    tipo: Some("alquiler".to_string()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .expect("contrato");
+        assert_eq!(contrato.estado, "borrador");
+        assert_eq!(contrato.deposito, "500.00");
+        let activo = contratos
+            .actualizar(
+                EMPRESA,
+                &contrato.id,
+                orders_service::contratos::ActualizarContratoInput {
+                    estado: Some("activo".to_string()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .expect("activar");
+        assert_eq!(activo.estado, "activo");
+        let finalizado = contratos
+            .finalizar(
+                EMPRESA,
+                &contrato.id,
+                VENDEDOR,
+                FinalizarContratoInput {
+                    retenido: Some("50.00".to_string()),
+                    motivo: Some("desgaste".to_string()),
+                },
+            )
+            .await
+            .expect("finalizar");
+        assert_eq!(finalizado.estado, "finalizado");
+        assert_eq!(finalizado.retenido, "50.00");
+        let movimientos = contratos
+            .listar_eventos(EMPRESA, &contrato.id)
+            .await
+            .expect("movimientos");
+        assert!(movimientos.iter().any(|m| m.tipo == "retencion"));
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_renovar_una_suscripcion_creando_la_orden() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra(Arc::clone(&db), 10);
-    let suscripciones = Suscripciones::nueva(Arc::clone(&db), Arc::clone(&checkout));
-    let suscripcion = suscripciones
-        .crear(
-            EMPRESA,
-            VENDEDOR,
-            CrearSuscripcionInput {
-                oferta_id: OFERTA.to_string(),
-                intervalo: "mensual".to_string(),
-                comprador_id: Some(COMPRADOR.to_string()),
-                ..Default::default()
-            },
-        )
-        .await
-        .expect("suscripcion");
-    let resultado = suscripciones
-        .renovar(EMPRESA, &suscripcion.id, true)
-        .await
-        .expect("renovar");
-    assert!(!resultado.order_id.is_empty());
-    let ejecuciones = suscripciones
-        .listar_ejecuciones(EMPRESA, &suscripcion.id)
-        .await
-        .expect("ejecuciones");
-    assert_eq!(ejecuciones.len(), 1);
-    assert_eq!(ejecuciones[0].estado, "creada");
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra(Arc::clone(&db), 10);
+        let suscripciones = Suscripciones::nueva(Arc::clone(&db), Arc::clone(&checkout));
+        let suscripcion = suscripciones
+            .crear(
+                EMPRESA,
+                VENDEDOR,
+                CrearSuscripcionInput {
+                    oferta_id: OFERTA.to_string(),
+                    intervalo: "mensual".to_string(),
+                    comprador_id: Some(COMPRADOR.to_string()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .expect("suscripcion");
+        let resultado = suscripciones
+            .renovar(EMPRESA, &suscripcion.id, true)
+            .await
+            .expect("renovar");
+        assert!(!resultado.order_id.is_empty());
+        let ejecuciones = suscripciones
+            .listar_ejecuciones(EMPRESA, &suscripcion.id)
+            .await
+            .expect("ejecuciones");
+        assert_eq!(ejecuciones.len(), 1);
+        assert_eq!(ejecuciones[0].estado, "creada");
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_gestionar_mesas_y_comandas() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let salon = Salon::nueva(Arc::clone(&db));
-    let mesa = salon
-        .crear_mesa(
-            EMPRESA,
-            CrearMesaInput {
-                codigo: "M-01".to_string(),
-                nombre: "Mesa 1".to_string(),
-                capacidad: Some(4),
-                zona: Some("salon".to_string()),
-                estado: None,
-            },
-        )
-        .await
-        .expect("mesa");
-    assert_eq!(mesa.estado, "libre");
-    let comanda = salon
-        .crear_comanda(
-            EMPRESA,
-            CrearComandaInput {
-                order_id: None,
-                mesa_id: Some(mesa.id.clone()),
-                estacion: "cocina".to_string(),
-                notas: None,
-                items: Some(vec![orders_service::salon::ComandaItem {
-                    sku: "SKU-1".to_string(),
-                    nombre: "Producto".to_string(),
-                    cantidad: 1,
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let salon = Salon::nueva(Arc::clone(&db));
+        let mesa = salon
+            .crear_mesa(
+                EMPRESA,
+                CrearMesaInput {
+                    codigo: "M-01".to_string(),
+                    nombre: "Mesa 1".to_string(),
+                    capacidad: Some(4),
+                    zona: Some("salon".to_string()),
+                    estado: None,
+                },
+            )
+            .await
+            .expect("mesa");
+        assert_eq!(mesa.estado, "libre");
+        let comanda = salon
+            .crear_comanda(
+                EMPRESA,
+                CrearComandaInput {
+                    order_id: None,
+                    mesa_id: Some(mesa.id.clone()),
+                    estacion: "cocina".to_string(),
                     notas: None,
-                }]),
-            },
-        )
-        .await
-        .expect("comanda");
-    assert_eq!(comanda.estado, "pendiente");
-    let preparando = salon
-        .actualizar_comanda(
-            EMPRESA,
-            &comanda.id,
-            orders_service::salon::ActualizarComandaInput {
-                estado: Some("en_preparacion".to_string()),
-                notas: None,
-            },
-        )
-        .await
-        .expect("avanzar");
-    assert_eq!(preparando.estado, "en_preparacion");
+                    items: Some(vec![orders_service::salon::ComandaItem {
+                        sku: "SKU-1".to_string(),
+                        nombre: "Producto".to_string(),
+                        cantidad: 1,
+                        notas: None,
+                    }]),
+                },
+            )
+            .await
+            .expect("comanda");
+        assert_eq!(comanda.estado, "pendiente");
+        let preparando = salon
+            .actualizar_comanda(
+                EMPRESA,
+                &comanda.id,
+                orders_service::salon::ActualizarComandaInput {
+                    estado: Some("en_preparacion".to_string()),
+                    notas: None,
+                },
+            )
+            .await
+            .expect("avanzar");
+        assert_eq!(preparando.estado, "en_preparacion");
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_crear_aprobar_y_recibir_una_devolucion_parcial() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra(Arc::clone(&db), 10);
-    let orden = checkout
-        .ejecutar(&compra(2), COMPRADOR)
-        .await
-        .expect("orden");
-    let devoluciones = Devoluciones::nueva(
-        Arc::clone(&db),
-        Arc::clone(&checkout.vistas),
-        Arc::clone(&checkout.clientes),
-        Arc::clone(&checkout.pagos),
-        Outbox::nueva("orders.outbox"),
-    );
-    let admin = orders_service::auth::UsuarioContexto {
-        user_id: Uuid::new_v4().to_string(),
-        rol: "admin".to_string(),
-        ..Default::default()
-    };
-    let creada = devoluciones
-        .crear(
-            &orden.id,
-            &admin,
-            CrearDevolucionInput {
-                motivo: "producto dañado".into(),
-                items: vec![ItemDevolucionInput {
-                    oferta_id: OFERTA.to_string(),
-                    cantidad: 1,
-                    restock: true,
-                }],
-            },
-        )
-        .await
-        .expect("crear devolucion");
-    assert_eq!(creada.estado, "solicitada");
-    assert_eq!(creada.total_cents, 10_000);
-    assert_eq!(creada.lineas.len(), 1);
-
-    let aprobada = devoluciones
-        .aprobar(&creada.id, &admin)
-        .await
-        .expect("aprobar");
-    assert_eq!(aprobada.estado, "aprobada");
-    let recibida = devoluciones
-        .recibir(&creada.id, &admin)
-        .await
-        .expect("recibir");
-    assert_eq!(recibida.estado, "recibida");
-    assert_eq!(recibida.reembolso_estado, "reembolsado");
-    assert_eq!(recibida.reembolsado_cents, 10_000);
-    assert_eq!(recibida.nota_credito_estado, "emitida");
-    assert_eq!(
-        recibida.nota_credito_id.as_deref(),
-        Some("99999999-9999-4999-8999-999999999999")
-    );
-
-    let pago: (String, i32) = sqlx::query_as(
-        "SELECT estado, monto_reembolsado_cents FROM orders.pagos
-          WHERE order_id = $1::uuid ORDER BY creado_en DESC LIMIT 1",
-    )
-    .bind(&orden.id)
-    .fetch_one(db.pool())
-    .await
-    .expect("pago");
-    assert_eq!(pago.0, "reembolsado_parcial");
-    assert_eq!(pago.1, 10_000);
-
-    let eventos: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM orders.outbox WHERE tipo = 'devolucion.recibida'")
-            .fetch_one(db.pool())
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra(Arc::clone(&db), 10);
+        let orden = checkout
+            .ejecutar(&compra(2), COMPRADOR)
             .await
-            .expect("eventos");
-    assert_eq!(eventos, 1);
-    let reembolsos: (i64, i64) = sqlx::query_as(
-        "SELECT COUNT(*)::bigint,
-                COALESCE(MAX((payload->'data'->>'monto_cents')::int), 0)::bigint
-           FROM orders.outbox WHERE tipo = 'devolucion.reembolsada'",
-    )
-    .fetch_one(db.pool())
-    .await
-    .expect("eventos reembolso");
-    assert_eq!(reembolsos, (1, 10_000));
+            .expect("orden");
+        let devoluciones = Devoluciones::nueva(
+            Arc::clone(&db),
+            Arc::clone(&checkout.vistas),
+            Arc::clone(&checkout.clientes),
+            Arc::clone(&checkout.pagos),
+            Outbox::nueva("orders.outbox"),
+        );
+        let admin = orders_service::auth::UsuarioContexto {
+            user_id: Uuid::new_v4().to_string(),
+            rol: "platform_admin".to_string(),
+            ..Default::default()
+        };
+        let creada = devoluciones
+            .crear(
+                &orden.id,
+                &admin,
+                CrearDevolucionInput {
+                    motivo: "producto dañado".into(),
+                    items: vec![ItemDevolucionInput {
+                        oferta_id: OFERTA.to_string(),
+                        cantidad: 1,
+                        restock: true,
+                    }],
+                },
+            )
+            .await
+            .expect("crear devolucion");
+        assert_eq!(creada.estado, "solicitada");
+        assert_eq!(creada.total_cents, 10_000);
+        assert_eq!(creada.lineas.len(), 1);
 
-    // Reintentos idempotentes: cubren las rutas administrativas de recuperación.
-    let reembolso_retry = devoluciones
-        .reembolsar_devolucion(&creada.id, &admin)
+        let aprobada = devoluciones
+            .aprobar(&creada.id, &admin)
+            .await
+            .expect("aprobar");
+        assert_eq!(aprobada.estado, "aprobada");
+        let recibida = devoluciones
+            .recibir(&creada.id, &admin)
+            .await
+            .expect("recibir");
+        assert_eq!(recibida.estado, "recibida");
+        assert_eq!(recibida.reembolso_estado, "reembolsado");
+        assert_eq!(recibida.reembolsado_cents, 10_000);
+        assert_eq!(recibida.nota_credito_estado, "emitida");
+        assert_eq!(
+            recibida.nota_credito_id.as_deref(),
+            Some("99999999-9999-4999-8999-999999999999")
+        );
+
+        let pago: (String, i32) = sqlx::query_as(
+            "SELECT estado, monto_reembolsado_cents FROM orders.pagos
+              WHERE order_id = $1::uuid ORDER BY creado_en DESC LIMIT 1",
+        )
+        .bind(&orden.id)
+        .fetch_one(db.pool())
         .await
-        .expect("reintento reembolso");
-    assert_eq!(reembolso_retry.reembolso_estado, "reembolsado");
-    let nota_retry = devoluciones
-        .emitir_nota_credito(&creada.id, &admin)
+        .expect("pago");
+        assert_eq!(pago.0, "reembolsado_parcial");
+        assert_eq!(pago.1, 10_000);
+
+        let eventos: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM orders.outbox WHERE tipo = 'devolucion.recibida'",
+        )
+        .fetch_one(db.pool())
         .await
-        .expect("reintento nota");
-    assert_eq!(nota_retry.nota_credito_estado, "emitida");
+        .expect("eventos");
+        assert_eq!(eventos, 1);
+        let reembolsos: (i64, i64) = sqlx::query_as(
+            "SELECT COUNT(*)::bigint,
+                    COALESCE(MAX((payload->'data'->>'monto_cents')::int), 0)::bigint
+               FROM orders.outbox WHERE tipo = 'devolucion.reembolsada'",
+        )
+        .fetch_one(db.pool())
+        .await
+        .expect("eventos reembolso");
+        assert_eq!(reembolsos, (1, 10_000));
+
+        // Reintentos idempotentes: cubren las rutas administrativas de recuperación.
+        let reembolso_retry = devoluciones
+            .reembolsar_devolucion(&creada.id, &admin)
+            .await
+            .expect("reintento reembolso");
+        assert_eq!(reembolso_retry.reembolso_estado, "reembolsado");
+        let nota_retry = devoluciones
+            .emitir_nota_credito(&creada.id, &admin)
+            .await
+            .expect("reintento nota");
+        assert_eq!(nota_retry.nota_credito_estado, "emitida");
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_limpiar_la_idempotencia_vencida() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let idempotencia = orders_service::idempotencia::Idempotencia::nueva(Arc::clone(&db));
-    let eliminadas = idempotencia.limpiar().await.expect("limpiar");
-    assert_eq!(eliminadas, 0);
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let idempotencia = orders_service::idempotencia::Idempotencia::nueva(Arc::clone(&db));
+        let eliminadas = idempotencia.limpiar().await.expect("limpiar");
+        assert_eq!(eliminadas, 0);
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_impedir_devolver_mas_cantidad_que_la_comprada() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra(Arc::clone(&db), 10);
-    let orden = checkout
-        .ejecutar(&compra(1), COMPRADOR)
-        .await
-        .expect("orden");
-    let devoluciones = Devoluciones::nueva(
-        Arc::clone(&db),
-        Arc::clone(&checkout.vistas),
-        Arc::clone(&checkout.clientes),
-        Arc::clone(&checkout.pagos),
-        Outbox::nueva("orders.outbox"),
-    );
-    let admin = orders_service::auth::UsuarioContexto {
-        user_id: Uuid::new_v4().to_string(),
-        rol: "admin".to_string(),
-        ..Default::default()
-    };
-    let error = devoluciones
-        .crear(
-            &orden.id,
-            &admin,
-            CrearDevolucionInput {
-                motivo: "".into(),
-                items: vec![ItemDevolucionInput {
-                    oferta_id: OFERTA.to_string(),
-                    cantidad: 2,
-                    restock: true,
-                }],
-            },
-        )
-        .await
-        .expect_err("excede");
-    assert_eq!(error.codigo, "CANTIDAD_EXCEDIDA");
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra(Arc::clone(&db), 10);
+        let orden = checkout
+            .ejecutar(&compra(1), COMPRADOR)
+            .await
+            .expect("orden");
+        let devoluciones = Devoluciones::nueva(
+            Arc::clone(&db),
+            Arc::clone(&checkout.vistas),
+            Arc::clone(&checkout.clientes),
+            Arc::clone(&checkout.pagos),
+            Outbox::nueva("orders.outbox"),
+        );
+        let admin = orders_service::auth::UsuarioContexto {
+            user_id: Uuid::new_v4().to_string(),
+            rol: "platform_admin".to_string(),
+            ..Default::default()
+        };
+        let error = devoluciones
+            .crear(
+                &orden.id,
+                &admin,
+                CrearDevolucionInput {
+                    motivo: "".into(),
+                    items: vec![ItemDevolucionInput {
+                        oferta_id: OFERTA.to_string(),
+                        cantidad: 2,
+                        restock: true,
+                    }],
+                },
+            )
+            .await
+            .expect_err("excede");
+        assert_eq!(error.codigo, "CANTIDAD_EXCEDIDA");
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_rechazar_y_negar_permisos_en_una_devolucion() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra(Arc::clone(&db), 10);
-    let orden = checkout
-        .ejecutar(&compra(2), COMPRADOR)
-        .await
-        .expect("orden");
-    let devoluciones = Devoluciones::nueva(
-        Arc::clone(&db),
-        Arc::clone(&checkout.vistas),
-        Arc::clone(&checkout.clientes),
-        Arc::clone(&checkout.pagos),
-        Outbox::nueva("orders.outbox"),
-    );
-    let admin = orders_service::auth::UsuarioContexto {
-        user_id: Uuid::new_v4().to_string(),
-        rol: "admin".to_string(),
-        ..Default::default()
-    };
-    let comprador = orders_service::auth::UsuarioContexto {
-        user_id: COMPRADOR.to_string(),
-        rol: "comprador".to_string(),
-        ..Default::default()
-    };
-    assert!(devoluciones
-        .obtener("no-uuid")
-        .await
-        .expect("none")
-        .is_none());
-    let creada = devoluciones
-        .crear(
-            &orden.id,
-            &comprador,
-            CrearDevolucionInput {
-                motivo: "prueba".into(),
-                items: vec![ItemDevolucionInput {
-                    oferta_id: OFERTA.to_string(),
-                    cantidad: 1,
-                    restock: true,
-                }],
-            },
-        )
-        .await
-        .expect("crear");
-    assert_eq!(
-        devoluciones
-            .aprobar(&creada.id, &comprador)
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra(Arc::clone(&db), 10);
+        let orden = checkout
+            .ejecutar(&compra(2), COMPRADOR)
             .await
-            .expect_err("403")
-            .codigo,
-        "ACCESO_DENEGADO"
-    );
-    let rechazada = devoluciones
-        .rechazar(&creada.id, &admin)
-        .await
-        .expect("rechazar");
-    assert_eq!(rechazada.estado, "rechazada");
-    assert_eq!(
-        devoluciones
-            .recibir(&creada.id, &admin)
+            .expect("orden");
+        let devoluciones = Devoluciones::nueva(
+            Arc::clone(&db),
+            Arc::clone(&checkout.vistas),
+            Arc::clone(&checkout.clientes),
+            Arc::clone(&checkout.pagos),
+            Outbox::nueva("orders.outbox"),
+        );
+        let admin = orders_service::auth::UsuarioContexto {
+            user_id: Uuid::new_v4().to_string(),
+            rol: "platform_admin".to_string(),
+            ..Default::default()
+        };
+        let comprador = orders_service::auth::UsuarioContexto {
+            user_id: COMPRADOR.to_string(),
+            rol: "comprador".to_string(),
+            ..Default::default()
+        };
+        assert!(devoluciones
+            .obtener("no-uuid")
             .await
-            .expect_err("conflicto")
-            .codigo,
-        "CONFLICTO"
-    );
+            .expect("none")
+            .is_none());
+        let creada = devoluciones
+            .crear(
+                &orden.id,
+                &comprador,
+                CrearDevolucionInput {
+                    motivo: "prueba".into(),
+                    items: vec![ItemDevolucionInput {
+                        oferta_id: OFERTA.to_string(),
+                        cantidad: 1,
+                        restock: true,
+                    }],
+                },
+            )
+            .await
+            .expect("crear");
+        assert_eq!(
+            devoluciones
+                .aprobar(&creada.id, &comprador)
+                .await
+                .expect_err("403")
+                .codigo,
+            "ACCESO_DENEGADO"
+        );
+        let rechazada = devoluciones
+            .rechazar(&creada.id, &admin)
+            .await
+            .expect("rechazar");
+        assert_eq!(rechazada.estado, "rechazada");
+        assert_eq!(
+            devoluciones
+                .recibir(&creada.id, &admin)
+                .await
+                .expect_err("conflicto")
+                .codigo,
+            "CONFLICTO"
+        );
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_gestionar_devoluciones_parciales_por_http() {
-    use axum::body::Body;
-    use axum::http::{Request, StatusCode};
-    use tower::ServiceExt;
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let router = router_completo(Arc::clone(&db), 10).await;
+    __core_engine_en_contexto(async {
+        use axum::body::Body;
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let router = router_completo(Arc::clone(&db), 10).await;
 
-    let mut request = Request::post("/api/v2/orders").header("content-type", "application/json");
-    for (clave, valor) in headers_comprador() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(
-            request
-                .body(Body::from(
-                    json!({"tipo_orden":"compra","items":[{"oferta_id":OFERTA,"cantidad":2}]})
-                        .to_string(),
-                ))
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::CREATED);
-    let orden = json_de(response).await;
-    let order_id = orden["data"]["id"].as_str().expect("order_id");
+        let mut request =
+            Request::post("/api/v2/orders").header("content-type", "application/json");
+        for (clave, valor) in headers_comprador() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(
+                request
+                    .body(Body::from(
+                        json!({"tipo_orden":"compra","items":[{"oferta_id":OFERTA,"cantidad":2}]})
+                            .to_string(),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let orden = json_de(response).await;
+        let order_id = orden["data"]["id"].as_str().expect("order_id");
 
-    let mut request = Request::post(format!("/api/v2/orders/{order_id}/devoluciones"))
-        .header("content-type", "application/json");
-    for (clave, valor) in headers_comprador() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(
-            request
-                .body(Body::from(format!(
-                    r#"{{"motivo":"dañado","items":[{{"oferta_id":"{OFERTA}","cantidad":1}}]}}"#
-                )))
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::CREATED);
-    let devolucion = json_de(response).await;
-    let devolucion_id = devolucion["data"]["id"].as_str().expect("devolucion");
-    assert_eq!(devolucion["data"]["estado"], "solicitada");
+        let mut request = Request::post(format!("/api/v2/orders/{order_id}/devoluciones"))
+            .header("content-type", "application/json");
+        for (clave, valor) in headers_comprador() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(
+                request
+                    .body(Body::from(format!(
+                        r#"{{"motivo":"dañado","items":[{{"oferta_id":"{OFERTA}","cantidad":1}}]}}"#
+                    )))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let devolucion = json_de(response).await;
+        let devolucion_id = devolucion["data"]["id"].as_str().expect("devolucion");
+        assert_eq!(devolucion["data"]["estado"], "solicitada");
 
-    let mut request = Request::get(format!("/api/v2/orders/{order_id}/devoluciones"));
-    for (clave, valor) in headers_comprador() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(request.body(Body::empty()).expect("request"))
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::OK);
-    let lista = json_de(response).await;
-    assert_eq!(lista["data"].as_array().expect("lista").len(), 1);
-
-    for accion in ["aprobar", "recibir"] {
-        let mut request = Request::post(format!(
-            "/api/v2/admin/devoluciones/{devolucion_id}/{accion}"
-        ));
-        for (clave, valor) in headers_admin() {
+        let mut request = Request::get(format!("/api/v2/orders/{order_id}/devoluciones"));
+        for (clave, valor) in headers_comprador() {
             request = request.header(clave, valor);
         }
         let response = router
@@ -2490,67 +2593,88 @@ async fn debe_gestionar_devoluciones_parciales_por_http() {
             .await
             .expect("response");
         assert_eq!(response.status(), StatusCode::OK);
-    }
-    let recibida = sqlx::query_scalar::<_, String>(
-        "SELECT estado FROM orders.devoluciones WHERE id = $1::uuid",
-    )
-    .bind(Uuid::parse_str(devolucion_id).expect("uuid"))
-    .fetch_one(db.pool())
+        let lista = json_de(response).await;
+        assert_eq!(lista["data"].as_array().expect("lista").len(), 1);
+
+        for accion in ["aprobar", "recibir"] {
+            let mut request = Request::post(format!(
+                "/api/v2/admin/devoluciones/{devolucion_id}/{accion}"
+            ));
+            for (clave, valor) in headers_admin() {
+                request = request.header(clave, valor);
+            }
+            let response = router
+                .clone()
+                .oneshot(request.body(Body::empty()).expect("request"))
+                .await
+                .expect("response");
+            assert_eq!(response.status(), StatusCode::OK);
+        }
+        let recibida = sqlx::query_scalar::<_, String>(
+            "SELECT estado FROM orders.devoluciones WHERE id = $1::uuid",
+        )
+        .bind(Uuid::parse_str(devolucion_id).expect("uuid"))
+        .fetch_one(db.pool())
+        .await
+        .expect("estado");
+        assert_eq!(recibida, "recibida");
+
+        for accion in ["reembolsar", "nota-credito"] {
+            let mut request = Request::post(format!(
+                "/api/v2/admin/devoluciones/{devolucion_id}/{accion}"
+            ));
+            for (clave, valor) in headers_admin() {
+                request = request.header(clave, valor);
+            }
+            let response = router
+                .clone()
+                .oneshot(request.body(Body::empty()).expect("request"))
+                .await
+                .expect("response");
+            assert_eq!(response.status(), StatusCode::OK);
+        }
+
+        let mut request = Request::post(format!(
+            "/api/v2/admin/devoluciones/{devolucion_id}/rechazar"
+        ));
+        for (clave, valor) in headers_comprador() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(request.body(Body::empty()).expect("request"))
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    })
     .await
-    .expect("estado");
-    assert_eq!(recibida, "recibida");
-
-    for accion in ["reembolsar", "nota-credito"] {
-        let mut request = Request::post(format!(
-            "/api/v2/admin/devoluciones/{devolucion_id}/{accion}"
-        ));
-        for (clave, valor) in headers_admin() {
-            request = request.header(clave, valor);
-        }
-        let response = router
-            .clone()
-            .oneshot(request.body(Body::empty()).expect("request"))
-            .await
-            .expect("response");
-        assert_eq!(response.status(), StatusCode::OK);
-    }
-
-    let mut request = Request::post(format!(
-        "/api/v2/admin/devoluciones/{devolucion_id}/rechazar"
-    ));
-    for (clave, valor) in headers_comprador() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(request.body(Body::empty()).expect("request"))
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::FORBIDDEN);
 }
 
 #[tokio::test]
 async fn debe_registrar_entregas_digitales_al_crear_la_orden() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra(Arc::clone(&db), 10);
-    // El fake no expone atributos digitales; se comprueba que la tabla queda
-    // consultable y que el servicio devuelve 404 para una orden sin entregas.
-    let orden = checkout
-        .ejecutar(&compra(1), COMPRADOR)
-        .await
-        .expect("orden");
-    let entregas = EntregasDigitales::nueva(Arc::clone(&db));
-    let actor = orders_service::auth::UsuarioContexto {
-        user_id: COMPRADOR.to_string(),
-        rol: "comprador".to_string(),
-        ..Default::default()
-    };
-    let lista = entregas
-        .listar_por_orden(&orden.id, &actor)
-        .await
-        .expect("entregas");
-    assert!(lista.is_empty());
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra(Arc::clone(&db), 10);
+        // El fake no expone atributos digitales; se comprueba que la tabla queda
+        // consultable y que el servicio devuelve 404 para una orden sin entregas.
+        let orden = checkout
+            .ejecutar(&compra(1), COMPRADOR)
+            .await
+            .expect("orden");
+        let entregas = EntregasDigitales::nueva(Arc::clone(&db));
+        let actor = orders_service::auth::UsuarioContexto {
+            user_id: COMPRADOR.to_string(),
+            rol: "comprador".to_string(),
+            ..Default::default()
+        };
+        let lista = entregas
+            .listar_por_orden(&orden.id, &actor)
+            .await
+            .expect("entregas");
+        assert!(lista.is_empty());
+    })
+    .await
 }
 
 async fn router_completo(db: Arc<Db>, stock: i64) -> axum::Router {
@@ -2701,383 +2825,401 @@ fn headers_vendedor() -> [(&'static str, &'static str); 4] {
 
 #[tokio::test]
 async fn debe_crear_y_consultar_orden_por_http() {
-    use axum::body::Body;
-    use axum::http::{Request, StatusCode};
-    use tower::ServiceExt;
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let router = router_completo(Arc::clone(&db), 10).await;
-    let mut request = Request::post("/api/v2/orders").header("content-type", "application/json");
-    for (clave, valor) in headers_comprador() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(
-            request
-                .body(Body::from(
-                    json!({"tipo_orden":"compra","items":[{"oferta_id":OFERTA,"cantidad":2}]})
-                        .to_string(),
-                ))
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::CREATED);
-    let valor = json_de(response).await;
-    let order_id = valor["data"]["id"].as_str().expect("id").to_string();
-    assert_eq!(valor["data"]["total_cents"], 20_000);
-    assert_eq!(valor["meta"]["statusCode"], 201);
+    __core_engine_en_contexto(async {
+        use axum::body::Body;
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let router = router_completo(Arc::clone(&db), 10).await;
+        let mut request =
+            Request::post("/api/v2/orders").header("content-type", "application/json");
+        for (clave, valor) in headers_comprador() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(
+                request
+                    .body(Body::from(
+                        json!({"tipo_orden":"compra","items":[{"oferta_id":OFERTA,"cantidad":2}]})
+                            .to_string(),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let valor = json_de(response).await;
+        let order_id = valor["data"]["id"].as_str().expect("id").to_string();
+        assert_eq!(valor["data"]["total_cents"], 20_000);
+        assert_eq!(valor["meta"]["statusCode"], 201);
 
-    let response = router
-        .oneshot(
-            Request::get(format!("/api/v2/orders/{order_id}"))
-                .header("x-user-id", COMPRADOR)
-                .header("x-user-rol", "comprador")
-                .body(Body::empty())
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::OK);
-    let valor = json_de(response).await;
-    assert_eq!(valor["data"]["id"], order_id);
+        let response = router
+            .oneshot(
+                Request::get(format!("/api/v2/orders/{order_id}"))
+                    .header("x-user-id", COMPRADOR)
+                    .header("x-user-rol", "comprador")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let valor = json_de(response).await;
+        assert_eq!(valor["data"]["id"], order_id);
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_repetir_la_respuesta_con_la_misma_clave_de_idempotencia() {
-    use axum::body::Body;
-    use axum::http::{Request, StatusCode};
-    use tower::ServiceExt;
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let router = router_completo(Arc::clone(&db), 10).await;
-    let cuerpo = json!({
-        "tipo_orden": "compra",
-        "items": [{"oferta_id": OFERTA, "cantidad": 2}]
-    })
-    .to_string();
+    __core_engine_en_contexto(async {
+        use axum::body::Body;
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let router = router_completo(Arc::clone(&db), 10).await;
+        let cuerpo = json!({
+            "tipo_orden": "compra",
+            "items": [{"oferta_id": OFERTA, "cantidad": 2}]
+        })
+        .to_string();
 
-    let peticion = || {
-        let mut request = Request::post("/api/v2/orders")
+        let peticion = || {
+            let mut request = Request::post("/api/v2/orders")
+                .header("content-type", "application/json")
+                .header("idempotency-key", "orden-idempotente-1");
+            for (clave, valor) in headers_comprador() {
+                request = request.header(clave, valor);
+            }
+            request.body(Body::from(cuerpo.clone())).expect("request")
+        };
+
+        let primera = router.clone().oneshot(peticion()).await.expect("primera");
+        assert_eq!(primera.status(), StatusCode::CREATED);
+        assert!(primera.headers().get("idempotency-replayed").is_none());
+        let valor_uno = json_de(primera).await;
+        let order_id = valor_uno["data"]["id"].as_str().expect("id").to_string();
+
+        let segunda = router.clone().oneshot(peticion()).await.expect("segunda");
+        assert_eq!(segunda.status(), StatusCode::CREATED);
+        assert_eq!(
+            segunda
+                .headers()
+                .get("idempotency-replayed")
+                .and_then(|valor| valor.to_str().ok()),
+            Some("true")
+        );
+        let valor_dos = json_de(segunda).await;
+        assert_eq!(valor_dos["data"]["id"], order_id);
+
+        let ordenes: i64 = sqlx::query_scalar("SELECT COUNT(*)::bigint FROM orders.orden_vista")
+            .fetch_one(db.pool())
+            .await
+            .expect("ordenes");
+        assert_eq!(ordenes, 1);
+
+        let mut distinta = Request::post("/api/v2/orders")
             .header("content-type", "application/json")
             .header("idempotency-key", "orden-idempotente-1");
         for (clave, valor) in headers_comprador() {
-            request = request.header(clave, valor);
+            distinta = distinta.header(clave, valor);
         }
-        request.body(Body::from(cuerpo.clone())).expect("request")
-    };
+        let response = router
+            .clone()
+            .oneshot(
+                distinta
+                    .body(Body::from(
+                        json!({
+                            "tipo_orden": "compra",
+                            "items": [{"oferta_id": OFERTA, "cantidad": 3}]
+                        })
+                        .to_string(),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("tercera");
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let error = json_de(response).await;
+        assert_eq!(error["codigo"], "IDEMPOTENCIA_CLAVE_REUTILIZADA");
 
-    let primera = router.clone().oneshot(peticion()).await.expect("primera");
-    assert_eq!(primera.status(), StatusCode::CREATED);
-    assert!(primera.headers().get("idempotency-replayed").is_none());
-    let valor_uno = json_de(primera).await;
-    let order_id = valor_uno["data"]["id"].as_str().expect("id").to_string();
+        // Un error de validación no se cachea: la clave puede reutilizarse tras
+        // corregir el cuerpo.
+        let mut invalida = Request::post("/api/v2/orders")
+            .header("content-type", "application/json")
+            .header("idempotency-key", "orden-error-1");
+        for (clave, valor) in headers_comprador() {
+            invalida = invalida.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(
+                invalida
+                    .body(Body::from(
+                        json!({
+                            "tipo_orden": "invalido",
+                            "items": [{"oferta_id": OFERTA, "cantidad": 2}]
+                        })
+                        .to_string(),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("invalida");
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 
-    let segunda = router.clone().oneshot(peticion()).await.expect("segunda");
-    assert_eq!(segunda.status(), StatusCode::CREATED);
-    assert_eq!(
-        segunda
-            .headers()
-            .get("idempotency-replayed")
-            .and_then(|valor| valor.to_str().ok()),
-        Some("true")
-    );
-    let valor_dos = json_de(segunda).await;
-    assert_eq!(valor_dos["data"]["id"], order_id);
-
-    let ordenes: i64 = sqlx::query_scalar("SELECT COUNT(*)::bigint FROM orders.orden_vista")
-        .fetch_one(db.pool())
-        .await
-        .expect("ordenes");
-    assert_eq!(ordenes, 1);
-
-    let mut distinta = Request::post("/api/v2/orders")
-        .header("content-type", "application/json")
-        .header("idempotency-key", "orden-idempotente-1");
-    for (clave, valor) in headers_comprador() {
-        distinta = distinta.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(
-            distinta
-                .body(Body::from(
-                    json!({
-                        "tipo_orden": "compra",
-                        "items": [{"oferta_id": OFERTA, "cantidad": 3}]
-                    })
-                    .to_string(),
-                ))
-                .expect("request"),
-        )
-        .await
-        .expect("tercera");
-    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
-    let error = json_de(response).await;
-    assert_eq!(error["codigo"], "IDEMPOTENCIA_CLAVE_REUTILIZADA");
-
-    // Un error de validación no se cachea: la clave puede reutilizarse tras
-    // corregir el cuerpo.
-    let mut invalida = Request::post("/api/v2/orders")
-        .header("content-type", "application/json")
-        .header("idempotency-key", "orden-error-1");
-    for (clave, valor) in headers_comprador() {
-        invalida = invalida.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(
-            invalida
-                .body(Body::from(
-                    json!({
-                        "tipo_orden": "invalido",
-                        "items": [{"oferta_id": OFERTA, "cantidad": 2}]
-                    })
-                    .to_string(),
-                ))
-                .expect("request"),
-        )
-        .await
-        .expect("invalida");
-    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-
-    let mut corregida = Request::post("/api/v2/orders")
-        .header("content-type", "application/json")
-        .header("idempotency-key", "orden-error-1");
-    for (clave, valor) in headers_comprador() {
-        corregida = corregida.header(clave, valor);
-    }
-    let response = router
-        .oneshot(
-            corregida
-                .body(Body::from(
-                    json!({
-                        "tipo_orden": "compra",
-                        "items": [{"oferta_id": OFERTA, "cantidad": 2}]
-                    })
-                    .to_string(),
-                ))
-                .expect("request"),
-        )
-        .await
-        .expect("corregida");
-    assert_eq!(response.status(), StatusCode::CREATED);
+        let mut corregida = Request::post("/api/v2/orders")
+            .header("content-type", "application/json")
+            .header("idempotency-key", "orden-error-1");
+        for (clave, valor) in headers_comprador() {
+            corregida = corregida.header(clave, valor);
+        }
+        let response = router
+            .oneshot(
+                corregida
+                    .body(Body::from(
+                        json!({
+                            "tipo_orden": "compra",
+                            "items": [{"oferta_id": OFERTA, "cantidad": 2}]
+                        })
+                        .to_string(),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("corregida");
+        assert_eq!(response.status(), StatusCode::CREATED);
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_aplicar_idempotencia_a_la_confirmacion_de_pago() {
-    use axum::body::Body;
-    use axum::http::{Request, StatusCode};
-    use tower::ServiceExt;
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let router = router_completo(Arc::clone(&db), 10).await;
-    let (order_id, pago_id) = crear_orden_manual(router.clone(), &db).await;
+    __core_engine_en_contexto(async {
+        use axum::body::Body;
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let router = router_completo(Arc::clone(&db), 10).await;
+        let (order_id, pago_id) = crear_orden_manual(router.clone(), &db).await;
 
-    let peticion = || {
-        let mut request = Request::post(format!("/api/v2/admin/pagos/{pago_id}/confirmar"))
-            .header("idempotency-key", "pago-idempotente-1");
-        for (clave, valor) in headers_admin() {
-            request = request.header(clave, valor);
-        }
-        request.body(Body::empty()).expect("request")
-    };
+        let peticion = || {
+            let mut request = Request::post(format!("/api/v2/admin/pagos/{pago_id}/confirmar"))
+                .header("idempotency-key", "pago-idempotente-1");
+            for (clave, valor) in headers_admin() {
+                request = request.header(clave, valor);
+            }
+            request.body(Body::empty()).expect("request")
+        };
 
-    let primera = router.clone().oneshot(peticion()).await.expect("primera");
-    assert_eq!(primera.status(), StatusCode::OK);
-    let segunda = router.oneshot(peticion()).await.expect("segunda");
-    assert_eq!(segunda.status(), StatusCode::OK);
-    assert_eq!(
-        segunda
-            .headers()
-            .get("idempotency-replayed")
-            .and_then(|valor| valor.to_str().ok()),
-        Some("true")
-    );
+        let primera = router.clone().oneshot(peticion()).await.expect("primera");
+        assert_eq!(primera.status(), StatusCode::OK);
+        let segunda = router.oneshot(peticion()).await.expect("segunda");
+        assert_eq!(segunda.status(), StatusCode::OK);
+        assert_eq!(
+            segunda
+                .headers()
+                .get("idempotency-replayed")
+                .and_then(|valor| valor.to_str().ok()),
+            Some("true")
+        );
 
-    let estado: String =
-        sqlx::query_scalar("SELECT estado FROM orders.orden_vista WHERE id = $1::uuid")
-            .bind(&order_id)
-            .fetch_one(db.pool())
-            .await
-            .expect("estado");
-    assert_eq!(estado, "pagada");
-    let procesados: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*)::bigint FROM orders.eventos
-          WHERE aggregate_id = $1::uuid AND tipo = 'OrderStatusUpdatedEvent'",
-    )
-    .bind(&order_id)
-    .fetch_one(db.pool())
+        let estado: String =
+            sqlx::query_scalar("SELECT estado FROM orders.orden_vista WHERE id = $1::uuid")
+                .bind(&order_id)
+                .fetch_one(db.pool())
+                .await
+                .expect("estado");
+        assert_eq!(estado, "pagada");
+        let procesados: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*)::bigint FROM orders.eventos
+              WHERE aggregate_id = $1::uuid AND tipo = 'OrderStatusUpdatedEvent'",
+        )
+        .bind(&order_id)
+        .fetch_one(db.pool())
+        .await
+        .expect("eventos");
+        assert_eq!(procesados, 1);
+    })
     .await
-    .expect("eventos");
-    assert_eq!(procesados, 1);
 }
 
 #[tokio::test]
 async fn debe_gestionar_contratos_suscripciones_y_salon_por_http() {
-    use axum::body::Body;
-    use axum::http::{Request, StatusCode};
-    use tower::ServiceExt;
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let router = router_completo(Arc::clone(&db), 10).await;
-    let mut request = Request::post(format!("/api/v2/contratos?empresa_id={EMPRESA}"))
-        .header("content-type", "application/json");
-    for (clave, valor) in headers_vendedor() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(
-            request
-                .body(Body::from(
-                    json!({"titulo":"Alquiler","tipo":"alquiler","deposito":"500.00"}).to_string(),
-                ))
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::CREATED);
-    let contrato = json_de(response).await;
-    assert_eq!(contrato["data"]["deposito"], "500.00");
+    __core_engine_en_contexto(async {
 
-    let mut request = Request::post(format!("/api/v2/suscripciones?empresa_id={EMPRESA}"))
-        .header("content-type", "application/json");
-    for (clave, valor) in headers_vendedor() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(
-            request
-                .body(Body::from(
-                    json!({"oferta_id":OFERTA,"intervalo":"mensual","comprador_id":COMPRADOR})
-                        .to_string(),
-                ))
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::CREATED);
-    let suscripcion = json_de(response).await;
-    let suscripcion_id = suscripcion["data"]["id"].as_str().expect("id");
+        use axum::body::Body;
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let router = router_completo(Arc::clone(&db), 10).await;
+        let mut request = Request::post(format!("/api/v2/contratos?empresa_id={EMPRESA}"))
+            .header("content-type", "application/json");
+        for (clave, valor) in headers_vendedor() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(
+                request
+                    .body(Body::from(
+                        json!({"titulo":"Alquiler","tipo":"alquiler","deposito":"500.00"}).to_string(),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let contrato = json_de(response).await;
+        assert_eq!(contrato["data"]["deposito"], "500.00");
 
-    let mut request = Request::post(format!(
-        "/api/v2/suscripciones/{suscripcion_id}/renovar?empresa_id={EMPRESA}"
-    ));
-    for (clave, valor) in headers_vendedor() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(request.body(Body::empty()).expect("request"))
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::OK);
-    let renovada = json_de(response).await;
-    assert!(renovada["data"]["order_id"].is_string());
+        let mut request = Request::post(format!("/api/v2/suscripciones?empresa_id={EMPRESA}"))
+            .header("content-type", "application/json");
+        for (clave, valor) in headers_vendedor() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(
+                request
+                    .body(Body::from(
+                        json!({"oferta_id":OFERTA,"intervalo":"mensual","comprador_id":COMPRADOR})
+                            .to_string(),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let suscripcion = json_de(response).await;
+        let suscripcion_id = suscripcion["data"]["id"].as_str().expect("id");
 
-    let mut request = Request::post(format!("/api/v2/mesas?empresa_id={EMPRESA}"))
-        .header("content-type", "application/json");
-    for (clave, valor) in headers_vendedor() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(
-            request
-                .body(Body::from(
-                    json!({"codigo":"M-01","nombre":"Mesa 1"}).to_string(),
-                ))
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::CREATED);
-    let mesa = json_de(response).await;
-    let mesa_id = mesa["data"]["id"].as_str().expect("mesa");
+        let mut request = Request::post(format!(
+            "/api/v2/suscripciones/{suscripcion_id}/renovar?empresa_id={EMPRESA}"
+        ));
+        for (clave, valor) in headers_vendedor() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(request.body(Body::empty()).expect("request"))
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let renovada = json_de(response).await;
+        assert!(renovada["data"]["order_id"].is_string());
 
-    let mut request = Request::post(format!("/api/v2/comandas?empresa_id={EMPRESA}"))
-        .header("content-type", "application/json");
-    for (clave, valor) in headers_vendedor() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .oneshot(
-            request
-                .body(Body::from(
-                    json!({"mesa_id":mesa_id,"estacion":"cocina","items":[{"sku":"SKU-1","nombre":"Producto","cantidad":1}]})
-                        .to_string(),
-                ))
-                .expect("request"),
-        )
+        let mut request = Request::post(format!("/api/v2/mesas?empresa_id={EMPRESA}"))
+            .header("content-type", "application/json");
+        for (clave, valor) in headers_vendedor() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(
+                request
+                    .body(Body::from(
+                        json!({"codigo":"M-01","nombre":"Mesa 1"}).to_string(),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let mesa = json_de(response).await;
+        let mesa_id = mesa["data"]["id"].as_str().expect("mesa");
+
+        let mut request = Request::post(format!("/api/v2/comandas?empresa_id={EMPRESA}"))
+            .header("content-type", "application/json");
+        for (clave, valor) in headers_vendedor() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .oneshot(
+                request
+                    .body(Body::from(
+                        json!({"mesa_id":mesa_id,"estacion":"cocina","items":[{"sku":"SKU-1","nombre":"Producto","cantidad":1}]})
+                            .to_string(),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let comanda = json_de(response).await;
+        assert_eq!(comanda["data"]["estado"], "pendiente");
+
+        })
         .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::CREATED);
-    let comanda = json_de(response).await;
-    assert_eq!(comanda["data"]["estado"], "pendiente");
 }
 
 #[tokio::test]
 async fn debe_transicionar_y_leer_la_historia_por_http_interno() {
-    use axum::body::Body;
-    use axum::http::{Request, StatusCode};
-    use tower::ServiceExt;
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra(Arc::clone(&db), 10);
-    let orden = checkout
-        .ejecutar(&compra(1), COMPRADOR)
-        .await
-        .expect("orden");
-    let router = router_completo(Arc::clone(&db), 10).await;
-    let response = router
-        .clone()
-        .oneshot(
-            Request::post(format!(
-                "/internal/orders/{}/transicion?estado=pagada&actor=test",
-                orden.id
-            ))
-            .header("x-internal-key", "clave-interna")
-            .body(Body::empty())
-            .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(
-        response.status(),
-        StatusCode::CREATED,
-        "{}",
-        json_de(response).await
-    );
-    let response = router
-        .clone()
-        .oneshot(
-            Request::get(format!("/internal/orders/{}", orden.id))
+    __core_engine_en_contexto(async {
+        use axum::body::Body;
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra(Arc::clone(&db), 10);
+        let orden = checkout
+            .ejecutar(&compra(1), COMPRADOR)
+            .await
+            .expect("orden");
+        let router = router_completo(Arc::clone(&db), 10).await;
+        let response = router
+            .clone()
+            .oneshot(
+                Request::post(format!(
+                    "/internal/orders/{}/transicion?estado=pagada&actor=test",
+                    orden.id
+                ))
                 .header("x-internal-key", "clave-interna")
                 .body(Body::empty())
                 .expect("request"),
-        )
-        .await
-        .expect("response");
-    let status = response.status();
-    let valor = json_de(response).await;
-    assert_eq!(status, StatusCode::OK, "{valor}");
-    assert_eq!(valor["estado"], "pagada");
+            )
+            .await
+            .expect("response");
+        assert_eq!(
+            response.status(),
+            StatusCode::CREATED,
+            "{}",
+            json_de(response).await
+        );
+        let response = router
+            .clone()
+            .oneshot(
+                Request::get(format!("/internal/orders/{}", orden.id))
+                    .header("x-internal-key", "clave-interna")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        let status = response.status();
+        let valor = json_de(response).await;
+        assert_eq!(status, StatusCode::OK, "{valor}");
+        assert_eq!(valor["estado"], "pagada");
 
-    let response = router
-        .oneshot(
-            Request::get(format!("/internal/orders/{}/historia", orden.id))
-                .header("x-internal-key", "clave-interna")
-                .body(Body::empty())
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::OK);
-    let valor = json_de(response).await;
-    assert_eq!(valor.as_array().expect("historia").len(), 2);
+        let response = router
+            .oneshot(
+                Request::get(format!("/internal/orders/{}/historia", orden.id))
+                    .header("x-internal-key", "clave-interna")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let valor = json_de(response).await;
+        assert_eq!(valor.as_array().expect("historia").len(), 2);
+    })
+    .await
 }
 
 fn headers_admin() -> [(&'static str, &'static str); 2] {
@@ -3089,85 +3231,88 @@ fn headers_admin() -> [(&'static str, &'static str); 2] {
 
 #[tokio::test]
 async fn debe_gestionar_metodos_de_pago() {
-    use axum::body::Body;
-    use axum::http::{Request, StatusCode};
-    use tower::ServiceExt;
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let router = router_completo(Arc::clone(&db), 10).await;
+    __core_engine_en_contexto(async {
+        use axum::body::Body;
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let router = router_completo(Arc::clone(&db), 10).await;
 
-    let mut request = Request::get("/api/v2/orders/metodos-pago");
-    for (clave, valor) in headers_comprador() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(request.body(Body::empty()).expect("request"))
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::OK);
-    let listado = json_de(response).await;
-    let codigos: Vec<&str> = listado["data"]
-        .as_array()
-        .expect("metodos")
-        .iter()
-        .filter_map(|metodo| metodo["codigo"].as_str())
-        .collect();
-    assert!(codigos.contains(&"efectivo"));
-    assert!(codigos.contains(&"transferencia"));
+        let mut request = Request::get("/api/v2/orders/metodos-pago");
+        for (clave, valor) in headers_comprador() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(request.body(Body::empty()).expect("request"))
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let listado = json_de(response).await;
+        let codigos: Vec<&str> = listado["data"]
+            .as_array()
+            .expect("metodos")
+            .iter()
+            .filter_map(|metodo| metodo["codigo"].as_str())
+            .collect();
+        assert!(codigos.contains(&"efectivo"));
+        assert!(codigos.contains(&"transferencia"));
 
-    let mut request =
-        Request::post("/api/v2/admin/metodos-pago").header("content-type", "application/json");
-    for (clave, valor) in headers_admin() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(
-            request
-                .body(Body::from(
-                    r#"{"codigo":"contra_entrega","nombre":"Contra entrega"}"#,
-                ))
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::CREATED);
-    let creado = json_de(response).await;
-    assert_eq!(creado["data"]["requiere_confirmacion"], true);
+        let mut request =
+            Request::post("/api/v2/admin/metodos-pago").header("content-type", "application/json");
+        for (clave, valor) in headers_admin() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(
+                request
+                    .body(Body::from(
+                        r#"{"codigo":"contra_entrega","nombre":"Contra entrega"}"#,
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let creado = json_de(response).await;
+        assert_eq!(creado["data"]["requiere_confirmacion"], true);
 
-    let mut request =
-        Request::post("/api/v2/admin/metodos-pago").header("content-type", "application/json");
-    for (clave, valor) in headers_comprador() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(
-            request
-                .body(Body::from(r#"{"codigo":"otro","nombre":"Otro"}"#))
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        let mut request =
+            Request::post("/api/v2/admin/metodos-pago").header("content-type", "application/json");
+        for (clave, valor) in headers_comprador() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(
+                request
+                    .body(Body::from(r#"{"codigo":"otro","nombre":"Otro"}"#))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
 
-    let mut request = Request::patch("/api/v2/admin/metodos-pago/contra_entrega")
-        .header("content-type", "application/json");
-    for (clave, valor) in headers_admin() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .oneshot(
-            request
-                .body(Body::from(r#"{"activo":false}"#))
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::OK);
-    let actualizado = json_de(response).await;
-    assert_eq!(actualizado["data"]["activo"], false);
+        let mut request = Request::patch("/api/v2/admin/metodos-pago/contra_entrega")
+            .header("content-type", "application/json");
+        for (clave, valor) in headers_admin() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .oneshot(
+                request
+                    .body(Body::from(r#"{"activo":false}"#))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let actualizado = json_de(response).await;
+        assert_eq!(actualizado["data"]["activo"], false);
+    })
+    .await
 }
 
 async fn crear_orden_manual_sin_reserva(router: axum::Router) -> (String, String) {
@@ -3227,742 +3372,781 @@ async fn crear_orden_manual(router: axum::Router, db: &Db) -> (String, String) {
 
 #[tokio::test]
 async fn debe_configurar_el_proveedor_de_pago_por_empresa() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let pagos = Arc::new(Pagos::nueva(Arc::clone(&db)));
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let pagos = Arc::new(Pagos::nueva(Arc::clone(&db)));
 
-    let proveedores = pagos.listar_proveedores().await.expect("proveedores");
-    assert!(proveedores.iter().any(|p| p.codigo == "simulado"));
-    assert!(proveedores.iter().any(|p| p.codigo == "manual"));
+        let proveedores = pagos.listar_proveedores().await.expect("proveedores");
+        assert!(proveedores.iter().any(|p| p.codigo == "simulado"));
+        assert!(proveedores.iter().any(|p| p.codigo == "manual"));
 
-    let config = pagos
-        .guardar_configuracion(EMPRESA, None, &json!({ "proveedor_codigo": "manual" }))
-        .await
-        .expect("config manual");
-    assert_eq!(config.proveedor_codigo, "manual");
-    assert_eq!(config.empresa_id, EMPRESA);
+        let config = pagos
+            .guardar_configuracion(EMPRESA, None, &json!({ "proveedor_codigo": "manual" }))
+            .await
+            .expect("config manual");
+        assert_eq!(config.proveedor_codigo, "manual");
+        assert_eq!(config.empresa_id, EMPRESA);
 
-    let metodo = pagos
-        .metodo_activo("simulado")
-        .await
-        .expect("metodo")
-        .expect("simulado");
-    let error = pagos
-        .registrar(
-            &Uuid::new_v4().to_string(),
-            Some(EMPRESA),
-            None,
-            &metodo,
-            1_000,
-            "NIO",
-        )
-        .await
-        .expect_err("manual no crea cargos");
-    assert_eq!(error.codigo, "PROVEEDOR_MANUAL");
+        let metodo = pagos
+            .metodo_activo("simulado")
+            .await
+            .expect("metodo")
+            .expect("simulado");
+        let error = pagos
+            .registrar(
+                &Uuid::new_v4().to_string(),
+                Some(EMPRESA),
+                None,
+                &metodo,
+                1_000,
+                "NIO",
+            )
+            .await
+            .expect_err("manual no crea cargos");
+        assert_eq!(error.codigo, "PROVEEDOR_MANUAL");
 
-    pagos
-        .guardar_configuracion(EMPRESA, None, &json!({ "proveedor_codigo": "simulado" }))
-        .await
-        .expect("config simulado");
-    pagos
-        .registrar(
-            &Uuid::new_v4().to_string(),
-            Some(EMPRESA),
-            None,
-            &metodo,
-            1_000,
-            "NIO",
-        )
-        .await
-        .expect("simulado registra");
+        pagos
+            .guardar_configuracion(EMPRESA, None, &json!({ "proveedor_codigo": "simulado" }))
+            .await
+            .expect("config simulado");
+        pagos
+            .registrar(
+                &Uuid::new_v4().to_string(),
+                Some(EMPRESA),
+                None,
+                &metodo,
+                1_000,
+                "NIO",
+            )
+            .await
+            .expect("simulado registra");
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_gestionar_proveedores_y_configuracion_de_pago_por_http() {
-    use axum::body::Body;
-    use axum::http::{Request, StatusCode};
-    use tower::ServiceExt;
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let router = router_completo(Arc::clone(&db), 10).await;
+    __core_engine_en_contexto(async {
+        use axum::body::Body;
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let router = router_completo(Arc::clone(&db), 10).await;
 
-    let mut request =
-        Request::post("/api/v2/admin/proveedores-pago").header("content-type", "application/json");
-    for (clave, valor) in headers_admin() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(
-            request
-                .body(Body::from(
-                    json!({
-                        "codigo": "http_demo",
-                        "nombre": "HTTP Demo",
-                        "tipo": "http",
-                        "activo": false
-                    })
-                    .to_string(),
-                ))
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::CREATED);
+        let mut request = Request::post("/api/v2/admin/proveedores-pago")
+            .header("content-type", "application/json");
+        for (clave, valor) in headers_admin() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(
+                request
+                    .body(Body::from(
+                        json!({
+                            "codigo": "http_demo",
+                            "nombre": "HTTP Demo",
+                            "tipo": "http",
+                            "activo": false
+                        })
+                        .to_string(),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::CREATED);
 
-    let mut request = Request::put(format!("/api/v2/empresas/{EMPRESA}/configuracion-pagos"))
-        .header("content-type", "application/json");
-    for (clave, valor) in headers_admin() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(
-            request
-                .body(Body::from(
-                    json!({ "proveedor_codigo": "simulado" }).to_string(),
-                ))
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::OK);
+        let mut request = Request::put(format!("/api/v2/empresas/{EMPRESA}/configuracion-pagos"))
+            .header("content-type", "application/json");
+        for (clave, valor) in headers_admin() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(
+                request
+                    .body(Body::from(
+                        json!({ "proveedor_codigo": "simulado" }).to_string(),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
 
-    let mut request = Request::get(format!("/api/v2/empresas/{EMPRESA}/configuracion-pagos"));
-    for (clave, valor) in headers_admin() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(request.body(Body::empty()).expect("request"))
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::OK);
-    let valor = json_de(response).await;
-    assert_eq!(valor["data"]["proveedor_codigo"], "simulado");
+        let mut request = Request::get(format!("/api/v2/empresas/{EMPRESA}/configuracion-pagos"));
+        for (clave, valor) in headers_admin() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(request.body(Body::empty()).expect("request"))
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let valor = json_de(response).await;
+        assert_eq!(valor["data"]["proveedor_codigo"], "simulado");
 
-    let mut request = Request::get(format!("/api/v2/empresas/{EMPRESA}/configuracion-pagos"));
-    for (clave, valor) in headers_comprador() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .oneshot(request.body(Body::empty()).expect("request"))
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        let mut request = Request::get(format!("/api/v2/empresas/{EMPRESA}/configuracion-pagos"));
+        for (clave, valor) in headers_comprador() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .oneshot(request.body(Body::empty()).expect("request"))
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_confirmar_y_rechazar_pagos_manuales() {
-    use axum::body::Body;
-    use axum::http::{Request, StatusCode};
-    use tower::ServiceExt;
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let router = router_completo(Arc::clone(&db), 10).await;
+    __core_engine_en_contexto(async {
+        use axum::body::Body;
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let router = router_completo(Arc::clone(&db), 10).await;
 
-    let (order_id, pago_id) = crear_orden_manual(router.clone(), &db).await;
-    let mut request = Request::post(format!("/api/v2/admin/pagos/{pago_id}/confirmar"));
-    for (clave, valor) in headers_admin() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(request.body(Body::empty()).expect("request"))
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::OK);
-    let pago = json_de(response).await;
-    assert_eq!(pago["data"]["estado"], "confirmado");
+        let (order_id, pago_id) = crear_orden_manual(router.clone(), &db).await;
+        let mut request = Request::post(format!("/api/v2/admin/pagos/{pago_id}/confirmar"));
+        for (clave, valor) in headers_admin() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(request.body(Body::empty()).expect("request"))
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let pago = json_de(response).await;
+        assert_eq!(pago["data"]["estado"], "confirmado");
 
-    let mut request = Request::get(format!("/api/v2/orders/{order_id}"));
-    for (clave, valor) in headers_comprador() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(request.body(Body::empty()).expect("request"))
-        .await
-        .expect("response");
-    let orden = json_de(response).await;
-    assert_eq!(orden["data"]["estado"], "pagada");
+        let mut request = Request::get(format!("/api/v2/orders/{order_id}"));
+        for (clave, valor) in headers_comprador() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(request.body(Body::empty()).expect("request"))
+            .await
+            .expect("response");
+        let orden = json_de(response).await;
+        assert_eq!(orden["data"]["estado"], "pagada");
 
-    let (order_id, pago_id) = crear_orden_manual(router.clone(), &db).await;
-    let mut request = Request::post(format!("/api/v2/admin/pagos/{pago_id}/rechazar"))
-        .header("content-type", "application/json");
-    for (clave, valor) in headers_admin() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(
-            request
-                .body(Body::from(r#"{"motivo":"sin fondos"}"#))
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::OK);
-    let pago = json_de(response).await;
-    assert_eq!(pago["data"]["estado"], "rechazado");
-    assert_eq!(pago["data"]["motivo_rechazo"], "sin fondos");
+        let (order_id, pago_id) = crear_orden_manual(router.clone(), &db).await;
+        let mut request = Request::post(format!("/api/v2/admin/pagos/{pago_id}/rechazar"))
+            .header("content-type", "application/json");
+        for (clave, valor) in headers_admin() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(
+                request
+                    .body(Body::from(r#"{"motivo":"sin fondos"}"#))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let pago = json_de(response).await;
+        assert_eq!(pago["data"]["estado"], "rechazado");
+        assert_eq!(pago["data"]["motivo_rechazo"], "sin fondos");
 
-    let mut request = Request::get(format!("/api/v2/orders/{order_id}"));
-    for (clave, valor) in headers_comprador() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .oneshot(request.body(Body::empty()).expect("request"))
-        .await
-        .expect("response");
-    let orden = json_de(response).await;
-    assert_eq!(orden["data"]["estado"], "cancelada");
+        let mut request = Request::get(format!("/api/v2/orders/{order_id}"));
+        for (clave, valor) in headers_comprador() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .oneshot(request.body(Body::empty()).expect("request"))
+            .await
+            .expect("response");
+        let orden = json_de(response).await;
+        assert_eq!(orden["data"]["estado"], "cancelada");
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_reembolsar_conciliar_y_contracargar_por_http() {
-    use axum::body::Body;
-    use axum::http::{Request, StatusCode};
-    use tower::ServiceExt;
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let router = router_completo(Arc::clone(&db), 10).await;
+    __core_engine_en_contexto(async {
+        use axum::body::Body;
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let router = router_completo(Arc::clone(&db), 10).await;
 
-    let mut request = Request::post("/api/v2/orders").header("content-type", "application/json");
-    for (clave, valor) in headers_comprador() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(
-            request
-                .body(Body::from(
-                    json!({"tipo_orden":"compra","items":[{"oferta_id":OFERTA,"cantidad":2}]})
-                        .to_string(),
-                ))
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::CREATED);
-    let orden = json_de(response).await;
-    let order_id = orden["data"]["id"].as_str().expect("order_id");
-    let pago_id: Uuid = sqlx::query_scalar("SELECT id FROM orders.pagos WHERE order_id = $1::uuid")
-        .bind(Uuid::parse_str(order_id).expect("uuid"))
-        .fetch_one(db.pool())
-        .await
-        .expect("pago");
+        let mut request =
+            Request::post("/api/v2/orders").header("content-type", "application/json");
+        for (clave, valor) in headers_comprador() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(
+                request
+                    .body(Body::from(
+                        json!({"tipo_orden":"compra","items":[{"oferta_id":OFERTA,"cantidad":2}]})
+                            .to_string(),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let orden = json_de(response).await;
+        let order_id = orden["data"]["id"].as_str().expect("order_id");
+        let pago_id: Uuid =
+            sqlx::query_scalar("SELECT id FROM orders.pagos WHERE order_id = $1::uuid")
+                .bind(Uuid::parse_str(order_id).expect("uuid"))
+                .fetch_one(db.pool())
+                .await
+                .expect("pago");
 
-    let mut request = Request::post(format!("/api/v2/admin/pagos/{pago_id}/reembolsar"))
+        let mut request = Request::post(format!("/api/v2/admin/pagos/{pago_id}/reembolsar"))
+            .header("content-type", "application/json");
+        for (clave, valor) in headers_admin() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(
+                request
+                    .body(Body::from(r#"{"monto_cents":5000,"motivo":"prueba"}"#))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let pago = json_de(response).await;
+        assert_eq!(pago["data"]["estado"], "reembolsado_parcial");
+        assert_eq!(pago["data"]["monto_reembolsado_cents"], 5000);
+
+        let mut request = Request::post(format!("/api/v2/admin/pagos/{pago_id}/conciliar"));
+        for (clave, valor) in headers_admin() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(request.body(Body::empty()).expect("request"))
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let pago = json_de(response).await;
+        assert!(pago["data"]["conciliado_en"].is_string());
+
+        let (_, pago_contracargo) = crear_orden_manual(router.clone(), &db).await;
+        let mut request = Request::post(format!(
+            "/api/v2/admin/pagos/{pago_contracargo}/contracargo"
+        ))
         .header("content-type", "application/json");
-    for (clave, valor) in headers_admin() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(
-            request
-                .body(Body::from(r#"{"monto_cents":5000,"motivo":"prueba"}"#))
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::OK);
-    let pago = json_de(response).await;
-    assert_eq!(pago["data"]["estado"], "reembolsado_parcial");
-    assert_eq!(pago["data"]["monto_reembolsado_cents"], 5000);
-
-    let mut request = Request::post(format!("/api/v2/admin/pagos/{pago_id}/conciliar"));
-    for (clave, valor) in headers_admin() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(request.body(Body::empty()).expect("request"))
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::OK);
-    let pago = json_de(response).await;
-    assert!(pago["data"]["conciliado_en"].is_string());
-
-    let (_, pago_contracargo) = crear_orden_manual(router.clone(), &db).await;
-    let mut request = Request::post(format!(
-        "/api/v2/admin/pagos/{pago_contracargo}/contracargo"
-    ))
-    .header("content-type", "application/json");
-    for (clave, valor) in headers_admin() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(
-            request
-                .body(Body::from(r#"{"monto_cents":10000,"motivo":"fraude"}"#))
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::OK);
-    let pago = json_de(response).await;
-    assert_eq!(pago["data"]["estado"], "contracargo");
+        for (clave, valor) in headers_admin() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(
+                request
+                    .body(Body::from(r#"{"monto_cents":10000,"motivo":"fraude"}"#))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let pago = json_de(response).await;
+        assert_eq!(pago["data"]["estado"], "contracargo");
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_procesar_un_webhook_de_pago_con_firma_hmac() {
-    use axum::body::Body;
-    use axum::http::{Request, StatusCode};
-    use hmac::{Hmac, KeyInit, Mac};
-    use sha2::Sha256;
-    use tower::ServiceExt;
+    __core_engine_en_contexto(async {
+        use axum::body::Body;
+        use axum::http::{Request, StatusCode};
+        use hmac::{Hmac, KeyInit, Mac};
+        use sha2::Sha256;
+        use tower::ServiceExt;
 
-    fn firma(secreto: &str, timestamp: &str, cuerpo: &[u8]) -> String {
-        let mut mac = Hmac::<Sha256>::new_from_slice(secreto.as_bytes()).expect("hmac");
-        mac.update(timestamp.as_bytes());
-        mac.update(b".");
-        mac.update(cuerpo);
-        hex::encode(mac.finalize().into_bytes())
-    }
+        fn firma(secreto: &str, timestamp: &str, cuerpo: &[u8]) -> String {
+            let mut mac = Hmac::<Sha256>::new_from_slice(secreto.as_bytes()).expect("hmac");
+            mac.update(timestamp.as_bytes());
+            mac.update(b".");
+            mac.update(cuerpo);
+            hex::encode(mac.finalize().into_bytes())
+        }
 
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let router = router_completo(Arc::clone(&db), 10).await;
-    let (order_id, pago_id) = crear_orden_manual(router.clone(), &db).await;
-    let timestamp = chrono::Utc::now().timestamp().to_string();
-    let cuerpo = format!(r#"{{"pago_id":"{pago_id}","estado":"confirmado"}}"#);
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let router = router_completo(Arc::clone(&db), 10).await;
+        let (order_id, pago_id) = crear_orden_manual(router.clone(), &db).await;
+        let timestamp = chrono::Utc::now().timestamp().to_string();
+        let cuerpo = format!(r#"{{"pago_id":"{pago_id}","estado":"confirmado"}}"#);
 
-    let request = Request::post("/internal/pagos/webhook")
-        .header("content-type", "application/json")
-        .header("x-internal-key", "clave-interna")
-        .header("x-webhook-timestamp", &timestamp)
-        .header("x-webhook-signature", "incorrecta");
-    let response = router
-        .clone()
-        .oneshot(request.body(Body::from(cuerpo.clone())).expect("request"))
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        let request = Request::post("/internal/pagos/webhook")
+            .header("content-type", "application/json")
+            .header("x-internal-key", "clave-interna")
+            .header("x-webhook-timestamp", &timestamp)
+            .header("x-webhook-signature", "incorrecta");
+        let response = router
+            .clone()
+            .oneshot(request.body(Body::from(cuerpo.clone())).expect("request"))
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
 
-    let firma = firma("webhook-secreto", &timestamp, cuerpo.as_bytes());
-    let request = Request::post("/internal/pagos/webhook")
-        .header("content-type", "application/json")
-        .header("x-internal-key", "clave-interna")
-        .header("x-webhook-timestamp", &timestamp)
-        .header("x-webhook-signature", firma);
-    let response = router
-        .clone()
-        .oneshot(request.body(Body::from(cuerpo)).expect("request"))
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::OK);
+        let firma = firma("webhook-secreto", &timestamp, cuerpo.as_bytes());
+        let request = Request::post("/internal/pagos/webhook")
+            .header("content-type", "application/json")
+            .header("x-internal-key", "clave-interna")
+            .header("x-webhook-timestamp", &timestamp)
+            .header("x-webhook-signature", firma);
+        let response = router
+            .clone()
+            .oneshot(request.body(Body::from(cuerpo)).expect("request"))
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
 
-    let mut request = Request::get(format!("/api/v2/orders/{order_id}"));
-    for (clave, valor) in headers_comprador() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .oneshot(request.body(Body::empty()).expect("request"))
-        .await
-        .expect("response");
-    let orden = json_de(response).await;
-    assert_eq!(orden["data"]["estado"], "pagada");
+        let mut request = Request::get(format!("/api/v2/orders/{order_id}"));
+        for (clave, valor) in headers_comprador() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .oneshot(request.body(Body::empty()).expect("request"))
+            .await
+            .expect("response");
+        let orden = json_de(response).await;
+        assert_eq!(orden["data"]["estado"], "pagada");
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_rechazar_confirmacion_manual_sin_reserva_de_stock_por_http() {
-    use axum::body::Body;
-    use axum::http::{Request, StatusCode};
-    use tower::ServiceExt;
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let router = router_completo(Arc::clone(&db), 10).await;
+    __core_engine_en_contexto(async {
+        use axum::body::Body;
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let router = router_completo(Arc::clone(&db), 10).await;
 
-    let (order_id, pago_id) = crear_orden_manual_sin_reserva(router.clone()).await;
-    let mut request = Request::post(format!("/api/v2/admin/pagos/{pago_id}/confirmar"));
-    for (clave, valor) in headers_admin() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(request.body(Body::empty()).expect("request"))
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::CONFLICT);
-    let error = json_de(response).await;
-    assert_eq!(error["codigo"], "STOCK_NO_RESERVADO");
-
-    let estado: (String, String) = sqlx::query_as(
-        "SELECT v.estado, p.estado
-           FROM orders.orden_vista v
-           JOIN orders.pagos p ON p.order_id = v.id
-          WHERE v.id = $1::uuid",
-    )
-    .bind(Uuid::parse_str(&order_id).expect("uuid"))
-    .fetch_one(db.pool())
-    .await
-    .expect("estado orden y pago");
-    assert_eq!(estado, ("creada".to_string(), "pendiente".to_string()));
-
-    sqlx::query(
-        "INSERT INTO orders.reservas_stock (order_id)
-         VALUES ($1::uuid) ON CONFLICT (order_id) DO NOTHING",
-    )
-    .bind(Uuid::parse_str(&order_id).expect("uuid"))
-    .execute(db.pool())
-    .await
-    .expect("marcador reserva");
-
-    let mut request = Request::post(format!("/api/v2/admin/pagos/{pago_id}/confirmar"));
-    for (clave, valor) in headers_admin() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(request.body(Body::empty()).expect("request"))
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::OK);
-    let pago = json_de(response).await;
-    assert_eq!(pago["data"]["estado"], "confirmado");
-    let estado: String =
-        sqlx::query_scalar("SELECT estado FROM orders.orden_vista WHERE id = $1::uuid")
-            .bind(Uuid::parse_str(&order_id).expect("uuid"))
-            .fetch_one(db.pool())
+        let (order_id, pago_id) = crear_orden_manual_sin_reserva(router.clone()).await;
+        let mut request = Request::post(format!("/api/v2/admin/pagos/{pago_id}/confirmar"));
+        for (clave, valor) in headers_admin() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(request.body(Body::empty()).expect("request"))
             .await
-            .expect("estado orden");
-    assert_eq!(estado, "pagada");
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        let error = json_de(response).await;
+        assert_eq!(error["codigo"], "STOCK_NO_RESERVADO");
+
+        let estado: (String, String) = sqlx::query_as(
+            "SELECT v.estado, p.estado
+               FROM orders.orden_vista v
+               JOIN orders.pagos p ON p.order_id = v.id
+              WHERE v.id = $1::uuid",
+        )
+        .bind(Uuid::parse_str(&order_id).expect("uuid"))
+        .fetch_one(db.pool())
+        .await
+        .expect("estado orden y pago");
+        assert_eq!(estado, ("creada".to_string(), "pendiente".to_string()));
+
+        sqlx::query(
+            "INSERT INTO orders.reservas_stock (order_id)
+             VALUES ($1::uuid) ON CONFLICT (order_id) DO NOTHING",
+        )
+        .bind(Uuid::parse_str(&order_id).expect("uuid"))
+        .execute(db.pool())
+        .await
+        .expect("marcador reserva");
+
+        let mut request = Request::post(format!("/api/v2/admin/pagos/{pago_id}/confirmar"));
+        for (clave, valor) in headers_admin() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(request.body(Body::empty()).expect("request"))
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let pago = json_de(response).await;
+        assert_eq!(pago["data"]["estado"], "confirmado");
+        let estado: String =
+            sqlx::query_scalar("SELECT estado FROM orders.orden_vista WHERE id = $1::uuid")
+                .bind(Uuid::parse_str(&order_id).expect("uuid"))
+                .fetch_one(db.pool())
+                .await
+                .expect("estado orden");
+        assert_eq!(estado, "pagada");
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_leer_y_validar_la_matriz_de_tipos_de_orden() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let tipos = TiposOrden::nueva(Arc::clone(&db));
-    let lista = tipos.listar().await.expect("tipos");
-    assert!(lista.iter().any(|tipo| tipo.codigo == "compra"));
-    assert!(lista.iter().any(|tipo| tipo.codigo == "cotizacion"));
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let tipos = TiposOrden::nueva(Arc::clone(&db));
+        let lista = tipos.listar().await.expect("tipos");
+        assert!(lista.iter().any(|tipo| tipo.codigo == "compra"));
+        assert!(lista.iter().any(|tipo| tipo.codigo == "cotizacion"));
 
-    tipos
-        .validar("compra", "pagada", "en_preparacion")
-        .await
-        .expect("transicion valida");
-    let error = tipos
-        .validar("compra", "creada", "entregada")
-        .await
-        .expect_err("transicion invalida");
-    assert_eq!(error.codigo, "TRANSICION_INVALIDA");
-    let error = tipos
-        .validar("no_existe", "creada", "pagada")
-        .await
-        .expect_err("tipo invalido");
-    assert_eq!(error.codigo, "TIPO_ORDEN_INVALIDO");
+        tipos
+            .validar("compra", "pagada", "en_preparacion")
+            .await
+            .expect("transicion valida");
+        let error = tipos
+            .validar("compra", "creada", "entregada")
+            .await
+            .expect_err("transicion invalida");
+        assert_eq!(error.codigo, "TRANSICION_INVALIDA");
+        let error = tipos
+            .validar("no_existe", "creada", "pagada")
+            .await
+            .expect_err("tipo invalido");
+        assert_eq!(error.codigo, "TIPO_ORDEN_INVALIDO");
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_aceptar_un_tipo_de_orden_creado_por_configuracion() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra(Arc::clone(&db), 10);
-    sqlx::query(
-        "INSERT INTO orders.tipos_orden (codigo, nombre)
-         VALUES ('devolucion_express', 'Devolucion express')
-         ON CONFLICT (codigo) DO NOTHING",
-    )
-    .execute(db.pool())
-    .await
-    .expect("tipo");
-    sqlx::query(
-        "INSERT INTO orders.transiciones_orden (tipo_codigo, desde, hasta)
-         VALUES ('devolucion_express', 'creada', 'pagada')
-         ON CONFLICT DO NOTHING",
-    )
-    .execute(db.pool())
-    .await
-    .expect("transicion");
-
-    let orden = checkout
-        .ejecutar(
-            &ComandoCrear {
-                tipo_orden: "devolucion_express".to_string(),
-                ..compra(1)
-            },
-            COMPRADOR,
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra(Arc::clone(&db), 10);
+        sqlx::query(
+            "INSERT INTO orders.tipos_orden (codigo, nombre)
+             VALUES ('devolucion_express', 'Devolucion express')
+             ON CONFLICT (codigo) DO NOTHING",
         )
+        .execute(db.pool())
         .await
-        .expect("orden");
-    assert_eq!(orden.tipo_orden, "devolucion_express");
-    checkout
-        .transicionar(&orden.id, "pagada", Some("config"), Some("test"), None)
+        .expect("tipo");
+        sqlx::query(
+            "INSERT INTO orders.transiciones_orden (tipo_codigo, desde, hasta)
+             VALUES ('devolucion_express', 'creada', 'pagada')
+             ON CONFLICT DO NOTHING",
+        )
+        .execute(db.pool())
         .await
-        .expect("transicion configurada");
+        .expect("transicion");
+
+        let orden = checkout
+            .ejecutar(
+                &ComandoCrear {
+                    tipo_orden: "devolucion_express".to_string(),
+                    ..compra(1)
+                },
+                COMPRADOR,
+            )
+            .await
+            .expect("orden");
+        assert_eq!(orden.tipo_orden, "devolucion_express");
+        checkout
+            .transicionar(&orden.id, "pagada", Some("config"), Some("test"), None)
+            .await
+            .expect("transicion configurada");
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_gestionar_tipos_y_transiciones_por_admin() {
-    use axum::body::Body;
-    use axum::http::{Request, StatusCode};
-    use tower::ServiceExt;
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let router = router_completo(Arc::clone(&db), 10).await;
+    __core_engine_en_contexto(async {
+        use axum::body::Body;
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let router = router_completo(Arc::clone(&db), 10).await;
 
-    let mut request =
-        Request::post("/api/v2/admin/tipos-orden").header("content-type", "application/json");
-    for (clave, valor) in headers_admin() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(
-            request
-                .body(Body::from(
-                    r#"{"codigo":"reparto_express","nombre":"Reparto express"}"#,
-                ))
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::CREATED);
+        let mut request =
+            Request::post("/api/v2/admin/tipos-orden").header("content-type", "application/json");
+        for (clave, valor) in headers_admin() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(
+                request
+                    .body(Body::from(
+                        r#"{"codigo":"reparto_express","nombre":"Reparto express"}"#,
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::CREATED);
 
-    let mut request = Request::post("/api/v2/admin/tipos-orden/reparto_express/transiciones")
-        .header("content-type", "application/json");
-    for (clave, valor) in headers_admin() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(
-            request
-                .body(Body::from(r#"{"desde":"creada","hasta":"pagada"}"#))
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::CREATED);
+        let mut request = Request::post("/api/v2/admin/tipos-orden/reparto_express/transiciones")
+            .header("content-type", "application/json");
+        for (clave, valor) in headers_admin() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(
+                request
+                    .body(Body::from(r#"{"desde":"creada","hasta":"pagada"}"#))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::CREATED);
 
-    let mut request = Request::get("/api/v2/admin/tipos-orden/reparto_express");
-    for (clave, valor) in headers_admin() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(request.body(Body::empty()).expect("request"))
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::OK);
-    let detalle = json_de(response).await;
-    assert_eq!(detalle["data"]["tipo"]["codigo"], "reparto_express");
-    assert_eq!(detalle["data"]["transiciones"].as_array().unwrap().len(), 1);
+        let mut request = Request::get("/api/v2/admin/tipos-orden/reparto_express");
+        for (clave, valor) in headers_admin() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(request.body(Body::empty()).expect("request"))
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let detalle = json_de(response).await;
+        assert_eq!(detalle["data"]["tipo"]["codigo"], "reparto_express");
+        assert_eq!(detalle["data"]["transiciones"].as_array().unwrap().len(), 1);
 
-    let mut request =
-        Request::post("/api/v2/admin/tipos-orden").header("content-type", "application/json");
-    for (clave, valor) in headers_comprador() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(
-            request
-                .body(Body::from(r#"{"codigo":"otro","nombre":"Otro"}"#))
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        let mut request =
+            Request::post("/api/v2/admin/tipos-orden").header("content-type", "application/json");
+        for (clave, valor) in headers_comprador() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(
+                request
+                    .body(Body::from(r#"{"codigo":"otro","nombre":"Otro"}"#))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
 
-    let mut request =
-        Request::delete("/api/v2/admin/tipos-orden/reparto_express/transiciones/creada/pagada");
-    for (clave, valor) in headers_admin() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .oneshot(request.body(Body::empty()).expect("request"))
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        let mut request =
+            Request::delete("/api/v2/admin/tipos-orden/reparto_express/transiciones/creada/pagada");
+        for (clave, valor) in headers_admin() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .oneshot(request.body(Body::empty()).expect("request"))
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_gestionar_fulfillments_por_admin() {
-    use axum::body::Body;
-    use axum::http::{Request, StatusCode};
-    use tower::ServiceExt;
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let router = router_completo(Arc::clone(&db), 10).await;
+    __core_engine_en_contexto(async {
+        use axum::body::Body;
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let router = router_completo(Arc::clone(&db), 10).await;
 
-    let mut request = Request::get("/api/v2/orders/fulfillments");
-    for (clave, valor) in headers_comprador() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(request.body(Body::empty()).expect("request"))
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::OK);
-    let listado = json_de(response).await;
-    let codigos: Vec<&str> = listado["data"]
-        .as_array()
-        .expect("fulfillments")
-        .iter()
-        .filter_map(|fulfillment| fulfillment["codigo"].as_str())
-        .collect();
-    assert!(codigos.contains(&"delivery"));
-    assert!(codigos.contains(&"digital"));
+        let mut request = Request::get("/api/v2/orders/fulfillments");
+        for (clave, valor) in headers_comprador() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(request.body(Body::empty()).expect("request"))
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let listado = json_de(response).await;
+        let codigos: Vec<&str> = listado["data"]
+            .as_array()
+            .expect("fulfillments")
+            .iter()
+            .filter_map(|fulfillment| fulfillment["codigo"].as_str())
+            .collect();
+        assert!(codigos.contains(&"delivery"));
+        assert!(codigos.contains(&"digital"));
 
-    let mut request =
-        Request::post("/api/v2/admin/fulfillments").header("content-type", "application/json");
-    for (clave, valor) in headers_admin() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(
-            request
-                .body(Body::from(
-                    r#"{"codigo":"retiro_tienda","nombre":"Retiro en tienda"}"#,
-                ))
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::CREATED);
+        let mut request =
+            Request::post("/api/v2/admin/fulfillments").header("content-type", "application/json");
+        for (clave, valor) in headers_admin() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(
+                request
+                    .body(Body::from(
+                        r#"{"codigo":"retiro_tienda","nombre":"Retiro en tienda"}"#,
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::CREATED);
 
-    let mut request =
-        Request::post("/api/v2/admin/fulfillments").header("content-type", "application/json");
-    for (clave, valor) in headers_comprador() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(
-            request
-                .body(Body::from(r#"{"codigo":"otro","nombre":"Otro"}"#))
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        let mut request =
+            Request::post("/api/v2/admin/fulfillments").header("content-type", "application/json");
+        for (clave, valor) in headers_comprador() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(
+                request
+                    .body(Body::from(r#"{"codigo":"otro","nombre":"Otro"}"#))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
 
-    let mut request = Request::patch("/api/v2/admin/fulfillments/retiro_tienda")
-        .header("content-type", "application/json");
-    for (clave, valor) in headers_admin() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .oneshot(
-            request
-                .body(Body::from(r#"{"activo":false}"#))
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::OK);
-    let actualizado = json_de(response).await;
-    assert_eq!(actualizado["data"]["activo"], false);
+        let mut request = Request::patch("/api/v2/admin/fulfillments/retiro_tienda")
+            .header("content-type", "application/json");
+        for (clave, valor) in headers_admin() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .oneshot(
+                request
+                    .body(Body::from(r#"{"activo":false}"#))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let actualizado = json_de(response).await;
+        assert_eq!(actualizado["data"]["activo"], false);
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_validar_el_fulfillment_contra_el_registro() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra(Arc::clone(&db), 10);
-    sqlx::query(
-        "INSERT INTO orders.fulfillments (codigo, nombre)
-         VALUES ('retiro_tienda', 'Retiro en tienda')
-         ON CONFLICT (codigo) DO NOTHING",
-    )
-    .execute(db.pool())
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra(Arc::clone(&db), 10);
+        sqlx::query(
+            "INSERT INTO orders.fulfillments (codigo, nombre)
+             VALUES ('retiro_tienda', 'Retiro en tienda')
+             ON CONFLICT (codigo) DO NOTHING",
+        )
+        .execute(db.pool())
+        .await
+        .expect("fulfillment");
+
+        let orden = checkout
+            .ejecutar(
+                &ComandoCrear {
+                    items: Some(vec![LineaEntrada {
+                        oferta_id: OFERTA.to_string(),
+                        cantidad: 1,
+                        fulfillment: Some("retiro_tienda".to_string()),
+                        fulfillment_config: None,
+                        ubicacion_id: None,
+                        impuesto_codigo: None,
+                    }]),
+                    ..compra(1)
+                },
+                COMPRADOR,
+            )
+            .await
+            .expect("orden con fulfillment configurado");
+        assert_eq!(orden.items[0].fulfillment.as_deref(), Some("retiro_tienda"));
+
+        let error = checkout
+            .ejecutar(
+                &ComandoCrear {
+                    items: Some(vec![LineaEntrada {
+                        oferta_id: OFERTA.to_string(),
+                        cantidad: 1,
+                        fulfillment: Some("no_existe".to_string()),
+                        fulfillment_config: None,
+                        ubicacion_id: None,
+                        impuesto_codigo: None,
+                    }]),
+                    ..compra(1)
+                },
+                COMPRADOR,
+            )
+            .await
+            .expect_err("fulfillment invalido");
+        assert_eq!(error.codigo, "FULFILLMENT_INVALIDO");
+    })
     .await
-    .expect("fulfillment");
-
-    let orden = checkout
-        .ejecutar(
-            &ComandoCrear {
-                items: Some(vec![LineaEntrada {
-                    oferta_id: OFERTA.to_string(),
-                    cantidad: 1,
-                    fulfillment: Some("retiro_tienda".to_string()),
-                    fulfillment_config: None,
-                    ubicacion_id: None,
-                    impuesto_codigo: None,
-                }]),
-                ..compra(1)
-            },
-            COMPRADOR,
-        )
-        .await
-        .expect("orden con fulfillment configurado");
-    assert_eq!(orden.items[0].fulfillment.as_deref(), Some("retiro_tienda"));
-
-    let error = checkout
-        .ejecutar(
-            &ComandoCrear {
-                items: Some(vec![LineaEntrada {
-                    oferta_id: OFERTA.to_string(),
-                    cantidad: 1,
-                    fulfillment: Some("no_existe".to_string()),
-                    fulfillment_config: None,
-                    ubicacion_id: None,
-                    impuesto_codigo: None,
-                }]),
-                ..compra(1)
-            },
-            COMPRADOR,
-        )
-        .await
-        .expect_err("fulfillment invalido");
-    assert_eq!(error.codigo, "FULFILLMENT_INVALIDO");
 }
 
 #[tokio::test]
 async fn debe_convertir_con_moneda_pago_explicita() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra_con(Arc::clone(&db), 10, Some(36.5));
-    let orden = checkout
-        .ejecutar(
-            &ComandoCrear {
-                moneda_pago: Some("USD".to_string()),
-                ..compra_con_metodo(1, "simulado")
-            },
-            COMPRADOR,
-        )
-        .await
-        .expect("orden convertida");
-    assert_eq!(orden.moneda, "NIO");
-    assert_eq!(orden.total_cents, 10_000);
-
-    let (moneda, monto): (String, i32) =
-        sqlx::query_as("SELECT moneda, monto_cents FROM orders.pagos WHERE order_id = $1::uuid")
-            .bind(Uuid::parse_str(&orden.id).expect("uuid"))
-            .fetch_one(db.pool())
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra_con(Arc::clone(&db), 10, Some(36.5));
+        let orden = checkout
+            .ejecutar(
+                &ComandoCrear {
+                    moneda_pago: Some("USD".to_string()),
+                    ..compra_con_metodo(1, "simulado")
+                },
+                COMPRADOR,
+            )
             .await
-            .expect("pago");
-    assert_eq!(moneda, "USD");
-    assert_eq!(monto, 365_000);
+            .expect("orden convertida");
+        assert_eq!(orden.moneda, "NIO");
+        assert_eq!(orden.total_cents, 10_000);
 
-    let payload: Value = sqlx::query_scalar(
-        "SELECT payload FROM orders.outbox WHERE tipo = 'order.created' LIMIT 1",
-    )
-    .fetch_one(db.pool())
-    .await
-    .expect("outbox");
-    assert_eq!(payload["data"]["moneda_pago"], "USD");
-    assert_eq!(payload["data"]["total_pagado_cents"], 365_000);
-
-    let (sin_tasa, _, _) = infra(Arc::clone(&db), 10);
-    let error = sin_tasa
-        .ejecutar(
-            &ComandoCrear {
-                moneda_pago: Some("USD".to_string()),
-                ..compra_con_metodo(1, "simulado")
-            },
-            COMPRADOR,
+        let (moneda, monto): (String, i32) = sqlx::query_as(
+            "SELECT moneda, monto_cents FROM orders.pagos WHERE order_id = $1::uuid",
         )
+        .bind(Uuid::parse_str(&orden.id).expect("uuid"))
+        .fetch_one(db.pool())
         .await
-        .expect_err("sin tasa");
-    assert_eq!(error.codigo, "TIPO_CAMBIO_NO_DISPONIBLE");
+        .expect("pago");
+        assert_eq!(moneda, "USD");
+        assert_eq!(monto, 365_000);
+
+        let payload: Value = sqlx::query_scalar(
+            "SELECT payload FROM orders.outbox WHERE tipo = 'order.created' LIMIT 1",
+        )
+        .fetch_one(db.pool())
+        .await
+        .expect("outbox");
+        assert_eq!(payload["data"]["moneda_pago"], "USD");
+        assert_eq!(payload["data"]["total_pagado_cents"], 365_000);
+
+        let (sin_tasa, _, _) = infra(Arc::clone(&db), 10);
+        let error = sin_tasa
+            .ejecutar(
+                &ComandoCrear {
+                    moneda_pago: Some("USD".to_string()),
+                    ..compra_con_metodo(1, "simulado")
+                },
+                COMPRADOR,
+            )
+            .await
+            .expect_err("sin tasa");
+        assert_eq!(error.codigo, "TIPO_CAMBIO_NO_DISPONIBLE");
+    })
+    .await
 }
 
 async fn crear_parte(db: &Db, empresa: &str, nombre: &str) -> String {
@@ -3982,129 +4166,135 @@ async fn crear_parte(db: &Db, empresa: &str, nombre: &str) -> String {
 
 #[tokio::test]
 async fn debe_acumular_puntos_una_sola_vez_por_orden() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let fidelizacion = Fidelizacion::nueva(Arc::clone(&db));
-    let parte = crear_parte(&db, EMPRESA, "Cliente fiel").await;
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let fidelizacion = Fidelizacion::nueva(Arc::clone(&db));
+        let parte = crear_parte(&db, EMPRESA, "Cliente fiel").await;
 
-    let programa = fidelizacion
-        .guardar_programa(
-            EMPRESA,
-            &json!({"nombre": "Puntos TechFix", "puntos_por_unidad": 2}),
-        )
-        .await
-        .expect("programa");
-    assert_eq!(programa.puntos_por_unidad, 2);
-    assert!(programa.activo);
+        let programa = fidelizacion
+            .guardar_programa(
+                EMPRESA,
+                &json!({"nombre": "Puntos TechFix", "puntos_por_unidad": 2}),
+            )
+            .await
+            .expect("programa");
+        assert_eq!(programa.puntos_por_unidad, 2);
+        assert!(programa.activo);
 
-    let tarjeta = fidelizacion
-        .crear_tarjeta(EMPRESA, &json!({"parte_id": parte}))
-        .await
-        .expect("tarjeta");
-    assert_eq!(tarjeta.puntos, 0);
-    assert!(tarjeta.codigo.starts_with("FID-"));
-    assert_eq!(tarjeta.parte_nombre, "Cliente fiel");
+        let tarjeta = fidelizacion
+            .crear_tarjeta(EMPRESA, &json!({"parte_id": parte}))
+            .await
+            .expect("tarjeta");
+        assert_eq!(tarjeta.puntos, 0);
+        assert!(tarjeta.codigo.starts_with("FID-"));
+        assert_eq!(tarjeta.parte_nombre, "Cliente fiel");
 
-    let orden = Uuid::new_v4().to_string();
-    let movimiento = fidelizacion
-        .acumular_por_orden(EMPRESA, &parte, &orden, 5_000)
-        .await
-        .expect("acumulacion")
-        .expect("movimiento");
-    assert_eq!(movimiento.puntos, 100);
-    assert_eq!(movimiento.saldo_tras, 100);
+        let orden = Uuid::new_v4().to_string();
+        let movimiento = fidelizacion
+            .acumular_por_orden(EMPRESA, &parte, &orden, 5_000)
+            .await
+            .expect("acumulacion")
+            .expect("movimiento");
+        assert_eq!(movimiento.puntos, 100);
+        assert_eq!(movimiento.saldo_tras, 100);
 
-    // Reintento de la misma orden: idempotente, no vuelve a sumar.
-    assert!(fidelizacion
-        .acumular_por_orden(EMPRESA, &parte, &orden, 5_000)
-        .await
-        .expect("reintento")
-        .is_none());
-    let tarjeta = fidelizacion
-        .obtener_tarjeta(EMPRESA, &tarjeta.id)
-        .await
-        .expect("tarjeta");
-    assert_eq!(tarjeta.puntos, 100);
+        // Reintento de la misma orden: idempotente, no vuelve a sumar.
+        assert!(fidelizacion
+            .acumular_por_orden(EMPRESA, &parte, &orden, 5_000)
+            .await
+            .expect("reintento")
+            .is_none());
+        let tarjeta = fidelizacion
+            .obtener_tarjeta(EMPRESA, &tarjeta.id)
+            .await
+            .expect("tarjeta");
+        assert_eq!(tarjeta.puntos, 100);
 
-    let movimientos = fidelizacion
-        .listar_movimientos(EMPRESA, &tarjeta.id, 10)
-        .await
-        .expect("movimientos");
-    assert_eq!(movimientos.len(), 1);
-    assert_eq!(movimientos[0].tipo, "acumulacion");
+        let movimientos = fidelizacion
+            .listar_movimientos(EMPRESA, &tarjeta.id, 10)
+            .await
+            .expect("movimientos");
+        assert_eq!(movimientos.len(), 1);
+        assert_eq!(movimientos[0].tipo, "acumulacion");
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_canjear_recompensa_y_respetar_saldo_y_stock() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let fidelizacion = Fidelizacion::nueva(Arc::clone(&db));
-    let parte = crear_parte(&db, EMPRESA, "Cliente canje").await;
-    fidelizacion
-        .guardar_programa(
-            EMPRESA,
-            &json!({"nombre": "Canjes", "puntos_por_unidad": 1}),
-        )
-        .await
-        .expect("programa");
-    let tarjeta = fidelizacion
-        .crear_tarjeta(EMPRESA, &json!({"parte_id": parte, "codigo": "FID-CANJE1"}))
-        .await
-        .expect("tarjeta");
-    fidelizacion
-        .ajustar(
-            EMPRESA,
-            &tarjeta.id,
-            &json!({"puntos": 300, "descripcion": "Carga inicial"}),
-            VENDEDOR,
-        )
-        .await
-        .expect("ajuste");
-    let recompensa = fidelizacion
-        .crear_recompensa(
-            EMPRESA,
-            &json!({"codigo": "cafe", "nombre": "Café gratis", "puntos": 250, "stock": 2}),
-        )
-        .await
-        .expect("recompensa");
-    assert_eq!(recompensa.stock, Some(2));
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let fidelizacion = Fidelizacion::nueva(Arc::clone(&db));
+        let parte = crear_parte(&db, EMPRESA, "Cliente canje").await;
+        fidelizacion
+            .guardar_programa(
+                EMPRESA,
+                &json!({"nombre": "Canjes", "puntos_por_unidad": 1}),
+            )
+            .await
+            .expect("programa");
+        let tarjeta = fidelizacion
+            .crear_tarjeta(EMPRESA, &json!({"parte_id": parte, "codigo": "FID-CANJE1"}))
+            .await
+            .expect("tarjeta");
+        fidelizacion
+            .ajustar(
+                EMPRESA,
+                &tarjeta.id,
+                &json!({"puntos": 300, "descripcion": "Carga inicial"}),
+                VENDEDOR,
+            )
+            .await
+            .expect("ajuste");
+        let recompensa = fidelizacion
+            .crear_recompensa(
+                EMPRESA,
+                &json!({"codigo": "cafe", "nombre": "Café gratis", "puntos": 250, "stock": 2}),
+            )
+            .await
+            .expect("recompensa");
+        assert_eq!(recompensa.stock, Some(2));
 
-    let canje = fidelizacion
-        .canjear(
-            EMPRESA,
-            &json!({"codigo_tarjeta": "FID-CANJE1", "recompensa_codigo": "cafe"}),
-            VENDEDOR,
-        )
-        .await
-        .expect("canje");
-    assert_eq!(canje.puntos, 250);
-    assert_eq!(canje.estado, "confirmado");
-    let tarjeta = fidelizacion
-        .obtener_tarjeta(EMPRESA, &tarjeta.id)
-        .await
-        .expect("tarjeta");
-    assert_eq!(tarjeta.puntos, 50);
-    let recompensas = fidelizacion
-        .listar_recompensas(EMPRESA)
-        .await
-        .expect("recompensas");
-    assert_eq!(recompensas[0].stock, Some(1));
+        let canje = fidelizacion
+            .canjear(
+                EMPRESA,
+                &json!({"codigo_tarjeta": "FID-CANJE1", "recompensa_codigo": "cafe"}),
+                VENDEDOR,
+            )
+            .await
+            .expect("canje");
+        assert_eq!(canje.puntos, 250);
+        assert_eq!(canje.estado, "confirmado");
+        let tarjeta = fidelizacion
+            .obtener_tarjeta(EMPRESA, &tarjeta.id)
+            .await
+            .expect("tarjeta");
+        assert_eq!(tarjeta.puntos, 50);
+        let recompensas = fidelizacion
+            .listar_recompensas(EMPRESA)
+            .await
+            .expect("recompensas");
+        assert_eq!(recompensas[0].stock, Some(1));
 
-    let error = fidelizacion
-        .canjear(
-            EMPRESA,
-            &json!({"codigo_tarjeta": "FID-CANJE1", "recompensa_codigo": "cafe"}),
-            VENDEDOR,
-        )
-        .await
-        .expect_err("saldo insuficiente");
-    assert_eq!(error.codigo, "PUNTOS_INSUFICIENTES");
+        let error = fidelizacion
+            .canjear(
+                EMPRESA,
+                &json!({"codigo_tarjeta": "FID-CANJE1", "recompensa_codigo": "cafe"}),
+                VENDEDOR,
+            )
+            .await
+            .expect_err("saldo insuficiente");
+        assert_eq!(error.codigo, "PUNTOS_INSUFICIENTES");
 
-    let error = fidelizacion
-        .ajustar(EMPRESA, &tarjeta.id, &json!({"puntos": -1000}), VENDEDOR)
-        .await
-        .expect_err("saldo negativo");
-    assert_eq!(error.codigo, "PUNTOS_INSUFICIENTES");
+        let error = fidelizacion
+            .ajustar(EMPRESA, &tarjeta.id, &json!({"puntos": -1000}), VENDEDOR)
+            .await
+            .expect_err("saldo negativo");
+        assert_eq!(error.codigo, "PUNTOS_INSUFICIENTES");
+    })
+    .await
 }
 
 fn headers_empresario() -> [(&'static str, &'static str); 3] {
@@ -4117,621 +4307,668 @@ fn headers_empresario() -> [(&'static str, &'static str); 3] {
 
 #[tokio::test]
 async fn debe_exponer_fidelizacion_solo_con_la_capacidad_activa() {
-    use axum::body::Body;
-    use axum::http::{Request, StatusCode};
-    use tower::ServiceExt;
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let parte = crear_parte(&db, EMPRESA, "Cliente HTTP").await;
-    let router = router_completo(Arc::clone(&db), 10).await;
+    __core_engine_en_contexto(async {
+        use axum::body::Body;
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let parte = crear_parte(&db, EMPRESA, "Cliente HTTP").await;
+        let router = router_completo(Arc::clone(&db), 10).await;
 
-    let mut request =
-        Request::put("/api/v2/fidelizacion/programa").header("content-type", "application/json");
-    for (clave, valor) in headers_empresario() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(
-            request
-                .body(Body::from(
-                    json!({"nombre": "Programa HTTP", "puntos_por_unidad": 3}).to_string(),
-                ))
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::OK);
-    let programa = json_de(response).await;
-    assert_eq!(programa["data"]["puntos_por_unidad"], 3);
+        let mut request = Request::put("/api/v2/fidelizacion/programa")
+            .header("content-type", "application/json");
+        for (clave, valor) in headers_empresario() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(
+                request
+                    .body(Body::from(
+                        json!({"nombre": "Programa HTTP", "puntos_por_unidad": 3}).to_string(),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let programa = json_de(response).await;
+        assert_eq!(programa["data"]["puntos_por_unidad"], 3);
 
-    let mut request =
-        Request::post("/api/v2/fidelizacion/tarjetas").header("content-type", "application/json");
-    for (clave, valor) in headers_empresario() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(
-            request
-                .body(Body::from(json!({"parte_id": parte}).to_string()))
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::CREATED);
-    let tarjeta = json_de(response).await;
-    assert_eq!(tarjeta["data"]["puntos"], 0);
+        let mut request = Request::post("/api/v2/fidelizacion/tarjetas")
+            .header("content-type", "application/json");
+        for (clave, valor) in headers_empresario() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(
+                request
+                    .body(Body::from(json!({"parte_id": parte}).to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let tarjeta = json_de(response).await;
+        assert_eq!(tarjeta["data"]["puntos"], 0);
 
-    let mut request = Request::get("/api/v2/fidelizacion/tarjetas");
-    for (clave, valor) in headers_empresario() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(request.body(Body::empty()).expect("request"))
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::OK);
-    let listado = json_de(response).await;
-    assert_eq!(listado["data"].as_array().expect("tarjetas").len(), 1);
+        let mut request = Request::get("/api/v2/fidelizacion/tarjetas");
+        for (clave, valor) in headers_empresario() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(request.body(Body::empty()).expect("request"))
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let listado = json_de(response).await;
+        assert_eq!(listado["data"].as_array().expect("tarjetas").len(), 1);
 
-    // Otra empresa del tenant no tiene la capacidad activa.
-    let mut request = Request::get("/api/v2/fidelizacion/tarjetas");
-    request = request.header("x-user-id", "77777777-7777-4777-8777-777777777777");
-    request = request.header("x-user-rol", "empresario");
-    request = request.header("x-tenant", Uuid::new_v4().to_string());
-    let response = router
-        .oneshot(request.body(Body::empty()).expect("request"))
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::FORBIDDEN);
-    let error = json_de(response).await;
-    assert_eq!(error["codigo"], "CAPACIDAD_NO_ACTIVA");
+        // Otra empresa del tenant no tiene la capacidad activa.
+        let mut request = Request::get("/api/v2/fidelizacion/tarjetas");
+        request = request.header("x-user-id", "77777777-7777-4777-8777-777777777777");
+        request = request.header("x-user-rol", "empresario");
+        request = request.header("x-tenant", Uuid::new_v4().to_string());
+        let response = router
+            .oneshot(request.body(Body::empty()).expect("request"))
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        let error = json_de(response).await;
+        assert_eq!(error["codigo"], "CAPACIDAD_NO_ACTIVA");
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_acumular_puntos_al_pagar_la_orden() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra(Arc::clone(&db), 10);
-    let fidelizacion = Fidelizacion::nueva(Arc::clone(&db));
-    let parte = crear_parte(&db, EMPRESA, "Cliente checkout").await;
-    fidelizacion
-        .guardar_programa(
-            EMPRESA,
-            &json!({"nombre": "Puntos checkout", "puntos_por_unidad": 1}),
-        )
-        .await
-        .expect("programa");
-    let tarjeta = fidelizacion
-        .crear_tarjeta(EMPRESA, &json!({"parte_id": parte}))
-        .await
-        .expect("tarjeta");
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra(Arc::clone(&db), 10);
+        let fidelizacion = Fidelizacion::nueva(Arc::clone(&db));
+        let parte = crear_parte(&db, EMPRESA, "Cliente checkout").await;
+        fidelizacion
+            .guardar_programa(
+                EMPRESA,
+                &json!({"nombre": "Puntos checkout", "puntos_por_unidad": 1}),
+            )
+            .await
+            .expect("programa");
+        let tarjeta = fidelizacion
+            .crear_tarjeta(EMPRESA, &json!({"parte_id": parte}))
+            .await
+            .expect("tarjeta");
 
-    let comando = ComandoCrear {
-        cliente_parte_id: Some(parte),
-        ..compra(1)
-    };
-    let orden = checkout.ejecutar(&comando, COMPRADOR).await.expect("orden");
-    let vista = checkout
-        .transicionar(&orden.id, "pagada", Some("pago_confirmado"), None, None)
-        .await
-        .expect("pagada");
-    assert_eq!(vista.estado, "pagada");
+        let comando = ComandoCrear {
+            cliente_parte_id: Some(parte),
+            ..compra(1)
+        };
+        let orden = checkout.ejecutar(&comando, COMPRADOR).await.expect("orden");
+        let vista = checkout
+            .transicionar(&orden.id, "pagada", Some("pago_confirmado"), None, None)
+            .await
+            .expect("pagada");
+        assert_eq!(vista.estado, "pagada");
 
-    let tarjeta = fidelizacion
-        .obtener_tarjeta(EMPRESA, &tarjeta.id)
-        .await
-        .expect("tarjeta");
-    assert_eq!(tarjeta.puntos, 100);
-    let movimientos = fidelizacion
-        .listar_movimientos(EMPRESA, &tarjeta.id, 10)
-        .await
-        .expect("movimientos");
-    assert_eq!(movimientos.len(), 1);
-    assert_eq!(movimientos[0].order_id.as_deref(), Some(orden.id.as_str()));
+        let tarjeta = fidelizacion
+            .obtener_tarjeta(EMPRESA, &tarjeta.id)
+            .await
+            .expect("tarjeta");
+        assert_eq!(tarjeta.puntos, 100);
+        let movimientos = fidelizacion
+            .listar_movimientos(EMPRESA, &tarjeta.id, 10)
+            .await
+            .expect("movimientos");
+        assert_eq!(movimientos.len(), 1);
+        assert_eq!(movimientos[0].order_id.as_deref(), Some(orden.id.as_str()));
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_exponer_mis_tarjetas_al_comprador() {
-    use axum::body::Body;
-    use axum::http::{Request, StatusCode};
-    use tower::ServiceExt;
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra(Arc::clone(&db), 10);
-    let fidelizacion = Fidelizacion::nueva(Arc::clone(&db));
-    let parte = crear_parte(&db, EMPRESA, "Comprador con tarjeta").await;
-    fidelizacion
-        .guardar_programa(
-            EMPRESA,
-            &json!({"nombre": "Puntos comprador", "puntos_por_unidad": 2}),
-        )
-        .await
-        .expect("programa");
-    let tarjeta = fidelizacion
-        .crear_tarjeta(EMPRESA, &json!({"parte_id": parte}))
-        .await
-        .expect("tarjeta");
-    let comando = ComandoCrear {
-        cliente_parte_id: Some(parte),
-        ..compra(1)
-    };
-    let orden = checkout.ejecutar(&comando, COMPRADOR).await.expect("orden");
-    checkout
-        .transicionar(&orden.id, "pagada", Some("pago_confirmado"), None, None)
-        .await
-        .expect("pagada");
+    __core_engine_en_contexto(async {
+        use axum::body::Body;
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra(Arc::clone(&db), 10);
+        let fidelizacion = Fidelizacion::nueva(Arc::clone(&db));
+        let parte = crear_parte(&db, EMPRESA, "Comprador con tarjeta").await;
+        fidelizacion
+            .guardar_programa(
+                EMPRESA,
+                &json!({"nombre": "Puntos comprador", "puntos_por_unidad": 2}),
+            )
+            .await
+            .expect("programa");
+        let tarjeta = fidelizacion
+            .crear_tarjeta(EMPRESA, &json!({"parte_id": parte}))
+            .await
+            .expect("tarjeta");
+        let comando = ComandoCrear {
+            cliente_parte_id: Some(parte),
+            ..compra(1)
+        };
+        let orden = checkout.ejecutar(&comando, COMPRADOR).await.expect("orden");
+        checkout
+            .transicionar(&orden.id, "pagada", Some("pago_confirmado"), None, None)
+            .await
+            .expect("pagada");
 
-    let router = router_completo(Arc::clone(&db), 10).await;
-    let mut request = Request::get("/api/v2/fidelizacion/mis-tarjetas");
-    request = request.header("x-user-id", COMPRADOR);
-    request = request.header("x-user-rol", "comprador");
-    let response = router
-        .clone()
-        .oneshot(request.body(Body::empty()).expect("request"))
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::OK);
-    let listado = json_de(response).await;
-    let tarjetas = listado["data"].as_array().expect("tarjetas");
-    assert_eq!(tarjetas.len(), 1);
-    assert_eq!(tarjetas[0]["codigo"], tarjeta.codigo);
-    assert_eq!(tarjetas[0]["puntos"], 200);
+        let router = router_completo(Arc::clone(&db), 10).await;
+        let mut request = Request::get("/api/v2/fidelizacion/mis-tarjetas");
+        request = request.header("x-user-id", COMPRADOR);
+        request = request.header("x-user-rol", "comprador");
+        let response = router
+            .clone()
+            .oneshot(request.body(Body::empty()).expect("request"))
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let listado = json_de(response).await;
+        let tarjetas = listado["data"].as_array().expect("tarjetas");
+        assert_eq!(tarjetas.len(), 1);
+        assert_eq!(tarjetas[0]["codigo"], tarjeta.codigo);
+        assert_eq!(tarjetas[0]["puntos"], 200);
 
-    let mut request = Request::get(format!(
-        "/api/v2/fidelizacion/mis-tarjetas/{}/movimientos",
-        tarjeta.id
-    ));
-    request = request.header("x-user-id", COMPRADOR);
-    request = request.header("x-user-rol", "comprador");
-    let response = router
-        .clone()
-        .oneshot(request.body(Body::empty()).expect("request"))
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::OK);
-    let movimientos = json_de(response).await;
-    assert_eq!(
-        movimientos["data"].as_array().expect("movimientos").len(),
-        1
-    );
+        let mut request = Request::get(format!(
+            "/api/v2/fidelizacion/mis-tarjetas/{}/movimientos",
+            tarjeta.id
+        ));
+        request = request.header("x-user-id", COMPRADOR);
+        request = request.header("x-user-rol", "comprador");
+        let response = router
+            .clone()
+            .oneshot(request.body(Body::empty()).expect("request"))
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let movimientos = json_de(response).await;
+        assert_eq!(
+            movimientos["data"].as_array().expect("movimientos").len(),
+            1
+        );
 
-    // Otro comprador no ve la tarjeta.
-    let mut request = Request::get("/api/v2/fidelizacion/mis-tarjetas");
-    request = request.header("x-user-id", Uuid::new_v4().to_string());
-    request = request.header("x-user-rol", "comprador");
-    let response = router
-        .oneshot(request.body(Body::empty()).expect("request"))
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::OK);
-    let listado = json_de(response).await;
-    assert!(listado["data"].as_array().expect("tarjetas").is_empty());
+        // Otro comprador no ve la tarjeta.
+        let mut request = Request::get("/api/v2/fidelizacion/mis-tarjetas");
+        request = request.header("x-user-id", Uuid::new_v4().to_string());
+        request = request.header("x-user-rol", "comprador");
+        let response = router
+            .oneshot(request.body(Body::empty()).expect("request"))
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let listado = json_de(response).await;
+        assert!(listado["data"].as_array().expect("tarjetas").is_empty());
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_expirar_puntos_de_tarjetas_inactivas() {
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let fidelizacion = Fidelizacion::nueva(Arc::clone(&db));
-    let inactiva = crear_parte(&db, EMPRESA, "Cliente inactivo").await;
-    let activa = crear_parte(&db, EMPRESA, "Cliente activo").await;
-    fidelizacion
-        .guardar_programa(
-            EMPRESA,
-            &json!({"nombre": "Puntos con expiración", "puntos_por_unidad": 1, "expira_meses": 1}),
-        )
-        .await
-        .expect("programa");
-    let tarjeta_inactiva = fidelizacion
-        .crear_tarjeta(EMPRESA, &json!({"parte_id": inactiva}))
-        .await
-        .expect("tarjeta inactiva");
-    let tarjeta_activa = fidelizacion
-        .crear_tarjeta(EMPRESA, &json!({"parte_id": activa}))
-        .await
-        .expect("tarjeta activa");
-    fidelizacion
-        .ajustar(
-            EMPRESA,
-            &tarjeta_inactiva.id,
-            &json!({"puntos": 100, "descripcion": "Carga vieja"}),
-            VENDEDOR,
-        )
-        .await
-        .expect("ajuste viejo");
-    fidelizacion
-        .ajustar(
-            EMPRESA,
-            &tarjeta_activa.id,
-            &json!({"puntos": 50, "descripcion": "Carga reciente"}),
-            VENDEDOR,
-        )
-        .await
-        .expect("ajuste reciente");
-    sqlx::query(
-        "UPDATE orders.fidelizacion_movimientos
-            SET creado_en = NOW() - INTERVAL '2 months'
-          WHERE tarjeta_id = $1::uuid",
-    )
-    .bind(Uuid::parse_str(&tarjeta_inactiva.id).expect("uuid"))
-    .execute(db.pool())
-    .await
-    .expect("antiguedad");
+    __core_engine_en_contexto(async {
 
-    let expiradas = fidelizacion.expirar_inactivas().await.expect("expirar");
-    assert_eq!(expiradas, 1);
-    let inactiva = fidelizacion
-        .obtener_tarjeta(EMPRESA, &tarjeta_inactiva.id)
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let fidelizacion = Fidelizacion::nueva(Arc::clone(&db));
+        let inactiva = crear_parte(&db, EMPRESA, "Cliente inactivo").await;
+        let activa = crear_parte(&db, EMPRESA, "Cliente activo").await;
+        fidelizacion
+            .guardar_programa(
+                EMPRESA,
+                &json!({"nombre": "Puntos con expiración", "puntos_por_unidad": 1, "expira_meses": 1}),
+            )
+            .await
+            .expect("programa");
+        let tarjeta_inactiva = fidelizacion
+            .crear_tarjeta(EMPRESA, &json!({"parte_id": inactiva}))
+            .await
+            .expect("tarjeta inactiva");
+        let tarjeta_activa = fidelizacion
+            .crear_tarjeta(EMPRESA, &json!({"parte_id": activa}))
+            .await
+            .expect("tarjeta activa");
+        fidelizacion
+            .ajustar(
+                EMPRESA,
+                &tarjeta_inactiva.id,
+                &json!({"puntos": 100, "descripcion": "Carga vieja"}),
+                VENDEDOR,
+            )
+            .await
+            .expect("ajuste viejo");
+        fidelizacion
+            .ajustar(
+                EMPRESA,
+                &tarjeta_activa.id,
+                &json!({"puntos": 50, "descripcion": "Carga reciente"}),
+                VENDEDOR,
+            )
+            .await
+            .expect("ajuste reciente");
+        sqlx::query(
+            "UPDATE orders.fidelizacion_movimientos
+                SET creado_en = NOW() - INTERVAL '2 months'
+              WHERE tarjeta_id = $1::uuid",
+        )
+        .bind(Uuid::parse_str(&tarjeta_inactiva.id).expect("uuid"))
+        .execute(db.pool())
         .await
-        .expect("tarjeta inactiva");
-    assert_eq!(inactiva.puntos, 0);
-    let activa = fidelizacion
-        .obtener_tarjeta(EMPRESA, &tarjeta_activa.id)
-        .await
-        .expect("tarjeta activa");
-    assert_eq!(activa.puntos, 50);
-    let movimientos = fidelizacion
-        .listar_movimientos(EMPRESA, &tarjeta_inactiva.id, 10)
-        .await
-        .expect("movimientos");
-    assert!(movimientos
-        .iter()
-        .any(|movimiento| movimiento.tipo == "expiracion"
-            && movimiento.puntos == -100
-            && movimiento.saldo_tras == 0));
+        .expect("antiguedad");
 
-    // Idempotente: una segunda pasada no expira nada más.
-    assert_eq!(
-        fidelizacion.expirar_inactivas().await.expect("reintento"),
-        0
-    );
+        let expiradas = fidelizacion.expirar_inactivas().await.expect("expirar");
+        assert_eq!(expiradas, 1);
+        let inactiva = fidelizacion
+            .obtener_tarjeta(EMPRESA, &tarjeta_inactiva.id)
+            .await
+            .expect("tarjeta inactiva");
+        assert_eq!(inactiva.puntos, 0);
+        let activa = fidelizacion
+            .obtener_tarjeta(EMPRESA, &tarjeta_activa.id)
+            .await
+            .expect("tarjeta activa");
+        assert_eq!(activa.puntos, 50);
+        let movimientos = fidelizacion
+            .listar_movimientos(EMPRESA, &tarjeta_inactiva.id, 10)
+            .await
+            .expect("movimientos");
+        assert!(movimientos
+            .iter()
+            .any(|movimiento| movimiento.tipo == "expiracion"
+                && movimiento.puntos == -100
+                && movimiento.saldo_tras == 0));
+
+        // Idempotente: una segunda pasada no expira nada más.
+        assert_eq!(
+            fidelizacion.expirar_inactivas().await.expect("reintento"),
+            0
+        );
+
+        })
+        .await
 }
 
 #[tokio::test]
 async fn debe_permitir_al_comprador_canjear_sus_puntos() {
-    use axum::body::Body;
-    use axum::http::{Request, StatusCode};
-    use tower::ServiceExt;
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let (checkout, _, _) = infra(Arc::clone(&db), 10);
-    let fidelizacion = Fidelizacion::nueva(Arc::clone(&db));
-    let parte = crear_parte(&db, EMPRESA, "Comprador canje").await;
-    fidelizacion
-        .guardar_programa(
-            EMPRESA,
-            &json!({"nombre": "Canjes del comprador", "puntos_por_unidad": 1}),
-        )
-        .await
-        .expect("programa");
-    let tarjeta = fidelizacion
-        .crear_tarjeta(
-            EMPRESA,
-            &json!({"parte_id": parte, "codigo": "FID-COMPRA1"}),
-        )
-        .await
-        .expect("tarjeta");
-    fidelizacion
-        .ajustar(
-            EMPRESA,
-            &tarjeta.id,
-            &json!({"puntos": 300, "descripcion": "Carga inicial"}),
-            VENDEDOR,
-        )
-        .await
-        .expect("ajuste");
-    fidelizacion
-        .crear_recompensa(
-            EMPRESA,
-            &json!({"codigo": "cafe", "nombre": "Café gratis", "puntos": 250, "stock": 5}),
-        )
-        .await
-        .expect("recompensa");
-    let comando = ComandoCrear {
-        cliente_parte_id: Some(parte),
-        ..compra(1)
-    };
-    checkout.ejecutar(&comando, COMPRADOR).await.expect("orden");
+    __core_engine_en_contexto(async {
+        use axum::body::Body;
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra(Arc::clone(&db), 10);
+        let fidelizacion = Fidelizacion::nueva(Arc::clone(&db));
+        let parte = crear_parte(&db, EMPRESA, "Comprador canje").await;
+        fidelizacion
+            .guardar_programa(
+                EMPRESA,
+                &json!({"nombre": "Canjes del comprador", "puntos_por_unidad": 1}),
+            )
+            .await
+            .expect("programa");
+        let tarjeta = fidelizacion
+            .crear_tarjeta(
+                EMPRESA,
+                &json!({"parte_id": parte, "codigo": "FID-COMPRA1"}),
+            )
+            .await
+            .expect("tarjeta");
+        fidelizacion
+            .ajustar(
+                EMPRESA,
+                &tarjeta.id,
+                &json!({"puntos": 300, "descripcion": "Carga inicial"}),
+                VENDEDOR,
+            )
+            .await
+            .expect("ajuste");
+        fidelizacion
+            .crear_recompensa(
+                EMPRESA,
+                &json!({"codigo": "cafe", "nombre": "Café gratis", "puntos": 250, "stock": 5}),
+            )
+            .await
+            .expect("recompensa");
+        let comando = ComandoCrear {
+            cliente_parte_id: Some(parte),
+            ..compra(1)
+        };
+        checkout.ejecutar(&comando, COMPRADOR).await.expect("orden");
 
-    let router = router_completo(Arc::clone(&db), 10).await;
-    let mut request = Request::get("/api/v2/fidelizacion/mis-recompensas");
-    request = request.header("x-user-id", COMPRADOR);
-    request = request.header("x-user-rol", "comprador");
-    let response = router
-        .clone()
-        .oneshot(request.body(Body::empty()).expect("request"))
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::OK);
-    let recompensas = json_de(response).await;
-    let codigos: Vec<&str> = recompensas["data"]
-        .as_array()
-        .expect("recompensas")
-        .iter()
-        .filter_map(|recompensa| recompensa["codigo"].as_str())
-        .collect();
-    assert!(codigos.contains(&"cafe"));
+        let router = router_completo(Arc::clone(&db), 10).await;
+        let mut request = Request::get("/api/v2/fidelizacion/mis-recompensas");
+        request = request.header("x-user-id", COMPRADOR);
+        request = request.header("x-user-rol", "comprador");
+        let response = router
+            .clone()
+            .oneshot(request.body(Body::empty()).expect("request"))
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let recompensas = json_de(response).await;
+        let codigos: Vec<&str> = recompensas["data"]
+            .as_array()
+            .expect("recompensas")
+            .iter()
+            .filter_map(|recompensa| recompensa["codigo"].as_str())
+            .collect();
+        assert!(codigos.contains(&"cafe"));
 
-    let mut request =
-        Request::post("/api/v2/fidelizacion/mis-canjes").header("content-type", "application/json");
-    request = request.header("x-user-id", COMPRADOR);
-    request = request.header("x-user-rol", "comprador");
-    let response = router
-        .clone()
-        .oneshot(
-            request
-                .body(Body::from(
-                    json!({"codigo_tarjeta": "FID-COMPRA1", "recompensa_codigo": "cafe"})
-                        .to_string(),
-                ))
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::CREATED);
-    let canje = json_de(response).await;
-    assert_eq!(canje["data"]["puntos"], 250);
-    let tarjeta = fidelizacion
-        .obtener_tarjeta(EMPRESA, &tarjeta.id)
-        .await
-        .expect("tarjeta");
-    assert_eq!(tarjeta.puntos, 50);
+        let mut request = Request::post("/api/v2/fidelizacion/mis-canjes")
+            .header("content-type", "application/json");
+        request = request.header("x-user-id", COMPRADOR);
+        request = request.header("x-user-rol", "comprador");
+        let response = router
+            .clone()
+            .oneshot(
+                request
+                    .body(Body::from(
+                        json!({"codigo_tarjeta": "FID-COMPRA1", "recompensa_codigo": "cafe"})
+                            .to_string(),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let canje = json_de(response).await;
+        assert_eq!(canje["data"]["puntos"], 250);
+        let tarjeta = fidelizacion
+            .obtener_tarjeta(EMPRESA, &tarjeta.id)
+            .await
+            .expect("tarjeta");
+        assert_eq!(tarjeta.puntos, 50);
 
-    // Otro comprador no puede canjear una tarjeta ajena.
-    let mut request =
-        Request::post("/api/v2/fidelizacion/mis-canjes").header("content-type", "application/json");
-    request = request.header("x-user-id", Uuid::new_v4().to_string());
-    request = request.header("x-user-rol", "comprador");
-    let response = router
-        .clone()
-        .oneshot(
-            request
-                .body(Body::from(
-                    json!({"codigo_tarjeta": "FID-COMPRA1", "recompensa_codigo": "cafe"})
-                        .to_string(),
-                ))
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        // Otro comprador no puede canjear una tarjeta ajena.
+        let mut request = Request::post("/api/v2/fidelizacion/mis-canjes")
+            .header("content-type", "application/json");
+        request = request.header("x-user-id", Uuid::new_v4().to_string());
+        request = request.header("x-user-rol", "comprador");
+        let response = router
+            .clone()
+            .oneshot(
+                request
+                    .body(Body::from(
+                        json!({"codigo_tarjeta": "FID-COMPRA1", "recompensa_codigo": "cafe"})
+                            .to_string(),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
 
-    let mut request = Request::get("/api/v2/fidelizacion/mis-recompensas");
-    request = request.header("x-user-id", Uuid::new_v4().to_string());
-    request = request.header("x-user-rol", "comprador");
-    let response = router
-        .oneshot(request.body(Body::empty()).expect("request"))
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::OK);
-    let recompensas = json_de(response).await;
-    assert!(recompensas["data"]
-        .as_array()
-        .expect("recompensas")
-        .is_empty());
+        let mut request = Request::get("/api/v2/fidelizacion/mis-recompensas");
+        request = request.header("x-user-id", Uuid::new_v4().to_string());
+        request = request.header("x-user-rol", "comprador");
+        let response = router
+            .oneshot(request.body(Body::empty()).expect("request"))
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let recompensas = json_de(response).await;
+        assert!(recompensas["data"]
+            .as_array()
+            .expect("recompensas")
+            .is_empty());
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_purgar_los_datos_del_tenant_por_http() {
-    use axum::body::Body;
-    use axum::http::{Request, StatusCode};
-    use tower::ServiceExt;
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let router = router_completo(Arc::clone(&db), 10).await;
+    __core_engine_en_contexto(async {
 
-    let mut request = Request::post("/api/v2/orders").header("content-type", "application/json");
-    for (clave, valor) in headers_comprador() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(
-            request
-                .body(Body::from(
-                    json!({"tipo_orden":"compra","items":[{"oferta_id":OFERTA,"cantidad":1}]})
+        use axum::body::Body;
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let router = router_completo(Arc::clone(&db), 10).await;
+
+        let mut request = Request::post("/api/v2/orders").header("content-type", "application/json");
+        for (clave, valor) in headers_comprador() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(
+                request
+                    .body(Body::from(
+                        json!({"tipo_orden":"compra","items":[{"oferta_id":OFERTA,"cantidad":1}]})
+                            .to_string(),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let orden = json_de(response).await;
+        let order_id = orden["data"]["id"].as_str().expect("order_id").to_string();
+
+        let response = router
+            .oneshot(
+                Request::post("/internal/orders/tenant/purgar")
+                    .header("content-type", "application/json")
+                    .header("x-internal-key", "clave-interna")
+                    .body(Body::from(
+                        json!({
+                            "empresa_id": EMPRESA,
+                            "negocio_ids": [],
+                            "usuario_ids": [COMPRADOR, VENDEDOR],
+                        })
                         .to_string(),
-                ))
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::CREATED);
-    let orden = json_de(response).await;
-    let order_id = orden["data"]["id"].as_str().expect("order_id").to_string();
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
 
-    let response = router
-        .oneshot(
-            Request::post("/internal/orders/tenant/purgar")
-                .header("content-type", "application/json")
-                .header("x-internal-key", "clave-interna")
-                .body(Body::from(
-                    json!({
-                        "empresa_id": EMPRESA,
-                        "negocio_ids": [],
-                        "usuario_ids": [COMPRADOR, VENDEDOR],
-                    })
-                    .to_string(),
-                ))
-                .expect("request"),
+        let (direccion, comprador): (serde_json::Value, String) = sqlx::query_as(
+            "SELECT direccion_envio, comprador_id::text FROM orders.orden_vista WHERE id = $1::uuid",
         )
+        .bind(&order_id)
+        .fetch_one(db.pool())
         .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::OK);
+        .expect("orden");
+        assert_eq!(direccion, json!({}));
+        assert_eq!(comprador, "00000000-0000-0000-0000-000000000000");
 
-    let (direccion, comprador): (serde_json::Value, String) = sqlx::query_as(
-        "SELECT direccion_envio, comprador_id::text FROM orders.orden_vista WHERE id = $1::uuid",
-    )
-    .bind(&order_id)
-    .fetch_one(db.pool())
-    .await
-    .expect("orden");
-    assert_eq!(direccion, json!({}));
-    assert_eq!(comprador, "00000000-0000-0000-0000-000000000000");
+        })
+        .await
 }
 
 #[tokio::test]
 async fn debe_exportar_los_datos_del_tenant_por_http() {
-    use axum::body::Body;
-    use axum::http::{Request, StatusCode};
-    use tower::ServiceExt;
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    let router = router_completo(Arc::clone(&db), 10).await;
+    __core_engine_en_contexto(async {
+        use axum::body::Body;
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let router = router_completo(Arc::clone(&db), 10).await;
 
-    let mut request = Request::post("/api/v2/orders").header("content-type", "application/json");
-    for (clave, valor) in headers_comprador() {
-        request = request.header(clave, valor);
-    }
-    let response = router
-        .clone()
-        .oneshot(
-            request
-                .body(Body::from(
-                    json!({"tipo_orden":"compra","items":[{"oferta_id":OFERTA,"cantidad":1}]})
+        let mut request =
+            Request::post("/api/v2/orders").header("content-type", "application/json");
+        for (clave, valor) in headers_comprador() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .clone()
+            .oneshot(
+                request
+                    .body(Body::from(
+                        json!({"tipo_orden":"compra","items":[{"oferta_id":OFERTA,"cantidad":1}]})
+                            .to_string(),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let orden = json_de(response).await;
+        let order_id = orden["data"]["id"].as_str().expect("order_id").to_string();
+
+        let response = router
+            .oneshot(
+                Request::post("/internal/orders/tenant/exportar")
+                    .header("content-type", "application/json")
+                    .header("x-internal-key", "clave-interna")
+                    .body(Body::from(
+                        json!({
+                            "empresa_id": EMPRESA,
+                            "negocio_ids": [],
+                            "usuario_ids": [COMPRADOR, VENDEDOR],
+                        })
                         .to_string(),
-                ))
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::CREATED);
-    let orden = json_de(response).await;
-    let order_id = orden["data"]["id"].as_str().expect("order_id").to_string();
-
-    let response = router
-        .oneshot(
-            Request::post("/internal/orders/tenant/exportar")
-                .header("content-type", "application/json")
-                .header("x-internal-key", "clave-interna")
-                .body(Body::from(
-                    json!({
-                        "empresa_id": EMPRESA,
-                        "negocio_ids": [],
-                        "usuario_ids": [COMPRADOR, VENDEDOR],
-                    })
-                    .to_string(),
-                ))
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::OK);
-    let exportado = json_de(response).await;
-    let ordenes = exportado["datos"]["ordenes"].as_array().expect("ordenes");
-    assert!(ordenes.iter().any(|valor| valor["id"] == order_id));
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let exportado = json_de(response).await;
+        let ordenes = exportado["datos"]["ordenes"].as_array().expect("ordenes");
+        assert!(ordenes.iter().any(|valor| valor["id"] == order_id));
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_comprar_desde_el_carrito_por_http_y_rechazar_stock_insuficiente() {
-    use axum::http::StatusCode;
-    let _guard = DB_LOCK.lock().await;
-    let Some(db) = con_bd().await else { return };
-    // El fake de inventario tiene 2 unidades disponibles.
-    let router = router_completo(Arc::clone(&db), 2).await;
+    __core_engine_en_contexto(async {
+        use axum::http::StatusCode;
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        // El fake de inventario tiene 2 unidades disponibles.
+        let router = router_completo(Arc::clone(&db), 2).await;
 
-    let (status, carrito) = enviar_comprador(
-        &router,
-        "POST",
-        "/api/v2/carrito/items",
-        Some(json!({"oferta_id": OFERTA, "cantidad": 1})),
-    )
-    .await;
-    assert_eq!(status, StatusCode::CREATED, "{carrito}");
-    assert_eq!(carrito["data"]["total"], "100.00");
+        let (status, carrito) = enviar_comprador(
+            &router,
+            "POST",
+            "/api/v2/carrito/items",
+            Some(json!({"oferta_id": OFERTA, "cantidad": 1})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{carrito}");
+        assert_eq!(carrito["data"]["total"], "100.00");
 
-    let (status, carrito) = enviar_comprador(
-        &router,
-        "POST",
-        "/api/v2/carrito/items",
-        Some(json!({"oferta_id": OFERTA, "cantidad": 2})),
-    )
-    .await;
-    assert_eq!(status, StatusCode::CREATED, "{carrito}");
-    assert_eq!(carrito["data"]["items"][0]["cantidad"], 3);
-    assert_eq!(carrito["data"]["total"], "300.00");
+        let (status, carrito) = enviar_comprador(
+            &router,
+            "POST",
+            "/api/v2/carrito/items",
+            Some(json!({"oferta_id": OFERTA, "cantidad": 2})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{carrito}");
+        assert_eq!(carrito["data"]["items"][0]["cantidad"], 3);
+        assert_eq!(carrito["data"]["total"], "300.00");
 
-    // El checkout con cantidad 3 supera el stock (2) y responde 409 sin vaciar
-    // el carrito.
-    let (status, error) = enviar_comprador(
-        &router,
-        "POST",
-        "/api/v2/orders",
-        Some(json!({"tipo_orden": "compra", "usar_carrito": true})),
-    )
-    .await;
-    assert_eq!(status, StatusCode::CONFLICT, "{error}");
-    assert_eq!(error["codigo"], "CONFLICTO");
+        // El checkout con cantidad 3 supera el stock (2) y responde 409 sin vaciar
+        // el carrito.
+        let (status, error) = enviar_comprador(
+            &router,
+            "POST",
+            "/api/v2/orders",
+            Some(json!({"tipo_orden": "compra", "usar_carrito": true})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{error}");
+        assert_eq!(error["codigo"], "CONFLICTO");
 
-    let (status, carrito) = enviar_comprador(&router, "GET", "/api/v2/carrito", None).await;
-    assert_eq!(status, StatusCode::OK, "{carrito}");
-    assert_eq!(carrito["data"]["items"][0]["cantidad"], 3);
+        let (status, carrito) = enviar_comprador(&router, "GET", "/api/v2/carrito", None).await;
+        assert_eq!(status, StatusCode::OK, "{carrito}");
+        assert_eq!(carrito["data"]["items"][0]["cantidad"], 3);
 
-    let (status, carrito) = enviar_comprador(
-        &router,
-        "PATCH",
-        &format!("/api/v2/carrito/items/{OFERTA}"),
-        Some(json!({"cantidad": 2})),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{carrito}");
-    assert_eq!(carrito["data"]["total"], "200.00");
+        let (status, carrito) = enviar_comprador(
+            &router,
+            "PATCH",
+            &format!("/api/v2/carrito/items/{OFERTA}"),
+            Some(json!({"cantidad": 2})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{carrito}");
+        assert_eq!(carrito["data"]["total"], "200.00");
 
-    let (status, orden) = enviar_comprador(
-        &router,
-        "POST",
-        "/api/v2/orders",
-        Some(json!({"tipo_orden": "compra", "usar_carrito": true})),
-    )
-    .await;
-    assert_eq!(status, StatusCode::CREATED, "{orden}");
-    assert_eq!(orden["data"]["items"][0]["cantidad"], 2);
-    assert_eq!(orden["data"]["total_cents"], 20_000);
+        let (status, orden) = enviar_comprador(
+            &router,
+            "POST",
+            "/api/v2/orders",
+            Some(json!({"tipo_orden": "compra", "usar_carrito": true})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{orden}");
+        assert_eq!(orden["data"]["items"][0]["cantidad"], 2);
+        assert_eq!(orden["data"]["total_cents"], 20_000);
 
-    let (status, carrito) = enviar_comprador(&router, "GET", "/api/v2/carrito", None).await;
-    assert_eq!(status, StatusCode::OK, "{carrito}");
-    assert!(carrito["data"]["items"]
-        .as_array()
-        .expect("items")
-        .is_empty());
+        let (status, carrito) = enviar_comprador(&router, "GET", "/api/v2/carrito", None).await;
+        assert_eq!(status, StatusCode::OK, "{carrito}");
+        assert!(carrito["data"]["items"]
+            .as_array()
+            .expect("items")
+            .is_empty());
 
-    // DELETE de una línea y vaciado completo del carrito.
-    let (status, _) = enviar_comprador(
-        &router,
-        "POST",
-        "/api/v2/carrito/items",
-        Some(json!({"oferta_id": OFERTA, "cantidad": 1})),
-    )
-    .await;
-    assert_eq!(status, StatusCode::CREATED);
-    let (status, carrito) = enviar_comprador(
-        &router,
-        "DELETE",
-        &format!("/api/v2/carrito/items/{OFERTA}"),
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{carrito}");
-    assert!(carrito["data"]["items"]
-        .as_array()
-        .expect("items")
-        .is_empty());
+        // DELETE de una línea y vaciado completo del carrito.
+        let (status, _) = enviar_comprador(
+            &router,
+            "POST",
+            "/api/v2/carrito/items",
+            Some(json!({"oferta_id": OFERTA, "cantidad": 1})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        let (status, carrito) = enviar_comprador(
+            &router,
+            "DELETE",
+            &format!("/api/v2/carrito/items/{OFERTA}"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{carrito}");
+        assert!(carrito["data"]["items"]
+            .as_array()
+            .expect("items")
+            .is_empty());
 
-    let (status, _) = enviar_comprador(
-        &router,
-        "POST",
-        "/api/v2/carrito/items",
-        Some(json!({"oferta_id": OFERTA, "cantidad": 1})),
-    )
-    .await;
-    assert_eq!(status, StatusCode::CREATED);
-    let (status, carrito) = enviar_comprador(&router, "DELETE", "/api/v2/carrito", None).await;
-    assert_eq!(status, StatusCode::OK, "{carrito}");
-    assert!(carrito["data"]["items"]
-        .as_array()
-        .expect("items")
-        .is_empty());
+        let (status, _) = enviar_comprador(
+            &router,
+            "POST",
+            "/api/v2/carrito/items",
+            Some(json!({"oferta_id": OFERTA, "cantidad": 1})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        let (status, carrito) = enviar_comprador(&router, "DELETE", "/api/v2/carrito", None).await;
+        assert_eq!(status, StatusCode::OK, "{carrito}");
+        assert!(carrito["data"]["items"]
+            .as_array()
+            .expect("items")
+            .is_empty());
+    })
+    .await
+}
+
+fn __core_engine_contexto_pruebas() -> orders_service::logs::ContextoCorrelacion {
+    orders_service::logs::ContextoCorrelacion {
+        request_id: "pruebas".to_string(),
+        servicio: "pruebas".to_string(),
+        usuario_id: Some("00000000-0000-0000-0000-000000000000".to_string()),
+        rol: Some("super_admin".to_string()),
+        tenant_id: None,
+        negocio_id: None,
+    }
+}
+
+async fn __core_engine_en_contexto<F, T>(futuro: F) -> T
+where
+    F: std::future::Future<Output = T>,
+{
+    orders_service::logs::ejecutar_con_contexto(__core_engine_contexto_pruebas(), futuro).await
 }

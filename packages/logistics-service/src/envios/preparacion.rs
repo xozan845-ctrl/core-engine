@@ -15,6 +15,8 @@ impl Envios {
         let empresa_uuid = parsear_uuid(empresa_id)?;
         let negocio_uuid = negocio_id.map(parsear_uuid).transpose()?;
 
+        let mut __rls_tx_1 = self.db.transaccion().await.map_err(error_db)?;
+
         let existente = sqlx::query(
             "SELECT * FROM logistics.envios
               WHERE order_id = $1 AND empresa_id = $2
@@ -23,9 +25,10 @@ impl Envios {
         .bind(order_uuid)
         .bind(empresa_uuid)
         .bind(negocio_uuid)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_1)
         .await
         .map_err(error_db)?;
+        __rls_tx_1.commit().await.map_err(error_db)?;
 
         if let Some(fila) = existente {
             let envio = fila_envio(&fila)?;
@@ -45,6 +48,8 @@ impl Envios {
             Some(valor) => Some(parsear_uuid(valor)?),
             None => None,
         };
+
+        let mut __rls_tx_2 = self.db.transaccion().await.map_err(error_db)?;
 
         let fila = sqlx::query(
             "INSERT INTO logistics.envios
@@ -67,10 +72,11 @@ impl Envios {
                 .transpose()?,
         )
         .bind(monto_cents)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_2)
         .await
         .map_err(error_db)?
         .ok_or_else(|| ApiError::dominio("ENVIO_FALLIDO", "No se pudo preparar el envio."))?;
+        __rls_tx_2.commit().await.map_err(error_db)?;
 
         let envio = fila_envio(&fila)?;
         if let (Some(tipo), Some(tenant)) = (
@@ -198,10 +204,12 @@ impl Envios {
         let envio_uuid = parsear_uuid(envio_id)?;
         let empresa_uuid = parsear_uuid(empresa_id)?;
 
+        let mut __rls_tx_3 = self.db.transaccion().await.map_err(error_db)?;
+
         let envio = sqlx::query("SELECT * FROM logistics.envios WHERE id = $1 AND empresa_id = $2")
             .bind(envio_uuid)
             .bind(empresa_uuid)
-            .fetch_optional(self.db.pool())
+            .fetch_optional(&mut *__rls_tx_3)
             .await
             .map_err(error_db)?
             .ok_or_else(|| {
@@ -210,6 +218,7 @@ impl Envios {
                     "El envío no pertenece a la empresa activa.",
                 )
             })?;
+        __rls_tx_3.commit().await.map_err(error_db)?;
         let envio = fila_envio(&envio)?;
         if envio.proveedor_tipo.is_some() {
             return Err(ApiError::dominio(
@@ -223,6 +232,8 @@ impl Envios {
         } else {
             empresa_id.to_string()
         };
+        let mut __rls_tx_4 = self.db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query(
             "UPDATE logistics.envios SET proveedor_tipo = $1, proveedor_tenant_id = $2
              WHERE id = $3 AND empresa_id = $4 RETURNING *",
@@ -231,10 +242,11 @@ impl Envios {
         .bind(parsear_uuid(&tenant)?)
         .bind(envio_uuid)
         .bind(empresa_uuid)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_4)
         .await
         .map_err(error_db)?
         .ok_or_else(|| ApiError::dominio("ENVIO_NO_ENCONTRADO", "No se pudo asignar el envío."))?;
+        __rls_tx_4.commit().await.map_err(error_db)?;
 
         let actualizado = fila_envio(&fila)?;
         self.registrar_asignacion(
@@ -274,6 +286,8 @@ impl Envios {
             Some(valor) => Some(parsear_uuid(valor)?),
             None => None,
         };
+        let mut __rls_tx_5 = self.db.transaccion().await.map_err(error_db)?;
+
         sqlx::query(&sql)
             .bind(parsear_uuid(envio_id)?)
             .bind(anterior)
@@ -281,9 +295,10 @@ impl Envios {
             .bind(parsear_uuid(proveedor_tenant_id)?)
             .bind(origen)
             .bind(actor)
-            .execute(self.db.pool())
+            .execute(&mut *__rls_tx_5)
             .await
             .map_err(error_db)?;
+        __rls_tx_5.commit().await.map_err(error_db)?;
         Ok(())
     }
 }

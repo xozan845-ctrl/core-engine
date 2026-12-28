@@ -78,18 +78,32 @@ impl Consumidor {
 
     async fn ya_procesado(&self, event_id: &str) -> Result<bool, String> {
         let uuid = uuid::Uuid::parse_str(event_id).map_err(|_| "event_id invalido".to_string())?;
+        let mut __rls_tx_1 = self
+            .db
+            .transaccion_servicio()
+            .await
+            .map_err(|error| error.to_string())?;
+
         let fila: Option<uuid::Uuid> = sqlx::query_scalar(
             "SELECT event_id FROM finance.eventos_procesados WHERE event_id = $1",
         )
         .bind(uuid)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_1)
         .await
         .map_err(|error| error.to_string())?;
+        __rls_tx_1
+            .commit()
+            .await
+            .map_err(|error| error.to_string())?;
         Ok(fila.is_some())
     }
 
     async fn checkout(&self, _evento: &Value, event_id: &str) -> Result<(), String> {
-        let mut tx = self.db.transaccion().await.map_err(|e| e.to_string())?;
+        let mut tx = self
+            .db
+            .transaccion_servicio()
+            .await
+            .map_err(|e| e.to_string())?;
         Metricas::sumar_metrica(&mut tx, "checkouts_completados", 0, 1)
             .await
             .map_err(|e| e.mensaje)?;
@@ -114,7 +128,15 @@ impl Consumidor {
             .get("monto_cents")
             .and_then(Value::as_i64)
             .ok_or_else(|| "pago sin monto_cents".to_string())?;
-        let mut tx = self.db.transaccion().await.map_err(|e| e.to_string())?;
+        let empresa_id = datos
+            .get("empresa_id")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        let mut tx = self
+            .db
+            .transaccion_servicio()
+            .await
+            .map_err(|e| e.to_string())?;
         self.contabilidad
             .registrar_en_transaccion(
                 &mut tx,
@@ -126,6 +148,7 @@ impl Consumidor {
                     fecha: None,
                     moneda: None,
                     creado_por: Some("sistema".to_string()),
+                    empresa_id: empresa_id.clone(),
                     detalles: vec![
                         DetalleAsiento {
                             cuenta_codigo: "1.1.1".to_string(),
@@ -254,7 +277,11 @@ impl Consumidor {
                 orden: None,
             });
         }
-        let mut tx = self.db.transaccion().await.map_err(|e| e.to_string())?;
+        let mut tx = self
+            .db
+            .transaccion_servicio()
+            .await
+            .map_err(|e| e.to_string())?;
         let nueva = if let Some(empresa_id) = empresa_id {
             sqlx::query_scalar::<_, i32>(
                 "INSERT INTO finance.ventas_lineas
@@ -295,6 +322,7 @@ impl Consumidor {
                         fecha: None,
                         moneda: None,
                         creado_por: Some("sistema".to_string()),
+                        empresa_id: empresa_id.map(str::to_string),
                         detalles,
                     },
                 )
@@ -364,7 +392,11 @@ impl Consumidor {
             .unwrap_or(1)
             .max(1);
         let total = base_cents + impuesto_cents;
-        let mut tx = self.db.transaccion().await.map_err(|e| e.to_string())?;
+        let mut tx = self
+            .db
+            .transaccion_servicio()
+            .await
+            .map_err(|e| e.to_string())?;
         let nueva = sqlx::query_scalar::<_, i32>(
             "INSERT INTO finance.ventas_lineas
                (order_id, linea_clave, empresa_id, negocio_id, directa, base_cents,
@@ -399,6 +431,7 @@ impl Consumidor {
                         fecha: None,
                         moneda: None,
                         creado_por: Some("sistema".to_string()),
+                        empresa_id: Some(empresa_id.to_string()),
                         detalles: vec![
                             DetalleAsiento {
                                 cuenta_codigo: "2.1.2".to_string(),
@@ -450,7 +483,15 @@ impl Consumidor {
             .ok_or_else(|| "devolucion sin order_id".to_string())?;
         let orden = self.ordenes.consultar(order_id).await;
 
-        let mut tx = self.db.transaccion().await.map_err(|e| e.to_string())?;
+        let empresa_id = datos
+            .get("empresa_id")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        let mut tx = self
+            .db
+            .transaccion_servicio()
+            .await
+            .map_err(|e| e.to_string())?;
         let tiene_subledger = crate::reversos::tiene_subledger(&mut tx, order_id).await?;
         let mut detalles = crate::reversos::reverso_realizacion(&mut tx, order_id, None).await?;
         if detalles.is_empty() && !tiene_subledger {
@@ -472,6 +513,7 @@ impl Consumidor {
                         fecha: None,
                         moneda: None,
                         creado_por: Some("sistema".to_string()),
+                        empresa_id: empresa_id.clone(),
                         detalles,
                     },
                 )
@@ -515,7 +557,15 @@ impl Consumidor {
             })
             .collect();
 
-        let mut tx = self.db.transaccion().await.map_err(|e| e.to_string())?;
+        let empresa_id = datos
+            .get("empresa_id")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        let mut tx = self
+            .db
+            .transaccion_servicio()
+            .await
+            .map_err(|e| e.to_string())?;
         let tiene_subledger = crate::reversos::tiene_subledger(&mut tx, order_id).await?;
         let mut detalles =
             crate::reversos::reverso_realizacion(&mut tx, order_id, Some(&cantidades)).await?;
@@ -538,6 +588,7 @@ impl Consumidor {
                         fecha: None,
                         moneda: None,
                         creado_por: Some("sistema".to_string()),
+                        empresa_id: empresa_id.clone(),
                         detalles,
                     },
                 )
@@ -578,7 +629,11 @@ impl Consumidor {
             .get("reembolsado_cents")
             .and_then(Value::as_i64)
             .map(|valor| valor.max(0));
-        let mut tx = self.db.transaccion().await.map_err(|e| e.to_string())?;
+        let mut tx = self
+            .db
+            .transaccion_servicio()
+            .await
+            .map_err(|e| e.to_string())?;
 
         let insertado: Option<i32> = sqlx::query_scalar(
             "INSERT INTO finance.devoluciones_reembolsadas
@@ -626,6 +681,7 @@ impl Consumidor {
                         fecha: None,
                         moneda: None,
                         creado_por: Some("sistema".to_string()),
+                        empresa_id: empresa_id.map(str::to_string),
                         detalles: vec![
                             DetalleAsiento {
                                 cuenta_codigo: "2.1.2".to_string(),

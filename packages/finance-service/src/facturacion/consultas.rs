@@ -11,6 +11,8 @@ impl Facturacion {
         empresa_id: Option<&str>,
         tienda_id: Option<&str>,
     ) -> Result<Vec<Comprobante>, ApiError> {
+        let mut __rls_tx_1 = self.db.transaccion().await.map_err(error_db)?;
+
         let filas = sqlx::query(
             "SELECT id, serie, numero, tipo, orden_id, empresa_id, negocio_id, tienda_id, parte_id, base_gravada_cents,
                     iva_cents, exento_cents, retencion_cents, retencion_tasa_bps, total_cents,
@@ -32,9 +34,10 @@ impl Facturacion {
         .bind(negocio_id)
         .bind(empresa_id)
         .bind(tienda_id)
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_1)
         .await
         .map_err(error_db)?;
+        __rls_tx_1.commit().await.map_err(error_db)?;
         Ok(filas.iter().map(comprobante_de_fila).collect())
     }
 
@@ -46,6 +49,8 @@ impl Facturacion {
         negocio_id: Option<&str>,
         tienda_id: Option<&str>,
     ) -> Result<Option<Vec<u8>>, ApiError> {
+        let mut __rls_tx_2 = self.db.transaccion().await.map_err(error_db)?;
+
         let habilitado: Option<bool> = sqlx::query_scalar(
             "SELECT formato_pdf FROM finance.configuracion_fiscal
               WHERE empresa_id = $1::uuid AND (negocio_id = $2::uuid OR negocio_id IS NULL)
@@ -53,9 +58,10 @@ impl Facturacion {
         )
         .bind(empresa_id)
         .bind(negocio_id)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_2)
         .await
         .map_err(error_db)?;
+        __rls_tx_2.commit().await.map_err(error_db)?;
         if habilitado != Some(true) {
             return Err(ApiError::dominio(
                 "PDF_NO_ACTIVADO",
@@ -68,13 +74,16 @@ impl Facturacion {
             .ok_or_else(|| ApiError::no_encontrado("Comprobante", id))?;
         let comprobante_id = uuid::Uuid::parse_str(id)
             .map_err(|_| ApiError::dominio("ID_INVALIDO", "El comprobante debe ser un UUID."))?;
+        let mut __rls_tx_3 = self.db.transaccion().await.map_err(error_db)?;
+
         let guardado: Option<(Option<Vec<u8>>, Option<uuid::Uuid>)> = sqlx::query_as(
             "SELECT contenido, objeto_id FROM finance.comprobante_pdf WHERE comprobante_id = $1",
         )
         .bind(comprobante_id)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_3)
         .await
         .map_err(error_db)?;
+        __rls_tx_3.commit().await.map_err(error_db)?;
         if let Some((contenido, objeto_id)) = &guardado {
             if let Some(pdf) = contenido {
                 return Ok(Some(pdf.clone()));
@@ -88,6 +97,8 @@ impl Facturacion {
         let pdf = crate::pdf::comprobante_pdf(&comprobante);
         let mut objeto_id = None;
         let mut contenido = Some(pdf.clone());
+        let mut __rls_tx_4 = self.db.transaccion().await.map_err(error_db)?;
+
         if let Some(almacen) = self.pdf_almacen.as_ref() {
             let nombre = format!("comprobante-{}.pdf", comprobante.numero);
             if let Ok(id) = almacen.subir(empresa_id, &nombre, &pdf).await {
@@ -104,17 +115,21 @@ impl Facturacion {
         .bind(comprobante_id)
         .bind(&contenido)
         .bind(objeto_id)
-        .execute(self.db.pool())
+        .execute(&mut *__rls_tx_4)
         .await
         .map_err(error_db)?;
+        __rls_tx_4.commit().await.map_err(error_db)?;
+        let mut __rls_tx_5 = self.db.transaccion().await.map_err(error_db)?;
+
         // En una carrera, devolvemos la copia persistida canónica.
         let guardado: Option<(Option<Vec<u8>>, Option<uuid::Uuid>)> = sqlx::query_as(
             "SELECT contenido, objeto_id FROM finance.comprobante_pdf WHERE comprobante_id = $1",
         )
         .bind(comprobante_id)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_5)
         .await
         .map_err(error_db)?;
+        __rls_tx_5.commit().await.map_err(error_db)?;
         if let Some((Some(pdf), _)) = guardado {
             return Ok(Some(pdf));
         }
@@ -136,6 +151,8 @@ impl Facturacion {
     ) -> Result<Option<Comprobante>, ApiError> {
         let uuid = uuid::Uuid::parse_str(id)
             .map_err(|_| ApiError::dominio("ID_INVALIDO", "El comprobante debe ser un UUID."))?;
+        let mut __rls_tx_6 = self.db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query(
             "SELECT id, serie, numero, tipo, orden_id, empresa_id, negocio_id, tienda_id, parte_id,
                     base_gravada_cents, iva_cents, exento_cents, total_cents, moneda,
@@ -149,9 +166,10 @@ impl Facturacion {
         .bind(uuid)
         .bind(empresa_id)
         .bind(tienda_id)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_6)
         .await
         .map_err(error_db)?;
+        __rls_tx_6.commit().await.map_err(error_db)?;
         Ok(fila.as_ref().map(comprobante_de_fila))
     }
 
@@ -164,6 +182,8 @@ impl Facturacion {
     ) -> Result<Option<Comprobante>, ApiError> {
         let uuid = uuid::Uuid::parse_str(id)
             .map_err(|_| ApiError::dominio("ID_INVALIDO", "El comprobante debe ser un UUID."))?;
+        let mut __rls_tx_7 = self.db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query(
             "UPDATE finance.comprobantes SET estado = 'ANULADO'
              WHERE id = $1
@@ -178,9 +198,10 @@ impl Facturacion {
         .bind(uuid)
         .bind(empresa_id)
         .bind(tienda_id)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_7)
         .await
         .map_err(error_db)?;
+        __rls_tx_7.commit().await.map_err(error_db)?;
         Ok(fila.as_ref().map(comprobante_de_fila))
     }
 }

@@ -43,7 +43,7 @@ pub async fn listar(
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Response, ApiError> {
     let actor = actor(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin", "empresario"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin", "empresario"], &[])?;
     let claves = state
         .servicios()?
         .api_keys
@@ -60,7 +60,7 @@ pub async fn crear(
 ) -> Result<Response, ApiError> {
     validar(CREAR, &dto)?;
     let actor = actor(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin", "empresario"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin", "empresario"], &[])?;
     let creada = state
         .servicios()?
         .api_keys
@@ -95,7 +95,7 @@ pub async fn revocar(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let actor = actor(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin", "empresario"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin", "empresario"], &[])?;
     let (id, estado) = state.servicios()?.api_keys.revocar(&actor, &id).await?;
     ok(serde_json::json!({ "id": id, "estado": estado }))
 }
@@ -135,7 +135,7 @@ mod tests {
             &json!({"nombre": "Integración", "rol": "empresario"})
         )
         .is_ok());
-        assert!(validar(CREAR, &json!({"nombre": "x", "rol": "admin"})).is_err());
+        assert!(validar(CREAR, &json!({"nombre": "x", "rol": "platform_admin"})).is_err());
         assert!(validar(
             CREAR,
             &json!({"nombre": "Integración", "rol": "empresario", "expira_en_dias": 0})

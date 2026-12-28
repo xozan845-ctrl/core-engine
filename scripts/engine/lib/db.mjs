@@ -18,6 +18,7 @@ export const MIGRATION_PATTERN = /^\d{2}[a-z]?_.+\.sql$/;
 export const RLS_MIGRATIONS_DIR = 'infra/db/supabase/migrations';
 export const RLS_MIGRATION_PATTERN = /^\d{8}_\d{2}_[a-z0-9_]+\.sql$/;
 export const RLS_FILE = 'infra/db/supabase/99_rls.sql';
+export const RLS_HARDENING_FILE = 'infra/db/supabase/99z_rls_hardening.sql';
 
 export function migrationsDirectory(root) {
   return join(root, MIGRATIONS_DIR);
@@ -188,13 +189,46 @@ export function readRlsStatus(root) {
     }
   }
 
+  // `99z_rls_hardening.sql` recorre dinámicamente todas las tablas de los
+  // esquemas de aplicación dentro de bloques `DO $$`:
+  //   ALTER TABLE ... ENABLE ROW LEVEL SECURITY
+  //   CREATE POLICY rls_hardening_tenant|admin|service ...
+  // Esa cobertura no aparece como DDL literal, así que se reconoce el contrato
+  // del bloque dinámico (no un baseline ciego) y se aplica a cada tabla del
+  // inventario cuyo esquema esté en su lista.
+  const hardeningPath = join(root, RLS_HARDENING_FILE);
+  let hardeningSchemas = new Set();
+  if (existsSync(hardeningPath)) {
+    const hardeningSql = readFileSync(hardeningPath, 'utf8');
+    const tieneBarrido =
+      /FROM\s+information_schema\.tables/i.test(hardeningSql) &&
+      /ENABLE ROW LEVEL SECURITY/i.test(hardeningSql) &&
+      /CREATE POLICY\s+rls_hardening_/i.test(hardeningSql);
+    if (tieneBarrido) {
+      const lista = hardeningSql.match(
+        /table_schema\s*=\s*ANY\s*\(\s*ARRAY\[([^\]]+)\]/i,
+      );
+      if (lista) {
+        hardeningSchemas = new Set(
+          [...lista[1].matchAll(/'([a-z_][a-z0-9_]*)'/gi)].map((match) =>
+            match[1].toLowerCase(),
+          ),
+        );
+      }
+    }
+  }
+
   return [...tables]
     .sort()
-    .map((table) => ({
-      table,
-      rls: enabled.has(table),
-      policies: policies.get(table) ?? 0,
-    }));
+    .map((table) => {
+      const schema = table.slice(0, table.indexOf('.'));
+      const cubiertaDinamicamente = hardeningSchemas.has(schema);
+      return {
+        table,
+        rls: enabled.has(table) || cubiertaDinamicamente,
+        policies: Math.max(policies.get(table) ?? 0, cubiertaDinamicamente ? 1 : 0),
+      };
+    });
 }
 
 /** Tablas sin RLS habilitado o sin ninguna policy. */

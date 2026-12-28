@@ -51,169 +51,201 @@ fn vendedor() -> [(&'static str, &'static str); 4] {
 
 #[tokio::test]
 async fn debe_denegar_una_ruta_admin_a_un_comprador() {
-    let mut request = Request::get("/api/v2/orders/admin/todas");
-    for (clave, valor) in comprador() {
-        request = request.header(clave, valor);
-    }
-    let response = app()
-        .oneshot(request.body(Body::empty()).expect("request"))
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::FORBIDDEN);
-    let valor: Value = serde_json::from_str(&cuerpo(response).await).expect("json");
-    assert_eq!(valor["codigo"], "ACCESO_DENEGADO");
-}
-
-#[tokio::test]
-async fn debe_denegar_las_rutas_de_vendedor_a_un_comprador() {
-    for ruta in ["/api/v2/orders/cotizaciones", "/api/v2/orders/vendedor"] {
-        let mut request = Request::post(ruta).header("content-type", "application/json");
+    __core_engine_en_contexto(async {
+        let mut request = Request::get("/api/v2/orders/admin/todas");
         for (clave, valor) in comprador() {
             request = request.header(clave, valor);
         }
         let response = app()
-            .oneshot(request.body(Body::from("{}")).expect("request"))
+            .oneshot(request.body(Body::empty()).expect("request"))
             .await
             .expect("response");
-        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{ruta}");
-    }
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        let valor: Value = serde_json::from_str(&cuerpo(response).await).expect("json");
+        assert_eq!(valor["codigo"], "ACCESO_DENEGADO");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn debe_denegar_las_rutas_de_vendedor_a_un_comprador() {
+    __core_engine_en_contexto(async {
+        for ruta in ["/api/v2/orders/cotizaciones", "/api/v2/orders/vendedor"] {
+            let mut request = Request::post(ruta).header("content-type", "application/json");
+            for (clave, valor) in comprador() {
+                request = request.header(clave, valor);
+            }
+            let response = app()
+                .oneshot(request.body(Body::from("{}")).expect("request"))
+                .await
+                .expect("response");
+            assert_eq!(response.status(), StatusCode::FORBIDDEN, "{ruta}");
+        }
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_validar_la_cotizacion_antes_de_dependencias() {
-    let mut request =
-        Request::post("/api/v2/orders/cotizaciones").header("content-type", "application/json");
-    for (clave, valor) in vendedor() {
-        request = request.header(clave, valor);
-    }
-    let response = app()
-        .oneshot(
-            request
-                .body(Body::from(
-                    r#"{"items":[{"oferta_id":"44444444-4444-4444-4444-444444444444","cantidad":1}]}"#,
-                ))
-                .expect("request"),
-        )
+    __core_engine_en_contexto(async {
+
+        let mut request =
+            Request::post("/api/v2/orders/cotizaciones").header("content-type", "application/json");
+        for (clave, valor) in vendedor() {
+            request = request.header(clave, valor);
+        }
+        let response = app()
+            .oneshot(
+                request
+                    .body(Body::from(
+                        r#"{"items":[{"oferta_id":"44444444-4444-4444-4444-444444444444","cantidad":1}]}"#,
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let valor: Value = serde_json::from_str(&cuerpo(response).await).expect("json");
+        assert_eq!(valor["codigo"], "VALIDACION");
+        assert_eq!(valor["detalles"][0]["campo"], "cliente_parte_id");
+
+        })
         .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-    let valor: Value = serde_json::from_str(&cuerpo(response).await).expect("json");
-    assert_eq!(valor["codigo"], "VALIDACION");
-    assert_eq!(valor["detalles"][0]["campo"], "cliente_parte_id");
 }
 
 #[tokio::test]
 async fn debe_validar_la_venta_de_vendedor_antes_de_dependencias() {
-    let mut request =
-        Request::post("/api/v2/orders/vendedor").header("content-type", "application/json");
-    for (clave, valor) in vendedor() {
-        request = request.header(clave, valor);
-    }
-    let response = app()
-        .oneshot(
-            request
-                .body(Body::from(
-                    r#"{"items":[{"oferta_id":"44444444-4444-4444-4444-444444444444","cantidad":0}]}"#,
-                ))
-                .expect("request"),
-        )
+    __core_engine_en_contexto(async {
+
+        let mut request =
+            Request::post("/api/v2/orders/vendedor").header("content-type", "application/json");
+        for (clave, valor) in vendedor() {
+            request = request.header(clave, valor);
+        }
+        let response = app()
+            .oneshot(
+                request
+                    .body(Body::from(
+                        r#"{"items":[{"oferta_id":"44444444-4444-4444-4444-444444444444","cantidad":0}]}"#,
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let valor: Value = serde_json::from_str(&cuerpo(response).await).expect("json");
+        assert_eq!(valor["codigo"], "VALIDACION");
+
+        })
         .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-    let valor: Value = serde_json::from_str(&cuerpo(response).await).expect("json");
-    assert_eq!(valor["codigo"], "VALIDACION");
 }
 
 #[tokio::test]
 async fn debe_validar_el_cuerpo_antes_de_tocar_dependencias() {
-    let mut request = Request::post("/api/v2/orders").header("content-type", "application/json");
-    for (clave, valor) in comprador() {
-        request = request.header(clave, valor);
-    }
-    let response = app()
-        .oneshot(
-            request
-                .body(Body::from(r#"{"tipo_orden":"otro"}"#))
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-    let valor: Value = serde_json::from_str(&cuerpo(response).await).expect("json");
-    assert_eq!(valor["codigo"], "VALIDACION");
-    assert!(valor.get("meta").is_none());
+    __core_engine_en_contexto(async {
+        let mut request =
+            Request::post("/api/v2/orders").header("content-type", "application/json");
+        for (clave, valor) in comprador() {
+            request = request.header(clave, valor);
+        }
+        let response = app()
+            .oneshot(
+                request
+                    .body(Body::from(r#"{"tipo_orden":"otro"}"#))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let valor: Value = serde_json::from_str(&cuerpo(response).await).expect("json");
+        assert_eq!(valor["codigo"], "VALIDACION");
+        assert!(valor.get("meta").is_none());
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_rechazar_el_carrito_sin_contexto() {
-    let response = app()
-        .oneshot(
-            Request::get("/api/v2/carrito")
-                .body(Body::empty())
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    __core_engine_en_contexto(async {
+        let response = app()
+            .oneshot(
+                Request::get("/api/v2/carrito")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_exigir_la_clave_interna_en_las_rutas_internas() {
-    let response = app()
-        .oneshot(
-            Request::get("/internal/orders")
-                .body(Body::empty())
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::FORBIDDEN);
-    let valor: Value = serde_json::from_str(&cuerpo(response).await).expect("json");
-    assert_eq!(valor["codigo"], "ACCESO_DENEGADO");
+    __core_engine_en_contexto(async {
+        let response = app()
+            .oneshot(
+                Request::get("/internal/orders")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        let valor: Value = serde_json::from_str(&cuerpo(response).await).expect("json");
+        assert_eq!(valor["codigo"], "ACCESO_DENEGADO");
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_validar_la_clave_interna_y_el_estado_requerido() {
-    let response = app()
-        .oneshot(
-            Request::post("/internal/orders/123e4567-e89b-12d3-a456-426614174000/transicion")
-                .header("x-internal-key", "clave-interna")
-                .body(Body::empty())
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::NOT_FOUND);
-    let valor: Value = serde_json::from_str(&cuerpo(response).await).expect("json");
-    assert_eq!(valor["codigo"], "NO_ENCONTRADO");
+    __core_engine_en_contexto(async {
+        let response = app()
+            .oneshot(
+                Request::post("/internal/orders/123e4567-e89b-12d3-a456-426614174000/transicion")
+                    .header("x-internal-key", "clave-interna")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        let valor: Value = serde_json::from_str(&cuerpo(response).await).expect("json");
+        assert_eq!(valor["codigo"], "NO_ENCONTRADO");
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_envolver_las_respuestas_publicas() {
-    let state = AppState::nueva(config(), Metrics::nueva("orders-service"));
-    let router = orders_service::http::aplicar_capas(
-        axum::Router::new()
-            .route(
-                "/api/v2/prueba",
-                axum::routing::get(|| async { axum::Json(serde_json::json!({"ok": true})) }),
+    __core_engine_en_contexto(async {
+        let state = AppState::nueva(config(), Metrics::nueva("orders-service"));
+        let router = orders_service::http::aplicar_capas(
+            axum::Router::new()
+                .route(
+                    "/api/v2/prueba",
+                    axum::routing::get(|| async { axum::Json(serde_json::json!({"ok": true})) }),
+                )
+                .with_state(state.clone()),
+            state,
+        );
+        let response = router
+            .oneshot(
+                Request::get("/api/v2/prueba")
+                    .header("x-request-id", "req-42")
+                    .body(Body::empty())
+                    .expect("request"),
             )
-            .with_state(state.clone()),
-        state,
-    );
-    let response = router
-        .oneshot(
-            Request::get("/api/v2/prueba")
-                .header("x-request-id", "req-42")
-                .body(Body::empty())
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.headers()["x-request-id"], "req-42");
-    let valor: Value = serde_json::from_str(&cuerpo(response).await).expect("json");
-    assert_eq!(valor["data"]["ok"], true);
-    assert_eq!(valor["meta"]["path"], "/api/v2/prueba");
-    assert_eq!(valor["meta"]["statusCode"], 200);
+            .await
+            .expect("response");
+        assert_eq!(response.headers()["x-request-id"], "req-42");
+        let valor: Value = serde_json::from_str(&cuerpo(response).await).expect("json");
+        assert_eq!(valor["data"]["ok"], true);
+        assert_eq!(valor["meta"]["path"], "/api/v2/prueba");
+        assert_eq!(valor["meta"]["statusCode"], 200);
+    })
+    .await
 }
 
 fn empresario() -> [(&'static str, &'static str); 4] {
@@ -227,103 +259,137 @@ fn empresario() -> [(&'static str, &'static str); 4] {
 
 #[tokio::test]
 async fn debe_denegar_la_venta_de_empresa_a_un_vendedor() {
-    let mut request =
-        Request::post("/api/v2/orders/empresa").header("content-type", "application/json");
-    for (clave, valor) in vendedor() {
-        request = request.header(clave, valor);
-    }
-    let response = app()
-        .oneshot(request.body(Body::from("{}")).expect("request"))
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    __core_engine_en_contexto(async {
+        let mut request =
+            Request::post("/api/v2/orders/empresa").header("content-type", "application/json");
+        for (clave, valor) in vendedor() {
+            request = request.header(clave, valor);
+        }
+        let response = app()
+            .oneshot(request.body(Body::from("{}")).expect("request"))
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_validar_la_venta_de_empresa_antes_de_dependencias() {
-    let mut request =
-        Request::post("/api/v2/orders/empresa").header("content-type", "application/json");
-    for (clave, valor) in empresario() {
-        request = request.header(clave, valor);
-    }
-    let response = app()
-        .oneshot(
-            request
-                .body(Body::from(r#"{"items":[]}"#))
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-    let valor: Value = serde_json::from_str(&cuerpo(response).await).expect("json");
-    assert_eq!(valor["codigo"], "VALIDACION");
-    assert_eq!(valor["detalles"][0]["campo"], "items");
+    __core_engine_en_contexto(async {
+        let mut request =
+            Request::post("/api/v2/orders/empresa").header("content-type", "application/json");
+        for (clave, valor) in empresario() {
+            request = request.header(clave, valor);
+        }
+        let response = app()
+            .oneshot(
+                request
+                    .body(Body::from(r#"{"items":[]}"#))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let valor: Value = serde_json::from_str(&cuerpo(response).await).expect("json");
+        assert_eq!(valor["codigo"], "VALIDACION");
+        assert_eq!(valor["detalles"][0]["campo"], "items");
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_rechazar_descuento_invalido_en_venta_de_empresa() {
-    let mut request =
-        Request::post("/api/v2/orders/empresa").header("content-type", "application/json");
-    for (clave, valor) in empresario() {
-        request = request.header(clave, valor);
-    }
-    let response = app()
-        .oneshot(
-            request
-                .body(Body::from(
-                    r#"{"descuento_porcentaje":150,"items":[{"item_id":"44444444-4444-4444-4444-444444444444","cantidad":1}]}"#,
-                ))
-                .expect("request"),
-        )
+    __core_engine_en_contexto(async {
+
+        let mut request =
+            Request::post("/api/v2/orders/empresa").header("content-type", "application/json");
+        for (clave, valor) in empresario() {
+            request = request.header(clave, valor);
+        }
+        let response = app()
+            .oneshot(
+                request
+                    .body(Body::from(
+                        r#"{"descuento_porcentaje":150,"items":[{"item_id":"44444444-4444-4444-4444-444444444444","cantidad":1}]}"#,
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let valor: Value = serde_json::from_str(&cuerpo(response).await).expect("json");
+        assert_eq!(valor["detalles"][0]["campo"], "descuento_porcentaje");
+
+        })
         .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-    let valor: Value = serde_json::from_str(&cuerpo(response).await).expect("json");
-    assert_eq!(valor["detalles"][0]["campo"], "descuento_porcentaje");
 }
 
 #[tokio::test]
 async fn debe_validar_notas_y_fecha_en_venta_de_empresa() {
-    let mut request =
-        Request::post("/api/v2/orders/empresa").header("content-type", "application/json");
-    for (clave, valor) in empresario() {
-        request = request.header(clave, valor);
-    }
-    let response = app()
-        .oneshot(
-            request
-                .body(Body::from(
-                    r#"{"fecha":"2026-13-40","items":[{"item_id":"44444444-4444-4444-4444-444444444444","cantidad":1}]}"#,
-                ))
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-    let valor: Value = serde_json::from_str(&cuerpo(response).await).expect("json");
-    assert_eq!(valor["detalles"][0]["campo"], "fecha");
+    __core_engine_en_contexto(async {
 
-    let notas = "x".repeat(1001);
-    let mut request =
-        Request::post("/api/v2/orders/empresa").header("content-type", "application/json");
-    for (clave, valor) in empresario() {
-        request = request.header(clave, valor);
-    }
-    let response = app()
-        .oneshot(
-            request
-                .body(Body::from(
-                    serde_json::json!({
-                        "notas": notas,
-                        "items": [{"item_id": "44444444-4444-4444-4444-444444444444", "cantidad": 1}]
-                    })
-                    .to_string(),
-                ))
-                .expect("request"),
-        )
+        let mut request =
+            Request::post("/api/v2/orders/empresa").header("content-type", "application/json");
+        for (clave, valor) in empresario() {
+            request = request.header(clave, valor);
+        }
+        let response = app()
+            .oneshot(
+                request
+                    .body(Body::from(
+                        r#"{"fecha":"2026-13-40","items":[{"item_id":"44444444-4444-4444-4444-444444444444","cantidad":1}]}"#,
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let valor: Value = serde_json::from_str(&cuerpo(response).await).expect("json");
+        assert_eq!(valor["detalles"][0]["campo"], "fecha");
+
+        let notas = "x".repeat(1001);
+        let mut request =
+            Request::post("/api/v2/orders/empresa").header("content-type", "application/json");
+        for (clave, valor) in empresario() {
+            request = request.header(clave, valor);
+        }
+        let response = app()
+            .oneshot(
+                request
+                    .body(Body::from(
+                        serde_json::json!({
+                            "notas": notas,
+                            "items": [{"item_id": "44444444-4444-4444-4444-444444444444", "cantidad": 1}]
+                        })
+                        .to_string(),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let valor: Value = serde_json::from_str(&cuerpo(response).await).expect("json");
+        assert_eq!(valor["detalles"][0]["campo"], "notas");
+
+        })
         .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-    let valor: Value = serde_json::from_str(&cuerpo(response).await).expect("json");
-    assert_eq!(valor["detalles"][0]["campo"], "notas");
+}
+
+fn __core_engine_contexto_pruebas() -> orders_service::logs::ContextoCorrelacion {
+    orders_service::logs::ContextoCorrelacion {
+        request_id: "pruebas".to_string(),
+        servicio: "pruebas".to_string(),
+        usuario_id: Some("00000000-0000-0000-0000-000000000000".to_string()),
+        rol: Some("super_admin".to_string()),
+        tenant_id: None,
+        negocio_id: None,
+    }
+}
+
+async fn __core_engine_en_contexto<F, T>(futuro: F) -> T
+where
+    F: std::future::Future<Output = T>,
+{
+    orders_service::logs::ejecutar_con_contexto(__core_engine_contexto_pruebas(), futuro).await
 }

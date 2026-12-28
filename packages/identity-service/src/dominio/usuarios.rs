@@ -293,10 +293,11 @@ impl Usuarios {
             .encontrar_por_id(id)
             .await?
             .ok_or_else(|| ApiError::no_encontrado("Usuario", id))?;
+        let mut tx = self.db.transaccion().await.map_err(interno)?;
         let habilitado: Option<bool> =
             sqlx::query_scalar("SELECT mfa_habilitado FROM identity.usuarios WHERE id = $1::uuid")
                 .bind(id)
-                .fetch_optional(self.db.pool())
+                .fetch_optional(&mut *tx)
                 .await
                 .map_err(interno)?;
         if habilitado == Some(true) {
@@ -313,9 +314,10 @@ impl Usuarios {
         )
         .bind(id)
         .bind(&secreto_cifrado)
-        .execute(self.db.pool())
+        .execute(&mut *tx)
         .await
         .map_err(interno)?;
+        tx.commit().await.map_err(interno)?;
         Ok(json!({
             "secreto": secreto,
             "otpauth_url": crate::dominio::totp::uri(&secreto, &usuario.correo),
@@ -460,15 +462,17 @@ impl Usuarios {
                 ));
             }
         }
+        let mut tx = self.db.transaccion().await.map_err(interno)?;
         sqlx::query(
             "UPDATE identity.usuarios SET telefono = $2, actualizado_en = NOW()
               WHERE id = $1::uuid",
         )
         .bind(id)
         .bind(&telefono)
-        .execute(self.db.pool())
+        .execute(&mut *tx)
         .await
         .map_err(interno)?;
+        tx.commit().await.map_err(interno)?;
         Ok(())
     }
 
@@ -659,7 +663,7 @@ impl Usuarios {
     pub async fn existe_admin(&self) -> Result<bool, ApiError> {
         let mut tx = self.db.transaccion().await.map_err(interno)?;
         let fila = sqlx::query(
-            "SELECT 1 FROM identity.usuarios WHERE rol IN ('super_admin', 'admin') LIMIT 1",
+            "SELECT 1 FROM identity.usuarios WHERE rol IN ('platform_admin', 'super_admin') LIMIT 1",
         )
         .fetch_optional(&mut *tx)
         .await
@@ -971,7 +975,7 @@ pub fn roles_creables() -> [&'static str; 7] {
     [
         "empresario",
         "comprador",
-        "admin",
+        "platform_admin",
         "logistica",
         "coordinador",
         "supervisor",
@@ -1097,7 +1101,7 @@ mod tests {
     #[test]
     fn debe_listar_los_roles_creables_por_admin() {
         let roles = roles_creables();
-        assert!(roles.contains(&"admin"));
+        assert!(roles.contains(&"platform_admin"));
         assert!(roles.contains(&"operativo"));
         assert!(roles.contains(&"comprador"));
     }

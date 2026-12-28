@@ -20,7 +20,11 @@ async fn listar(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
-    let usuario = super::autorizar(&headers, &["super_admin", "admin", "comprador"], &[])?;
+    let usuario = super::autorizar(
+        &headers,
+        &["super_admin", "platform_admin", "comprador"],
+        &[],
+    )?;
     super::exigir_capacidades(&state, &usuario, &["fulfillment_digital"]).await?;
     ok(state.entregas()?.listar_por_orden(&id, &usuario).await?)
 }
@@ -30,7 +34,11 @@ async fn descargar(
     headers: HeaderMap,
     Path(token): Path<String>,
 ) -> Result<Response, ApiError> {
-    let usuario = super::autorizar(&headers, &["super_admin", "admin", "comprador"], &[])?;
+    let usuario = super::autorizar(
+        &headers,
+        &["super_admin", "platform_admin", "comprador"],
+        &[],
+    )?;
     super::exigir_capacidades(&state, &usuario, &["fulfillment_digital"]).await?;
     ok(state.entregas()?.descargar(&token, &usuario).await?)
 }

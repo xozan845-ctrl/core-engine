@@ -32,6 +32,8 @@ impl Plantillas {
         evento: &str,
         canal: &str,
     ) -> Result<Option<Plantilla>, ErrorNotificacion> {
+        let mut __rls_tx_1 = self.db.transaccion().await?;
+
         let fila = sqlx::query(
             "SELECT empresa_id, evento, canal, asunto, cuerpo, activo
                FROM notifications.plantillas
@@ -43,12 +45,15 @@ impl Plantillas {
         .bind(evento)
         .bind(canal)
         .bind(empresa_id)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_1)
         .await?;
+        __rls_tx_1.commit().await?;
         fila.as_ref().map(fila_plantilla).transpose()
     }
 
     pub async fn listar(&self, empresa_id: Option<&str>) -> Result<Value, ErrorNotificacion> {
+        let mut __rls_tx_2 = self.db.transaccion().await?;
+
         let filas = sqlx::query(
             "SELECT empresa_id, evento, canal, asunto, cuerpo, activo
                FROM notifications.plantillas
@@ -56,8 +61,9 @@ impl Plantillas {
               ORDER BY evento, canal, (empresa_id IS NOT NULL) DESC",
         )
         .bind(empresa_id)
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_2)
         .await?;
+        __rls_tx_2.commit().await?;
         let datos = filas
             .iter()
             .map(fila_plantilla)
@@ -79,24 +85,30 @@ impl Plantillas {
 
     /// Exportación de tenant: solo las plantillas propias (las globales son plataforma).
     pub async fn exportar(&self, empresa_id: &str) -> Result<Value, ErrorNotificacion> {
+        let mut __rls_tx_3 = self.db.transaccion().await?;
+
         let fila = sqlx::query(
             "SELECT COALESCE(jsonb_agg(to_jsonb(p) ORDER BY p.evento, p.canal), '[]'::jsonb) AS datos
                FROM notifications.plantillas p
               WHERE p.empresa_id = $1::uuid",
         )
         .bind(empresa_id)
-        .fetch_one(self.db.pool())
+        .fetch_one(&mut *__rls_tx_3)
         .await?;
+        __rls_tx_3.commit().await?;
         fila.try_get("datos").map_err(Into::into)
     }
 
     /// Purga las plantillas propias del tenant (las globales se conservan).
     pub async fn purgar(&self, empresa_id: &str) -> Result<u64, ErrorNotificacion> {
+        let mut __rls_tx_4 = self.db.transaccion().await?;
+
         let resultado =
             sqlx::query("DELETE FROM notifications.plantillas WHERE empresa_id = $1::uuid")
                 .bind(empresa_id)
-                .execute(self.db.pool())
+                .execute(&mut *__rls_tx_4)
                 .await?;
+        __rls_tx_4.commit().await?;
         Ok(resultado.rows_affected())
     }
 
@@ -109,6 +121,8 @@ impl Plantillas {
         cuerpo: &str,
         activo: bool,
     ) -> Result<Plantilla, ErrorNotificacion> {
+        let mut __rls_tx_5 = self.db.transaccion().await?;
+
         if !matches!(canal, "email" | "whatsapp" | "sms") {
             return Err(ErrorNotificacion::Evento(
                 "El canal debe ser email, whatsapp o sms.".to_string(),
@@ -129,8 +143,9 @@ impl Plantillas {
         .bind(asunto)
         .bind(cuerpo)
         .bind(activo)
-        .fetch_one(self.db.pool())
+        .fetch_one(&mut *__rls_tx_5)
         .await?;
+        __rls_tx_5.commit().await?;
         fila_plantilla(&fila)
     }
 }

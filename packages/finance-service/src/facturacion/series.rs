@@ -11,6 +11,8 @@ impl Facturacion {
         negocio_id: Option<&str>,
         empresa_id: Option<&str>,
     ) -> Result<Vec<SerieComprobante>, ApiError> {
+        let mut __rls_tx_1 = self.db.transaccion().await.map_err(error_db)?;
+
         let filas = sqlx::query(
             "SELECT serie, empresa_id, negocio_id, tipo, prefijo, secuencial_actual, ruc_emisor,
                     jurisdiccion, activa
@@ -21,9 +23,10 @@ impl Facturacion {
         )
         .bind(negocio_id)
         .bind(empresa_id)
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_1)
         .await
         .map_err(error_db)?;
+        __rls_tx_1.commit().await.map_err(error_db)?;
         Ok(filas.iter().map(serie_de_fila).collect())
     }
 
@@ -52,6 +55,8 @@ impl Facturacion {
         let tipo = tipo.trim().to_uppercase();
         let prefijo = prefijo.trim();
         let jurisdiccion = jurisdiccion.trim().to_uppercase();
+        let mut __rls_tx_2 = self.db.transaccion().await.map_err(error_db)?;
+
         if !(1..=40).contains(&serie.chars().count())
             || !serie
                 .chars()
@@ -79,9 +84,18 @@ impl Facturacion {
         let region =
             sqlx::query("SELECT 1 FROM finance.jurisdicciones WHERE codigo_pais = $1 AND activa")
                 .bind(&jurisdiccion)
-                .fetch_optional(self.db.pool())
+                .fetch_optional(&mut *__rls_tx_2)
                 .await
                 .map_err(error_db)?;
+        __rls_tx_2.commit().await.map_err(error_db)?;
+        let mut __rls_tx_3 = self.db.transaccion().await.map_err(|error| {
+            if crate::errors::es_violacion_unicidad(&error) {
+                ApiError::conflicto("La serie ya existe.")
+            } else {
+                error_db(error)
+            }
+        })?;
+
         if region.is_none() {
             return Err(ApiError::no_encontrado("Jurisdiccion", &jurisdiccion));
         }
@@ -101,9 +115,16 @@ impl Facturacion {
         .bind(ruc_emisor.trim())
         .bind(&jurisdiccion)
         .bind(activa)
-        .fetch_one(self.db.pool())
+        .fetch_one(&mut *__rls_tx_3)
         .await
         .map_err(|error| {
+            if crate::errors::es_violacion_unicidad(&error) {
+                ApiError::conflicto("La serie ya existe.")
+            } else {
+                error_db(error)
+            }
+        })?;
+        __rls_tx_3.commit().await.map_err(|error| {
             if crate::errors::es_violacion_unicidad(&error) {
                 ApiError::conflicto("La serie ya existe.")
             } else {
@@ -114,14 +135,17 @@ impl Facturacion {
     }
 
     pub async fn empresa_de_serie(&self, serie: &str) -> Result<Option<String>, ApiError> {
+        let mut __rls_tx_4 = self.db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query(
             "SELECT empresa_id::text AS empresa_id
                FROM finance.series_comprobantes WHERE serie = $1",
         )
         .bind(serie)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_4)
         .await
         .map_err(error_db)?;
+        __rls_tx_4.commit().await.map_err(error_db)?;
         Ok(fila
             .and_then(|fila| fila.try_get("empresa_id").ok())
             .flatten())
@@ -133,6 +157,8 @@ impl Facturacion {
         activa: Option<bool>,
         prefijo: Option<&str>,
     ) -> Result<SerieComprobante, ApiError> {
+        let mut __rls_tx_5 = self.db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query(
             "UPDATE finance.series_comprobantes
                 SET activa = COALESCE($2, activa),
@@ -144,10 +170,11 @@ impl Facturacion {
         .bind(serie)
         .bind(activa)
         .bind(prefijo)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_5)
         .await
         .map_err(error_db)?
         .ok_or_else(|| ApiError::no_encontrado("Serie", serie))?;
+        __rls_tx_5.commit().await.map_err(error_db)?;
         Ok(serie_de_fila(&fila))
     }
 }

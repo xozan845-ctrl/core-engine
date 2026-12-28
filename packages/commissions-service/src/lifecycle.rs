@@ -1,8 +1,8 @@
 //! Ciclo de vida del tenant en comisiones.
 
+use crate::db::Db;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 #[derive(Debug, Deserialize)]
@@ -25,7 +25,8 @@ fn usuarios(req: &TenantRequest) -> Vec<Uuid> {
         .collect()
 }
 
-pub async fn exportar(pool: &PgPool, req: &TenantRequest) -> Result<Value, sqlx::Error> {
+pub async fn exportar(db: &Db, req: &TenantRequest) -> Result<Value, sqlx::Error> {
+    let mut tx = db.transaccion_servicio().await?;
     let empresa = empresa(req).map_err(sqlx::Error::Protocol)?;
     let usuarios = usuarios(req);
     let negocios: Vec<Uuid> = req
@@ -39,7 +40,7 @@ pub async fn exportar(pool: &PgPool, req: &TenantRequest) -> Result<Value, sqlx:
            FROM commissions.comisiones t WHERE t.empresa_id = $1",
     )
     .bind(empresa)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await?;
     datos.insert("comisiones".into(), comisiones);
     let compensaciones: Value = sqlx::query_scalar(
@@ -47,7 +48,7 @@ pub async fn exportar(pool: &PgPool, req: &TenantRequest) -> Result<Value, sqlx:
            FROM commissions.compensaciones_devoluciones t WHERE t.empresa_id = $1",
     )
     .bind(empresa)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await?;
     datos.insert("compensaciones".into(), compensaciones);
     let liquidaciones: Value = sqlx::query_scalar(
@@ -55,7 +56,7 @@ pub async fn exportar(pool: &PgPool, req: &TenantRequest) -> Result<Value, sqlx:
            FROM commissions.liquidaciones t WHERE t.vendedor_id = ANY($1::uuid[])",
     )
     .bind(&usuarios)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await?;
     datos.insert("liquidaciones".into(), liquidaciones);
     let liquidaciones_empresas: Value = sqlx::query_scalar(
@@ -63,7 +64,7 @@ pub async fn exportar(pool: &PgPool, req: &TenantRequest) -> Result<Value, sqlx:
            FROM commissions.liquidaciones_empresas t WHERE t.empresa_id = $1",
     )
     .bind(empresa)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await?;
     datos.insert("liquidaciones_empresas".into(), liquidaciones_empresas);
     let pagos: Value = sqlx::query_scalar(
@@ -76,13 +77,14 @@ pub async fn exportar(pool: &PgPool, req: &TenantRequest) -> Result<Value, sqlx:
     )
     .bind(&negocios)
     .bind(&usuarios)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await?;
     datos.insert("pagos".into(), pagos);
+    tx.commit().await?;
     Ok(Value::Object(datos))
 }
 
-pub async fn purgar(pool: &PgPool, req: &TenantRequest) -> Result<Value, sqlx::Error> {
+pub async fn purgar(db: &Db, req: &TenantRequest) -> Result<Value, sqlx::Error> {
     let empresa = empresa(req).map_err(sqlx::Error::Protocol)?;
     let usuarios = usuarios(req);
     let negocios: Vec<Uuid> = req
@@ -90,7 +92,7 @@ pub async fn purgar(pool: &PgPool, req: &TenantRequest) -> Result<Value, sqlx::E
         .iter()
         .filter_map(|valor| Uuid::parse_str(valor).ok())
         .collect();
-    let mut tx = pool.begin().await?;
+    let mut tx = db.transaccion_servicio().await?;
     sqlx::query("DELETE FROM commissions.compensaciones_devoluciones WHERE empresa_id = $1")
         .bind(empresa)
         .execute(&mut *tx)

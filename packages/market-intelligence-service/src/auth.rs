@@ -12,7 +12,7 @@ use std::time::Duration;
 
 pub const ROLES: [&str; 9] = [
     "super_admin",
-    "admin",
+    "platform_admin",
     "empresario",
     "vendedor",
     "comprador",
@@ -25,7 +25,7 @@ pub const ROLES: [&str; 9] = [
 /// Roles de la aplicación de logística de campo (equivalente a `ROLES_LOGISTICA`).
 pub const ROLES_LOGISTICA: [&str; 6] = [
     "empresario",
-    "admin",
+    "platform_admin",
     "logistica",
     "coordinador",
     "supervisor",
@@ -33,7 +33,7 @@ pub const ROLES_LOGISTICA: [&str; 6] = [
 ];
 
 /// Roles del endpoint de transición de órdenes.
-pub const ROLES_ORDEN: [&str; 4] = ["super_admin", "empresario", "admin", "logistica"];
+pub const ROLES_ORDEN: [&str; 4] = ["super_admin", "empresario", "platform_admin", "logistica"];
 
 pub const TENANT_HEADER: &str = "x-tenant";
 
@@ -123,7 +123,7 @@ impl UsuarioContexto {
     }
 
     pub fn es_admin_global(&self) -> bool {
-        self.rol == "super_admin" || self.rol == "admin"
+        self.rol == "super_admin" || self.rol == "platform_admin"
     }
 }
 
@@ -488,7 +488,9 @@ mod tests {
             ("x-user-rol", "hacker"),
         ]))
         .is_none());
-        assert!(UsuarioContexto::desde_headers(&headers(&[("x-user-rol", "admin")])).is_none());
+        assert!(
+            UsuarioContexto::desde_headers(&headers(&[("x-user-rol", "platform_admin")])).is_none()
+        );
     }
 
     #[test]

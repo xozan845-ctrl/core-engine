@@ -137,10 +137,7 @@ async fn health(State(state): State<AppState>) -> Json<crate::metrics::MetricaSa
 
 async fn ready(State(state): State<AppState>) -> impl IntoResponse {
     let listo = match state.db() {
-        Ok(db) => sqlx::query_scalar::<_, i32>("SELECT 1")
-            .fetch_one(db.pool())
-            .await
-            .is_ok(),
+        Ok(db) => db.ping().await,
         Err(_) => false,
     };
     let status = if listo {
@@ -207,7 +204,28 @@ async fn correlacion(State(state): State<AppState>, request: Request, next: Next
         .unwrap_or_else(|| Uuid::new_v4().to_string());
 
     let usuario = UsuarioContexto::desde_headers(request.headers());
-    let usuario_id = usuario.as_ref().map(|u| u.user_id.clone());
+    let ruta_actual = request.uri().path();
+    let interna = ruta_actual.starts_with("/internal/")
+        && state
+            .config
+            .internal_api_key
+            .as_deref()
+            .is_some_and(|esperada| {
+                !esperada.is_empty()
+                    && request
+                        .headers()
+                        .get("x-internal-key")
+                        .and_then(|valor| valor.to_str().ok())
+                        .is_some_and(|clave| clave == esperada)
+            });
+    let usuario_id = usuario
+        .as_ref()
+        .map(|u| u.user_id.clone())
+        .or_else(|| Some("00000000-0000-0000-0000-000000000000".to_string()));
+    let rol_ctx = usuario
+        .as_ref()
+        .map(|u| u.rol.clone())
+        .or_else(|| Some(if interna { "super_admin" } else { "anon" }.to_string()));
     let metodo = request.method().as_str().to_string();
     let ruta = request
         .uri()
@@ -217,8 +235,8 @@ async fn correlacion(State(state): State<AppState>, request: Request, next: Next
     let contexto = ContextoCorrelacion {
         request_id: request_id.clone(),
         servicio: state.config.servicio.clone(),
-        usuario_id: usuario.as_ref().map(|u| u.user_id.clone()),
-        rol: usuario.as_ref().map(|u| u.rol.clone()),
+        usuario_id: usuario_id.clone(),
+        rol: rol_ctx.clone(),
         tenant_id: usuario.as_ref().and_then(|u| u.tenant_id.clone()),
         negocio_id: usuario.as_ref().and_then(|u| u.negocio_id.clone()),
     };
@@ -641,7 +659,7 @@ mod tests {
             app,
             "POST",
             "/api/v2/admin/liquidaciones/corte",
-            headers("admin", None),
+            headers("platform_admin", None),
         )
         .await;
         assert_eq!(response.status(), StatusCode::CREATED);
@@ -672,7 +690,7 @@ mod tests {
             app,
             "POST",
             "/api/v2/admin/liquidaciones/existe/pagar?estado=pagada",
-            headers("admin", None),
+            headers("platform_admin", None),
         )
         .await;
         assert_eq!(response.status(), StatusCode::CREATED);
@@ -716,7 +734,7 @@ mod tests {
             } else if ruta.contains("vendedores") {
                 "vendedor"
             } else {
-                "admin"
+                "platform_admin"
             };
             let response = pedir(app.clone(), metodo, ruta, headers(rol, Some("e-1"))).await;
             assert_eq!(
@@ -730,7 +748,8 @@ mod tests {
             ("POST", "/api/v2/admin/dispersion/cuentas"),
             ("POST", "/api/v2/admin/dispersion/payouts/p-1/confirmar"),
         ] {
-            let response = pedir_json(app.clone(), metodo, ruta, headers("admin", None)).await;
+            let response =
+                pedir_json(app.clone(), metodo, ruta, headers("platform_admin", None)).await;
             assert_eq!(
                 response.status(),
                 StatusCode::SERVICE_UNAVAILABLE,

@@ -35,7 +35,7 @@ pub async fn crear(
     Cuerpo(dto): Cuerpo,
 ) -> Result<Response, ApiError> {
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin"], &[])?;
     let fulfillment = state.fulfillments()?.crear(&dto).await?;
     created(serde_json::to_value(fulfillment).map_err(|_| ApiError::interno())?)
 }
@@ -47,7 +47,7 @@ pub async fn actualizar(
     Cuerpo(dto): Cuerpo,
 ) -> Result<Response, ApiError> {
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin"], &[])?;
     let fulfillment = state.fulfillments()?.actualizar(&codigo, &dto).await?;
     ok(serde_json::to_value(fulfillment).map_err(|_| ApiError::interno())?)
 }

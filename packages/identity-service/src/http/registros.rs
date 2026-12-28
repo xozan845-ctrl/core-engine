@@ -45,7 +45,7 @@ fn actor(headers: &HeaderMap) -> Result<UsuarioContexto, ApiError> {
     actor.exigir_roles(
         &[
             "super_admin",
-            "admin",
+            "platform_admin",
             "empresario",
             "vendedor",
             "coordinador",
@@ -148,7 +148,7 @@ pub async fn listar_esquemas(
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Response, ApiError> {
     let actor = actor(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin", "empresario"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin", "empresario"], &[])?;
     let esquemas = state
         .servicios()?
         .registros
@@ -164,7 +164,7 @@ pub async fn obtener_esquema(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let actor = actor(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin", "empresario"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin", "empresario"], &[])?;
     let esquema = state
         .servicios()?
         .registros
@@ -182,7 +182,7 @@ pub async fn guardar_esquema(
     Cuerpo(cuerpo): Cuerpo,
 ) -> Result<Response, ApiError> {
     let actor = actor(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin", "empresario"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin", "empresario"], &[])?;
     validar(ESQUEMA, &cuerpo)?;
     let esquema = cuerpo.get("esquema").cloned().unwrap_or(Value::Null);
     let fila = state
