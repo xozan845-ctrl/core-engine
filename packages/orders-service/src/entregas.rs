@@ -59,16 +59,21 @@ impl EntregasDigitales {
         actor: &UsuarioContexto,
     ) -> Result<Vec<EntregaDigital>, ApiError> {
         let order_uuid = validar_uuid(order_id, "orden")?;
+        let mut __rls_tx_1 = self.db.transaccion().await.map_err(error_db)?;
+
         let orden = sqlx::query("SELECT comprador_id FROM orders.orden_vista WHERE id = $1")
             .bind(order_uuid)
-            .fetch_optional(self.db.pool())
+            .fetch_optional(&mut *__rls_tx_1)
             .await
             .map_err(error_db)?;
+        __rls_tx_1.commit().await.map_err(error_db)?;
         let Some(orden) = orden else {
             return Err(ApiError::no_encontrado("Orden", order_id));
         };
         let comprador_id = crate::db::uuid_texto(&orden, "comprador_id").map_err(error_db)?;
         autorizar(actor, &comprador_id)?;
+
+        let mut __rls_tx_2 = self.db.transaccion().await.map_err(error_db)?;
 
         let filas = sqlx::query(
             "SELECT id, order_id, item_id, sku, token, estado, descargas, max_descargas,
@@ -78,9 +83,10 @@ impl EntregasDigitales {
               ORDER BY creado_en, sku",
         )
         .bind(order_uuid)
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_2)
         .await
         .map_err(error_db)?;
+        __rls_tx_2.commit().await.map_err(error_db)?;
         filas.iter().map(entrega_de_fila).collect()
     }
 
@@ -90,6 +96,8 @@ impl EntregasDigitales {
         actor: &UsuarioContexto,
     ) -> Result<DescargaDigital, ApiError> {
         let token_uuid = validar_uuid(token, "token")?;
+        let mut __rls_tx_3 = self.db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query(
             "SELECT e.id, e.order_id, e.item_id, e.sku, e.token, e.estado, e.descargas,
                     e.max_descargas, e.expira_en, e.primera_descarga_en,
@@ -100,9 +108,10 @@ impl EntregasDigitales {
               WHERE e.token = $1",
         )
         .bind(token_uuid)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_3)
         .await
         .map_err(error_db)?;
+        __rls_tx_3.commit().await.map_err(error_db)?;
         let Some(fila) = fila else {
             return Err(ApiError::no_encontrado("Entrega digital", token));
         };
@@ -136,6 +145,8 @@ impl EntregasDigitales {
         }
         let descargas: i32 = fila.try_get("descargas").map_err(error_db)?;
         let max_descargas: Option<i32> = fila.try_get("max_descargas").map_err(error_db)?;
+        let mut __rls_tx_4 = self.db.transaccion().await.map_err(error_db)?;
+
         if max_descargas.is_some_and(|maximo| descargas >= maximo) {
             return Err(ApiError::nueva(
                 "ENTREGA_SIN_DESCARGAS",
@@ -157,9 +168,10 @@ impl EntregasDigitales {
                         ultima_descarga_en, creado_en, recurso_url, comprador_id",
         )
         .bind(token_uuid)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_4)
         .await
         .map_err(error_db)?;
+        __rls_tx_4.commit().await.map_err(error_db)?;
         let Some(fila) = actualizada else {
             return Err(ApiError::nueva(
                 "ENTREGA_SIN_DESCARGAS",
@@ -266,7 +278,7 @@ mod tests {
         assert!(autorizar(&comprador, "c-2").is_err());
         let admin = UsuarioContexto {
             user_id: "a-1".into(),
-            rol: "admin".into(),
+            rol: "platform_admin".into(),
             ..Default::default()
         };
         assert!(autorizar(&admin, "c-2").is_ok());

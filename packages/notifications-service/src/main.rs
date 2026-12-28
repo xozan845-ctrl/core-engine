@@ -143,7 +143,18 @@ async fn main() {
     tokio::spawn(async move {
         loop {
             tokio::time::sleep(Duration::from_secs(reintento_segundos)).await;
-            match webhooks_bg.reintentar_pendientes().await {
+            let contexto = ContextoCorrelacion {
+                request_id: format!(
+                    "notifications-reintentos-{}",
+                    chrono::Utc::now().timestamp_millis()
+                ),
+                servicio: "notifications-webhooks".to_string(),
+                usuario_id: Some("00000000-0000-0000-0000-000000000000".to_string()),
+                rol: Some("super_admin".to_string()),
+                tenant_id: None,
+                negocio_id: None,
+            };
+            match ejecutar_con_contexto(contexto, webhooks_bg.reintentar_pendientes()).await {
                 Ok(0) => {}
                 Ok(intentos) => notifications_service::logs::info(
                     "notifications.webhooks",

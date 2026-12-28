@@ -23,6 +23,8 @@ pub struct NuevoReporte {
 }
 
 pub async fn listar(db: &Db, empresa_id: &str) -> Result<Vec<Value>, ApiError> {
+    let mut __rls_tx_1 = db.transaccion().await.map_err(error_db)?;
+
     let filas = sqlx::query(
         "SELECT to_jsonb(r) AS datos
            FROM analytics.reportes_programados r
@@ -30,9 +32,10 @@ pub async fn listar(db: &Db, empresa_id: &str) -> Result<Vec<Value>, ApiError> {
           ORDER BY r.creado_en DESC",
     )
     .bind(empresa_id)
-    .fetch_all(db.pool())
+    .fetch_all(&mut *__rls_tx_1)
     .await
     .map_err(error_db)?;
+    __rls_tx_1.commit().await.map_err(error_db)?;
     filas
         .iter()
         .map(|fila| fila.try_get("datos").map_err(error_db))
@@ -45,6 +48,8 @@ pub async fn crear(
     creado_por: &str,
     input: NuevoReporte,
 ) -> Result<Value, ApiError> {
+    let mut __rls_tx_2 = db.transaccion().await.map_err(error_db)?;
+
     let fila = sqlx::query(
         "INSERT INTO analytics.reportes_programados
            (empresa_id, negocio_id, nombre, tipo, formato, frecuencia,
@@ -61,9 +66,10 @@ pub async fn crear(
     .bind(&input.destino)
     .bind(&input.proxima_ejecucion)
     .bind(creado_por)
-    .fetch_optional(db.pool())
+    .fetch_optional(&mut *__rls_tx_2)
     .await
     .map_err(error_db)?;
+    __rls_tx_2.commit().await.map_err(error_db)?;
     fila.ok_or_else(|| {
         ApiError::dominio(
             "REPORTE_NO_CREADO",
@@ -80,6 +86,8 @@ pub async fn cambiar_estado(
     id: &str,
     activo: bool,
 ) -> Result<Value, ApiError> {
+    let mut __rls_tx_3 = db.transaccion().await.map_err(error_db)?;
+
     let fila = sqlx::query(
         "UPDATE analytics.reportes_programados
             SET activo = $1, actualizado_en = NOW()
@@ -89,15 +97,18 @@ pub async fn cambiar_estado(
     .bind(activo)
     .bind(id)
     .bind(empresa_id)
-    .fetch_optional(db.pool())
+    .fetch_optional(&mut *__rls_tx_3)
     .await
     .map_err(error_db)?;
+    __rls_tx_3.commit().await.map_err(error_db)?;
     fila.ok_or_else(|| ApiError::no_encontrado("Reporte", id))?
         .try_get("datos")
         .map_err(error_db)
 }
 
 pub async fn ejecuciones(db: &Db, empresa_id: &str, id: &str) -> Result<Vec<Value>, ApiError> {
+    let mut __rls_tx_4 = db.transaccion().await.map_err(error_db)?;
+
     let filas = sqlx::query(
         "SELECT to_jsonb(e) AS datos
            FROM analytics.reporte_ejecuciones e
@@ -106,9 +117,10 @@ pub async fn ejecuciones(db: &Db, empresa_id: &str, id: &str) -> Result<Vec<Valu
     )
     .bind(id)
     .bind(empresa_id)
-    .fetch_all(db.pool())
+    .fetch_all(&mut *__rls_tx_4)
     .await
     .map_err(error_db)?;
+    __rls_tx_4.commit().await.map_err(error_db)?;
     filas
         .iter()
         .map(|fila| fila.try_get("datos").map_err(error_db))
@@ -117,6 +129,8 @@ pub async fn ejecuciones(db: &Db, empresa_id: &str, id: &str) -> Result<Vec<Valu
 
 /// Calcula y guarda una ejecución del reporte. Devuelve la ejecución creada.
 pub async fn ejecutar(db: &Db, empresa_id: &str, id: &str) -> Result<Value, ApiError> {
+    let mut __rls_tx_5 = db.transaccion().await.map_err(error_db)?;
+
     let definicion = sqlx::query(
         "SELECT id, negocio_id, tipo, formato, frecuencia, proxima_ejecucion, destino
            FROM analytics.reportes_programados
@@ -124,10 +138,11 @@ pub async fn ejecutar(db: &Db, empresa_id: &str, id: &str) -> Result<Value, ApiE
     )
     .bind(id)
     .bind(empresa_id)
-    .fetch_optional(db.pool())
+    .fetch_optional(&mut *__rls_tx_5)
     .await
     .map_err(error_db)?
     .ok_or_else(|| ApiError::no_encontrado("Reporte", id))?;
+    __rls_tx_5.commit().await.map_err(error_db)?;
     let negocio_id = definicion
         .try_get::<Option<uuid::Uuid>, _>("negocio_id")
         .map_err(error_db)?
@@ -185,6 +200,8 @@ pub async fn ejecutar(db: &Db, empresa_id: &str, id: &str) -> Result<Value, ApiE
         .unwrap_or_default()
         .to_string();
     entregar_webhook(db, &ejecucion_id, &destino, &contenido, &formato).await?;
+    let mut __rls_tx_6 = db.transaccion().await.map_err(error_db)?;
+
     if ejecucion_id.is_empty() {
         return Ok(ejecucion);
     }
@@ -192,9 +209,10 @@ pub async fn ejecutar(db: &Db, empresa_id: &str, id: &str) -> Result<Value, ApiE
         "SELECT to_jsonb(e) FROM analytics.reporte_ejecuciones e WHERE e.id = $1::uuid",
     )
     .bind(&ejecucion_id)
-    .fetch_optional(db.pool())
+    .fetch_optional(&mut *__rls_tx_6)
     .await
     .map_err(error_db)?;
+    __rls_tx_6.commit().await.map_err(error_db)?;
     Ok(actualizado.unwrap_or(ejecucion))
 }
 
@@ -226,6 +244,8 @@ async fn entregar_webhook(
         Ok(respuesta) => ("fallido", format!("http {}", respuesta.status().as_u16())),
         Err(error) => ("fallido", error.to_string()),
     };
+    let mut __rls_tx_7 = db.transaccion().await.map_err(error_db)?;
+
     sqlx::query(
         "UPDATE analytics.reporte_ejecuciones
             SET destino = $2, entrega_estado = $3, entrega_error = $4,
@@ -237,14 +257,17 @@ async fn entregar_webhook(
     .bind(destino)
     .bind(estado)
     .bind(error)
-    .execute(db.pool())
+    .execute(&mut *__rls_tx_7)
     .await
     .map_err(error_db)?;
+    __rls_tx_7.commit().await.map_err(error_db)?;
     Ok(())
 }
 
 /// Ejecuta los reportes vencidos. Devuelve la cantidad procesada.
 pub async fn ejecutar_vencidos(db: &Db, limite: i64) -> Result<usize, ApiError> {
+    let mut __rls_tx_8 = db.transaccion().await.map_err(error_db)?;
+
     let filas = sqlx::query(
         "SELECT id, empresa_id
            FROM analytics.reportes_programados
@@ -253,9 +276,10 @@ pub async fn ejecutar_vencidos(db: &Db, limite: i64) -> Result<usize, ApiError> 
           LIMIT $1",
     )
     .bind(limite)
-    .fetch_all(db.pool())
+    .fetch_all(&mut *__rls_tx_8)
     .await
     .map_err(error_db)?;
+    __rls_tx_8.commit().await.map_err(error_db)?;
     let mut procesados = 0usize;
     for fila in filas {
         let id: uuid::Uuid = fila.try_get("id").map_err(error_db)?;

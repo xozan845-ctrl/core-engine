@@ -1,8 +1,8 @@
 //! Ciclo de vida del tenant en operaciones de campo.
 
+use crate::db::Db;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 #[derive(Debug, Deserialize)]
@@ -32,7 +32,8 @@ const TABLAS: [(&str, &str); 11] = [
     ("visitas", "field.visitas"),
 ];
 
-pub async fn exportar(pool: &PgPool, req: &TenantRequest) -> Result<Value, sqlx::Error> {
+pub async fn exportar(db: &Db, req: &TenantRequest) -> Result<Value, sqlx::Error> {
+    let mut tx = db.transaccion_servicio().await?;
     let empresa = empresa(req).map_err(sqlx::Error::Protocol)?;
     let mut datos = Map::new();
     for (nombre, tabla) in TABLAS {
@@ -41,16 +42,17 @@ pub async fn exportar(pool: &PgPool, req: &TenantRequest) -> Result<Value, sqlx:
                FROM {tabla} t WHERE t.tenant_id = $1"
         ))
         .bind(empresa)
-        .fetch_one(pool)
+        .fetch_one(&mut *tx)
         .await?;
         datos.insert(nombre.into(), valor);
     }
+    tx.commit().await?;
     Ok(Value::Object(datos))
 }
 
-pub async fn purgar(pool: &PgPool, req: &TenantRequest) -> Result<Value, sqlx::Error> {
+pub async fn purgar(db: &Db, req: &TenantRequest) -> Result<Value, sqlx::Error> {
     let empresa = empresa(req).map_err(sqlx::Error::Protocol)?;
-    let mut tx = pool.begin().await?;
+    let mut tx = db.transaccion_servicio().await?;
     for (_, tabla) in [
         ("tracking", "field.tracking"),
         ("paradas", "field.paradas"),

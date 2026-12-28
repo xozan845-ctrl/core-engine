@@ -99,11 +99,9 @@ impl Inteligencia {
                 .push_bind(radio)
                 .push(")");
         }
-        let filas = qb
-            .build()
-            .fetch_all(self.db.pool())
-            .await
-            .map_err(error_db)?;
+        let mut tx = self.db.transaccion().await.map_err(error_db)?;
+        let filas = qb.build().fetch_all(&mut *tx).await.map_err(error_db)?;
+        tx.commit().await.map_err(error_db)?;
 
         let mut puntos = Vec::with_capacity(filas.len());
         for fila in &filas {
@@ -146,11 +144,9 @@ impl Inteligencia {
         }
         qb.push(" ORDER BY total_ventas DESC, vendedor_id DESC LIMIT ")
             .push_bind(limite);
-        let filas = qb
-            .build()
-            .fetch_all(self.db.pool())
-            .await
-            .map_err(error_db)?;
+        let mut tx = self.db.transaccion().await.map_err(error_db)?;
+        let filas = qb.build().fetch_all(&mut *tx).await.map_err(error_db)?;
+        tx.commit().await.map_err(error_db)?;
 
         let mut data = Vec::with_capacity(filas.len());
         for fila in &filas {
@@ -200,11 +196,9 @@ impl Inteligencia {
         }
         qb.push(" ORDER BY total_ventas DESC LIMIT ")
             .push_bind(limite);
-        let filas = qb
-            .build()
-            .fetch_all(self.db.pool())
-            .await
-            .map_err(error_db)?;
+        let mut tx = self.db.transaccion().await.map_err(error_db)?;
+        let filas = qb.build().fetch_all(&mut *tx).await.map_err(error_db)?;
+        tx.commit().await.map_err(error_db)?;
 
         let mut data = Vec::with_capacity(filas.len());
         for fila in &filas {
@@ -249,11 +243,9 @@ impl Inteligencia {
         }
         qb.push(" ORDER BY total_vendido DESC, sku DESC LIMIT ")
             .push_bind(limite);
-        let filas = qb
-            .build()
-            .fetch_all(self.db.pool())
-            .await
-            .map_err(error_db)?;
+        let mut tx = self.db.transaccion().await.map_err(error_db)?;
+        let filas = qb.build().fetch_all(&mut *tx).await.map_err(error_db)?;
+        tx.commit().await.map_err(error_db)?;
 
         let mut data = Vec::with_capacity(filas.len());
         for fila in &filas {
@@ -281,6 +273,7 @@ impl Inteligencia {
 
     pub async fn obtener_resumen(&self, filtros: &Filtros) -> Result<Value, ApiError> {
         if let Some(vendedor) = filtros.vendedor_id.as_deref() {
+            let mut tx = self.db.transaccion().await.map_err(error_db)?;
             let fila = sqlx::query(
                 "SELECT total_pedidos::text AS total_pedidos,
                         ingresos_totales_cents::text AS ingresos_totales_cents,
@@ -290,9 +283,10 @@ impl Inteligencia {
                  WHERE vendedor_id = $1::uuid",
             )
             .bind(vendedor)
-            .fetch_optional(self.db.pool())
+            .fetch_optional(&mut *tx)
             .await
             .map_err(error_db)?;
+            tx.commit().await.map_err(error_db)?;
             return match fila {
                 Some(fila) => Ok(json!({
                     "total_pedidos": texto(&fila, "total_pedidos").map_err(error_db)?,
@@ -304,6 +298,7 @@ impl Inteligencia {
             };
         }
 
+        let mut tx = self.db.transaccion().await.map_err(error_db)?;
         let fila = sqlx::query(
             "SELECT SUM(total_pedidos)::text AS total_pedidos,
                     SUM(ingresos_totales_cents)::text AS ingresos_totales_cents,
@@ -311,9 +306,10 @@ impl Inteligencia {
                     MAX(calculado_en) AS calculado_en
              FROM intelligence.mv_resumen_ejecutivo",
         )
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *tx)
         .await
         .map_err(error_db)?;
+        tx.commit().await.map_err(error_db)?;
         match fila {
             Some(fila) => Ok(json!({
                 "total_pedidos": texto_opcional(&fila, "total_pedidos").map_err(error_db)?,
@@ -347,11 +343,9 @@ impl Inteligencia {
                 .push("::uuid");
         }
         qb.push(" ORDER BY fecha ASC");
-        let filas = qb
-            .build()
-            .fetch_all(self.db.pool())
-            .await
-            .map_err(error_db)?;
+        let mut tx = self.db.transaccion().await.map_err(error_db)?;
+        let filas = qb.build().fetch_all(&mut *tx).await.map_err(error_db)?;
+        tx.commit().await.map_err(error_db)?;
 
         let mut data = Vec::with_capacity(filas.len());
         for fila in &filas {
@@ -368,6 +362,7 @@ impl Inteligencia {
     }
 
     pub async fn obtener_forecast(&self, sku: Option<&str>, dias: i32) -> Result<Value, ApiError> {
+        let mut tx = self.db.transaccion().await.map_err(error_db)?;
         let filas = sqlx::query(
             "SELECT feature_name, feature_value::text AS feature_value, computed_at
              FROM intelligence.feature_store
@@ -375,9 +370,10 @@ impl Inteligencia {
                AND feature_name IN ('ventas_avg_7d', 'ventas_std_7d')",
         )
         .bind(sku)
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *tx)
         .await
         .map_err(error_db)?;
+        tx.commit().await.map_err(error_db)?;
 
         let mut avg = 0.0;
         let mut std = 0.0;
@@ -441,11 +437,9 @@ impl Inteligencia {
                 .push("::uuid");
         }
         qb.push(" LIMIT ").push_bind(limite);
-        let filas = qb
-            .build()
-            .fetch_all(self.db.pool())
-            .await
-            .map_err(error_db)?;
+        let mut tx = self.db.transaccion().await.map_err(error_db)?;
+        let filas = qb.build().fetch_all(&mut *tx).await.map_err(error_db)?;
+        tx.commit().await.map_err(error_db)?;
 
         let mut anomalias = Vec::with_capacity(filas.len());
         for fila in &filas {
@@ -466,15 +460,17 @@ impl Inteligencia {
     }
 
     pub async fn obtener_score(&self, vendedor_id: &str) -> Result<Option<Value>, ApiError> {
+        let mut tx = self.db.transaccion().await.map_err(error_db)?;
         let filas = sqlx::query(
             "SELECT feature_name, feature_value::text AS feature_value, computed_at
              FROM intelligence.feature_store
              WHERE entity_type = 'vendedor' AND entity_id = $1",
         )
         .bind(vendedor_id)
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *tx)
         .await
         .map_err(error_db)?;
+        tx.commit().await.map_err(error_db)?;
         if filas.is_empty() {
             return Ok(None);
         }
@@ -504,6 +500,7 @@ impl Inteligencia {
     }
 
     pub async fn obtener_calidad(&self, horas: i32) -> Result<Value, ApiError> {
+        let mut tx = self.db.transaccion().await.map_err(error_db)?;
         let invalidos = sqlx::query(
             "SELECT event_tipo, unnest(errores) AS error, COUNT(*)::text AS total
              FROM intelligence.invalid_events
@@ -513,7 +510,7 @@ impl Inteligencia {
              LIMIT 50",
         )
         .bind(horas)
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *tx)
         .await
         .map_err(error_db)?;
 
@@ -523,9 +520,10 @@ impl Inteligencia {
              WHERE procesado_en >= NOW() - ($1::text || ' hours')::INTERVAL",
         )
         .bind(horas)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *tx)
         .await
         .map_err(error_db)?;
+        tx.commit().await.map_err(error_db)?;
 
         let mut total_invalidos = 0_i64;
         let mut errores = Vec::with_capacity(invalidos.len());

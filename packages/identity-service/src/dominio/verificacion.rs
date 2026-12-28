@@ -137,14 +137,18 @@ impl VerificacionEmail {
                 "identity.verificacion",
                 crate::campos! { "msg": "email_verificacion_fallido" },
             );
+            let Ok(mut __rls_tx_1) = self.db.transaccion().await else {
+                return;
+            };
             // Sin correo entregado, el token no debe quedar vivo.
             let _ = sqlx::query(
                 "UPDATE identity.correo_verificacion_tokens SET usado_en = NOW()
                   WHERE token_hash = $1",
             )
             .bind(token_hash)
-            .execute(self.db.pool())
+            .execute(&mut *__rls_tx_1)
             .await;
+            __rls_tx_1.commit().await.ok();
         }
     }
 }

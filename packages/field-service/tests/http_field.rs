@@ -136,354 +136,386 @@ async fn pedir(
 
 #[tokio::test]
 async fn debe_ejecutar_el_crud_http_con_envelope_y_errores() {
-    let Some(url) = url() else {
-        eprintln!("TEST_DATABASE_URL no definida: se omite la integración");
-        return;
-    };
-    let (db, pool) = preparar(&url).await;
-    let tenant = Uuid::new_v4().to_string();
-    let app = app(
-        Arc::clone(&db),
-        Arc::new(CapacidadesFijas(Vec::new(), tenant.clone())),
-    )
-    .await;
+    __core_engine_en_contexto(async {
+        let Some(url) = url() else {
+            eprintln!("TEST_DATABASE_URL no definida: se omite la integración");
+            return;
+        };
+        let (db, pool) = preparar(&url).await;
+        let tenant = Uuid::new_v4().to_string();
+        let app = app(
+            Arc::clone(&db),
+            Arc::new(CapacidadesFijas(Vec::new(), tenant.clone())),
+        )
+        .await;
 
-    let (status, valor) = pedir(
-        &app,
-        Method::POST,
-        "/api/v2/field/personal",
-        headers("admin", &tenant),
-        Some(json!({"nombre": "Ana", "email": "ana@test.dev"})),
-    )
-    .await;
-    assert_eq!(status, StatusCode::CREATED);
-    assert_eq!(valor["data"]["nombre"], "Ana");
-    assert_eq!(valor["data"]["cargo"], "conductor");
-    assert_eq!(valor["meta"]["statusCode"], 201);
-    assert_eq!(valor["meta"]["method"], "POST");
-    assert!(valor["meta"]["timestamp"]
-        .as_str()
-        .expect("timestamp")
-        .ends_with('Z'));
-    let id = valor["data"]["id"].as_str().expect("id").to_string();
+        let (status, valor) = pedir(
+            &app,
+            Method::POST,
+            "/api/v2/field/personal",
+            headers("platform_admin", &tenant),
+            Some(json!({"nombre": "Ana", "email": "ana@test.dev"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(valor["data"]["nombre"], "Ana");
+        assert_eq!(valor["data"]["cargo"], "conductor");
+        assert_eq!(valor["meta"]["statusCode"], 201);
+        assert_eq!(valor["meta"]["method"], "POST");
+        assert!(valor["meta"]["timestamp"]
+            .as_str()
+            .expect("timestamp")
+            .ends_with('Z'));
+        let id = valor["data"]["id"].as_str().expect("id").to_string();
 
-    let (status, valor) = pedir(
-        &app,
-        Method::GET,
-        "/api/v2/field/personal",
-        headers("admin", &tenant),
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(valor["data"].as_array().expect("lista").len(), 1);
+        let (status, valor) = pedir(
+            &app,
+            Method::GET,
+            "/api/v2/field/personal",
+            headers("platform_admin", &tenant),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(valor["data"].as_array().expect("lista").len(), 1);
 
-    let (status, valor) = pedir(
-        &app,
-        Method::PATCH,
-        &format!("/api/v2/field/personal/{id}"),
-        headers("admin", &tenant),
-        Some(json!({"estado": "en_ruta"})),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(valor["data"]["estado"], "en_ruta");
+        let (status, valor) = pedir(
+            &app,
+            Method::PATCH,
+            &format!("/api/v2/field/personal/{id}"),
+            headers("platform_admin", &tenant),
+            Some(json!({"estado": "en_ruta"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(valor["data"]["estado"], "en_ruta");
 
-    let (status, valor) = pedir(
-        &app,
-        Method::GET,
-        &format!("/api/v2/field/personal/{id}/ubicacion"),
-        headers("admin", &tenant),
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(valor["data"]["personalId"], id);
-    assert!(valor["data"]["latitud"].is_null());
+        let (status, valor) = pedir(
+            &app,
+            Method::GET,
+            &format!("/api/v2/field/personal/{id}/ubicacion"),
+            headers("platform_admin", &tenant),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(valor["data"]["personalId"], id);
+        assert!(valor["data"]["latitud"].is_null());
 
-    let (status, _) = pedir(
-        &app,
-        Method::DELETE,
-        &format!("/api/v2/field/personal/{id}"),
-        headers("admin", &tenant),
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
+        let (status, _) = pedir(
+            &app,
+            Method::DELETE,
+            &format!("/api/v2/field/personal/{id}"),
+            headers("platform_admin", &tenant),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
 
-    let (status, valor) = pedir(
-        &app,
-        Method::GET,
-        &format!("/api/v2/field/personal/{id}"),
-        headers("admin", &tenant),
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-    assert_eq!(valor["codigo"], "NO_ENCONTRADO");
-    assert!(valor.get("meta").is_none());
+        let (status, valor) = pedir(
+            &app,
+            Method::GET,
+            &format!("/api/v2/field/personal/{id}"),
+            headers("platform_admin", &tenant),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(valor["codigo"], "NO_ENCONTRADO");
+        assert!(valor.get("meta").is_none());
 
-    let (status, valor) = pedir(
-        &app,
-        Method::POST,
-        "/api/v2/field/personal",
-        headers("admin", &tenant),
-        Some(json!({"email": "sin-nombre"})),
-    )
-    .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(valor["codigo"], "VALIDACION");
-    assert_eq!(valor["detalles"][0]["campo"], "nombre");
+        let (status, valor) = pedir(
+            &app,
+            Method::POST,
+            "/api/v2/field/personal",
+            headers("platform_admin", &tenant),
+            Some(json!({"email": "sin-nombre"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(valor["codigo"], "VALIDACION");
+        assert_eq!(valor["detalles"][0]["campo"], "nombre");
 
-    let (status, valor) = pedir(
-        &app,
-        Method::POST,
-        "/api/v2/field/personal",
-        headers("comprador", &tenant),
-        Some(json!({"nombre": "Ana"})),
-    )
-    .await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
-    assert_eq!(valor["codigo"], "ACCESO_DENEGADO");
+        let (status, valor) = pedir(
+            &app,
+            Method::POST,
+            "/api/v2/field/personal",
+            headers("comprador", &tenant),
+            Some(json!({"nombre": "Ana"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(valor["codigo"], "ACCESO_DENEGADO");
 
-    db.cerrar().await;
-    pool.close().await;
+        db.cerrar().await;
+        pool.close().await;
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_ejecutar_rutas_pedidos_tracking_y_sync_por_http() {
-    let Some(url) = url() else {
-        eprintln!("TEST_DATABASE_URL no definida: se omite la integración");
-        return;
-    };
-    let (db, pool) = preparar(&url).await;
-    let tenant = Uuid::new_v4().to_string();
-    let app = app(
-        Arc::clone(&db),
-        Arc::new(CapacidadesFijas(
-            vec!["operacion_campo", "logistica_rutas"],
-            tenant.clone(),
-        )),
-    )
-    .await;
+    __core_engine_en_contexto(async {
 
-    let (status, ruta) = pedir(
-        &app,
-        Method::POST,
-        "/api/v2/field/rutas",
-        headers("supervisor", &tenant),
-        Some(json!({"nombre": "Norte", "personalIds": ["p-1"]})),
-    )
-    .await;
-    assert_eq!(status, StatusCode::CREATED);
-    let ruta_id = ruta["data"]["id"].as_str().expect("id").to_string();
+        let Some(url) = url() else {
+            eprintln!("TEST_DATABASE_URL no definida: se omite la integración");
+            return;
+        };
+        let (db, pool) = preparar(&url).await;
+        let tenant = Uuid::new_v4().to_string();
+        let app = app(
+            Arc::clone(&db),
+            Arc::new(CapacidadesFijas(
+                vec!["operacion_campo", "logistica_rutas"],
+                tenant.clone(),
+            )),
+        )
+        .await;
 
-    let (status, parada) = pedir(
-        &app,
-        Method::POST,
-        &format!("/api/v2/field/rutas/{ruta_id}/paradas"),
-        headers("supervisor", &tenant),
-        Some(json!({"nombre": "Centro", "orden": 1})),
-    )
-    .await;
-    assert_eq!(status, StatusCode::CREATED);
-    assert_eq!(parada["data"]["ruta_id"], ruta_id);
+        let (status, ruta) = pedir(
+            &app,
+            Method::POST,
+            "/api/v2/field/rutas",
+            headers("supervisor", &tenant),
+            Some(json!({"nombre": "Norte", "personalIds": ["p-1"]})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        let ruta_id = ruta["data"]["id"].as_str().expect("id").to_string();
 
-    let (status, valor) = pedir(
-        &app,
-        Method::GET,
-        &format!("/api/v2/field/rutas/{ruta_id}"),
-        headers("logistica", &tenant),
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(
-        valor["data"]["paradas"].as_array().expect("paradas").len(),
-        1
-    );
+        let (status, parada) = pedir(
+            &app,
+            Method::POST,
+            &format!("/api/v2/field/rutas/{ruta_id}/paradas"),
+            headers("supervisor", &tenant),
+            Some(json!({"nombre": "Centro", "orden": 1})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(parada["data"]["ruta_id"], ruta_id);
 
-    let (status, pedido) = pedir(
-        &app,
-        Method::POST,
-        "/api/v2/field/pedidos",
-        headers("operativo", &tenant),
-        Some(json!({"cliente": "Ana", "rutaId": ruta_id})),
-    )
-    .await;
-    assert_eq!(status, StatusCode::CREATED);
-    let pedido_id = pedido["data"]["id"].as_str().expect("id").to_string();
+        let (status, valor) = pedir(
+            &app,
+            Method::GET,
+            &format!("/api/v2/field/rutas/{ruta_id}"),
+            headers("logistica", &tenant),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            valor["data"]["paradas"].as_array().expect("paradas").len(),
+            1
+        );
 
-    let (status, valor) = pedir(
-        &app,
-        Method::PATCH,
-        &format!("/api/v2/field/pedidos/{pedido_id}/estado"),
-        headers("operativo", &tenant),
-        Some(json!({"estado": "en_camino"})),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(valor["data"]["estado"], "en_camino");
+        let (status, pedido) = pedir(
+            &app,
+            Method::POST,
+            "/api/v2/field/pedidos",
+            headers("operativo", &tenant),
+            Some(json!({"cliente": "Ana", "rutaId": ruta_id})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        let pedido_id = pedido["data"]["id"].as_str().expect("id").to_string();
 
-    let personal_tracking = Uuid::new_v4().to_string();
-    let (status, valor) = pedir(
-        &app,
-        Method::POST,
-        "/api/v2/field/tracking",
-        headers("logistica", &tenant),
-        Some(json!({"registros": [{"personalId": personal_tracking, "latitud": 12.1, "longitud": -86.2}]})),
-    )
-    .await;
-    assert_eq!(status, StatusCode::CREATED);
-    assert_eq!(valor["data"].as_array().expect("tracking").len(), 1);
+        let (status, valor) = pedir(
+            &app,
+            Method::PATCH,
+            &format!("/api/v2/field/pedidos/{pedido_id}/estado"),
+            headers("operativo", &tenant),
+            Some(json!({"estado": "en_camino"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(valor["data"]["estado"], "en_camino");
 
-    let cliente_id = Uuid::new_v4().to_string();
-    let (status, valor) = pedir(
-        &app,
-        Method::POST,
-        "/api/v2/field/sync",
-        headers("logistica", &tenant),
-        Some(json!({
-            "operaciones": [
-                {"tipo": "cliente", "payload": {"id": cliente_id, "nombreCompleto": "Ana"}},
-                {"tipo": "desconocido", "payload": {}},
-            ]
-        })),
-    )
-    .await;
-    assert_eq!(status, StatusCode::CREATED);
-    assert_eq!(valor["data"][0]["ok"], true);
-    assert_eq!(valor["data"][1]["ok"], false);
+        let personal_tracking = Uuid::new_v4().to_string();
+        let (status, valor) = pedir(
+            &app,
+            Method::POST,
+            "/api/v2/field/tracking",
+            headers("logistica", &tenant),
+            Some(json!({"registros": [{"personalId": personal_tracking, "latitud": 12.1, "longitud": -86.2}]})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(valor["data"].as_array().expect("tracking").len(), 1);
 
-    db.cerrar().await;
-    pool.close().await;
+        let cliente_id = Uuid::new_v4().to_string();
+        let (status, valor) = pedir(
+            &app,
+            Method::POST,
+            "/api/v2/field/sync",
+            headers("logistica", &tenant),
+            Some(json!({
+                "operaciones": [
+                    {"tipo": "cliente", "payload": {"id": cliente_id, "nombreCompleto": "Ana"}},
+                    {"tipo": "desconocido", "payload": {}},
+                ]
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(valor["data"][0]["ok"], true);
+        assert_eq!(valor["data"][1]["ok"], false);
+
+        db.cerrar().await;
+        pool.close().await;
+
+        })
+        .await
 }
 
 #[tokio::test]
 async fn debe_exigir_la_capacidad_de_rutas_y_la_de_campo() {
-    let Some(url) = url() else {
-        eprintln!("TEST_DATABASE_URL no definida: se omite la integración");
-        return;
-    };
-    let (db, pool) = preparar(&url).await;
-    let tenant = Uuid::new_v4().to_string();
+    __core_engine_en_contexto(async {
+        let Some(url) = url() else {
+            eprintln!("TEST_DATABASE_URL no definida: se omite la integración");
+            return;
+        };
+        let (db, pool) = preparar(&url).await;
+        let tenant = Uuid::new_v4().to_string();
 
-    let sin_rutas = app(
-        Arc::clone(&db),
-        Arc::new(CapacidadesFijas(vec!["operacion_campo"], tenant.clone())),
-    )
-    .await;
-    let (status, valor) = pedir(
-        &sin_rutas,
-        Method::GET,
-        "/api/v2/field/rutas",
-        headers("logistica", &tenant),
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
-    assert_eq!(valor["codigo"], "CAPACIDAD_NO_ACTIVA");
-    assert_eq!(valor["detalles"]["capacidades"], json!(["logistica_rutas"]));
+        let sin_rutas = app(
+            Arc::clone(&db),
+            Arc::new(CapacidadesFijas(vec!["operacion_campo"], tenant.clone())),
+        )
+        .await;
+        let (status, valor) = pedir(
+            &sin_rutas,
+            Method::GET,
+            "/api/v2/field/rutas",
+            headers("logistica", &tenant),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(valor["codigo"], "CAPACIDAD_NO_ACTIVA");
+        assert_eq!(valor["detalles"]["capacidades"], json!(["logistica_rutas"]));
 
-    let con_rutas = app(
-        Arc::clone(&db),
-        Arc::new(CapacidadesFijas(
-            vec!["operacion_campo", "logistica_rutas"],
-            tenant.clone(),
-        )),
-    )
-    .await;
-    let (status, _) = pedir(
-        &con_rutas,
-        Method::GET,
-        "/api/v2/field/rutas",
-        headers("logistica", &tenant),
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
+        let con_rutas = app(
+            Arc::clone(&db),
+            Arc::new(CapacidadesFijas(
+                vec!["operacion_campo", "logistica_rutas"],
+                tenant.clone(),
+            )),
+        )
+        .await;
+        let (status, _) = pedir(
+            &con_rutas,
+            Method::GET,
+            "/api/v2/field/rutas",
+            headers("logistica", &tenant),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
 
-    let sin_campo = app(
-        Arc::clone(&db),
-        Arc::new(CapacidadesFijas(vec!["logistica_rutas"], tenant.clone())),
-    )
-    .await;
-    let (status, valor) = pedir(
-        &sin_campo,
-        Method::GET,
-        "/api/v2/field/rutas",
-        headers("logistica", &tenant),
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
-    assert_eq!(valor["detalles"]["capacidades"], json!(["operacion_campo"]));
+        let sin_campo = app(
+            Arc::clone(&db),
+            Arc::new(CapacidadesFijas(vec!["logistica_rutas"], tenant.clone())),
+        )
+        .await;
+        let (status, valor) = pedir(
+            &sin_campo,
+            Method::GET,
+            "/api/v2/field/rutas",
+            headers("logistica", &tenant),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(valor["detalles"]["capacidades"], json!(["operacion_campo"]));
 
-    db.cerrar().await;
-    pool.close().await;
+        db.cerrar().await;
+        pool.close().await;
+    })
+    .await
 }
 
 #[tokio::test]
 async fn debe_ejecutar_el_crud_de_vehiculos_por_http() {
-    let Some(url) = url() else {
-        eprintln!("TEST_DATABASE_URL no definida: se omite la integración");
-        return;
-    };
-    let (db, _pool) = preparar(&url).await;
-    let tenant = Uuid::new_v4().to_string();
-    let app = app(
-        Arc::clone(&db),
-        Arc::new(CapacidadesFijas(Vec::new(), tenant.clone())),
-    )
-    .await;
+    __core_engine_en_contexto(async {
+        let Some(url) = url() else {
+            eprintln!("TEST_DATABASE_URL no definida: se omite la integración");
+            return;
+        };
+        let (db, _pool) = preparar(&url).await;
+        let tenant = Uuid::new_v4().to_string();
+        let app = app(
+            Arc::clone(&db),
+            Arc::new(CapacidadesFijas(Vec::new(), tenant.clone())),
+        )
+        .await;
 
-    let (status, valor) = pedir(
-        &app,
-        Method::POST,
-        "/api/v2/field/vehiculos",
-        headers("admin", &tenant),
-        Some(json!({
-            "placa": "M-123456",
-            "marca": "Toyota",
-            "modelo": "Hilux",
-            "anio": 2024,
-            "tipo": "camioneta"
-        })),
-    )
-    .await;
-    assert_eq!(status, StatusCode::CREATED);
-    assert_eq!(valor["data"]["placa"], "M-123456");
-    let id = valor["data"]["id"].as_str().expect("id").to_string();
+        let (status, valor) = pedir(
+            &app,
+            Method::POST,
+            "/api/v2/field/vehiculos",
+            headers("platform_admin", &tenant),
+            Some(json!({
+                "placa": "M-123456",
+                "marca": "Toyota",
+                "modelo": "Hilux",
+                "anio": 2024,
+                "tipo": "camioneta"
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(valor["data"]["placa"], "M-123456");
+        let id = valor["data"]["id"].as_str().expect("id").to_string();
 
-    let (status, valor) = pedir(
-        &app,
-        Method::GET,
-        "/api/v2/field/vehiculos",
-        headers("admin", &tenant),
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(valor["data"].as_array().expect("lista").len(), 1);
+        let (status, valor) = pedir(
+            &app,
+            Method::GET,
+            "/api/v2/field/vehiculos",
+            headers("platform_admin", &tenant),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(valor["data"].as_array().expect("lista").len(), 1);
 
-    let (status, valor) = pedir(
-        &app,
-        Method::PATCH,
-        &format!("/api/v2/field/vehiculos/{id}"),
-        headers("admin", &tenant),
-        Some(json!({"estado": "mantenimiento"})),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(valor["data"]["estado"], "mantenimiento");
+        let (status, valor) = pedir(
+            &app,
+            Method::PATCH,
+            &format!("/api/v2/field/vehiculos/{id}"),
+            headers("platform_admin", &tenant),
+            Some(json!({"estado": "mantenimiento"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(valor["data"]["estado"], "mantenimiento");
 
-    let (status, _) = pedir(
-        &app,
-        Method::DELETE,
-        &format!("/api/v2/field/vehiculos/{id}"),
-        headers("admin", &tenant),
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
+        let (status, _) = pedir(
+            &app,
+            Method::DELETE,
+            &format!("/api/v2/field/vehiculos/{id}"),
+            headers("platform_admin", &tenant),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+    })
+    .await
+}
+
+fn __core_engine_contexto_pruebas() -> field_service::logs::ContextoCorrelacion {
+    field_service::logs::ContextoCorrelacion {
+        request_id: "pruebas".to_string(),
+        servicio: "pruebas".to_string(),
+        usuario_id: Some("00000000-0000-0000-0000-000000000000".to_string()),
+        rol: Some("super_admin".to_string()),
+        tenant_id: None,
+        negocio_id: None,
+    }
+}
+
+async fn __core_engine_en_contexto<F, T>(futuro: F) -> T
+where
+    F: std::future::Future<Output = T>,
+{
+    field_service::logs::ejecutar_con_contexto(__core_engine_contexto_pruebas(), futuro).await
 }

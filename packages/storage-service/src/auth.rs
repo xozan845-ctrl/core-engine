@@ -9,7 +9,7 @@ use axum::http::{HeaderMap, HeaderValue};
 
 pub const ROLES: [&str; 9] = [
     "super_admin",
-    "admin",
+    "platform_admin",
     "empresario",
     "vendedor",
     "comprador",
@@ -91,7 +91,7 @@ pub fn requerir_tenant(
     if let Some(tenant) = &usuario.tenant_id {
         return Ok(tenant.clone());
     }
-    if matches!(usuario.rol.as_str(), "super_admin" | "admin") {
+    if matches!(usuario.rol.as_str(), "super_admin" | "platform_admin") {
         if let Some(tenant) = platform_tenant_id.filter(|valor| es_uuid(valor)) {
             return Ok(tenant.to_string());
         }
@@ -381,7 +381,7 @@ mod tests {
     fn debe_exigir_tenant_salvo_admin_con_tenant_de_plataforma() {
         let usuario = UsuarioContexto {
             user_id: "u-1".into(),
-            rol: "admin".into(),
+            rol: "platform_admin".into(),
             ..Default::default()
         };
         assert_eq!(

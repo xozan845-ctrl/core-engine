@@ -9,6 +9,8 @@ impl Comercio {
         empresa_id: Option<&str>,
     ) -> Result<Vec<Registro>, ApiError> {
         let ambito = Self::ambito(recurso, usuario, empresa_id)?;
+        let mut __rls_tx_1 = self.db.transaccion().await.map_err(error_db)?;
+
         let filas = sqlx::query(
             "SELECT id, datos, creado_en, actualizado_en
              FROM finance.workspace_registros
@@ -22,9 +24,10 @@ impl Comercio {
         .bind(ambito.tenant_id.as_deref())
         .bind(ambito.propietario_id.as_deref())
         .bind(ambito.tienda_id.as_deref())
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_1)
         .await
         .map_err(error_db)?;
+        __rls_tx_1.commit().await.map_err(error_db)?;
         Ok(filas.iter().map(a_registro).collect())
     }
 
@@ -68,6 +71,8 @@ impl Comercio {
     ) -> Result<Registro, ApiError> {
         let ambito = Self::ambito(recurso, usuario, None)?;
         let uuid = parsear_uuid(id)?;
+        let mut __rls_tx_2 = self.db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query(
             "UPDATE finance.workspace_registros
              SET datos = datos || $4::jsonb, actualizado_en = NOW()
@@ -83,9 +88,10 @@ impl Comercio {
         .bind(sqlx::types::Json(&datos))
         .bind(ambito.propietario_id.as_deref())
         .bind(ambito.tienda_id.as_deref())
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_2)
         .await
         .map_err(error_db)?;
+        __rls_tx_2.commit().await.map_err(error_db)?;
         fila.map(|fila| a_registro(&fila))
             .ok_or_else(|| ApiError::no_encontrado("Registro", id))
     }
@@ -98,6 +104,8 @@ impl Comercio {
     ) -> Result<(), ApiError> {
         let ambito = Self::ambito(recurso, usuario, None)?;
         let uuid = parsear_uuid(id)?;
+        let mut __rls_tx_3 = self.db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query(
             "UPDATE finance.workspace_registros
              SET eliminado_en = NOW(), actualizado_en = NOW()
@@ -112,9 +120,10 @@ impl Comercio {
         .bind(ambito.tenant_id.as_deref())
         .bind(ambito.propietario_id.as_deref())
         .bind(ambito.tienda_id.as_deref())
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_3)
         .await
         .map_err(error_db)?;
+        __rls_tx_3.commit().await.map_err(error_db)?;
         fila.map(|_| ())
             .ok_or_else(|| ApiError::no_encontrado("Registro", id))
     }
@@ -129,6 +138,8 @@ impl Comercio {
     ) -> Result<sqlx::postgres::PgRow, ApiError> {
         let ambito = Self::ambito(recurso, usuario, None)?;
         let uuid = parsear_uuid(id)?;
+        let mut __rls_tx_4 = self.db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query(
             "SELECT id, datos, creado_en, actualizado_en
              FROM finance.workspace_registros
@@ -142,9 +153,10 @@ impl Comercio {
         .bind(ambito.tenant_id.as_deref())
         .bind(ambito.propietario_id.as_deref())
         .bind(ambito.tienda_id.as_deref())
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_4)
         .await
         .map_err(error_db)?;
+        __rls_tx_4.commit().await.map_err(error_db)?;
         fila.ok_or_else(|| ApiError::no_encontrado("Registro", id))
     }
 

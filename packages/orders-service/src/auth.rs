@@ -9,7 +9,7 @@ use axum::http::HeaderMap;
 
 pub const ROLES: [&str; 9] = [
     "super_admin",
-    "admin",
+    "platform_admin",
     "empresario",
     "vendedor",
     "comprador",
@@ -101,7 +101,7 @@ impl UsuarioContexto {
     }
 
     pub fn es_admin_global(&self) -> bool {
-        self.rol == "super_admin" || self.rol == "admin"
+        self.rol == "super_admin" || self.rol == "platform_admin"
     }
 
     pub fn es_empresario_o_rol_configurable(&self) -> bool {
@@ -416,7 +416,9 @@ mod tests {
             ("x-user-rol", "hacker"),
         ]))
         .is_none());
-        assert!(UsuarioContexto::desde_headers(&headers(&[("x-user-rol", "admin")])).is_none());
+        assert!(
+            UsuarioContexto::desde_headers(&headers(&[("x-user-rol", "platform_admin")])).is_none()
+        );
     }
 
     #[test]

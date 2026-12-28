@@ -17,13 +17,13 @@ const CAP_RUTAS: &[&str] = &["logistica_rutas"];
 const ROLES_FLOTA: [&str; 7] = [
     "super_admin",
     "empresario",
-    "admin",
+    "platform_admin",
     "logistica",
     "coordinador",
     "supervisor",
     "operativo",
 ];
-const ROLES_ADMIN: [&str; 2] = ["super_admin", "admin"];
+const ROLES_ADMIN: [&str; 2] = ["super_admin", "platform_admin"];
 const ROLES_EMPRESA: [&str; 1] = ["empresario"];
 
 fn error_campo(campo: &str, restricciones: &[&str]) -> Value {
@@ -343,7 +343,7 @@ mod tests {
     #[test]
     fn debe_exponer_los_roles_de_cada_ruta() {
         assert!(ROLES_FLOTA.contains(&"operativo"));
-        assert_eq!(ROLES_ADMIN, ["super_admin", "admin"]);
+        assert_eq!(ROLES_ADMIN, ["super_admin", "platform_admin"]);
         assert_eq!(ROLES_EMPRESA, ["empresario"]);
         assert!(ROLES_ORDEN.contains(&"vendedor"));
         assert!(crate::auth::ROLES_LOGISTICA.contains(&"supervisor"));

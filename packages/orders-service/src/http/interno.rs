@@ -59,7 +59,8 @@ async fn exportar_tenant(
         .iter()
         .filter_map(|valor| uuid::Uuid::parse_str(valor).ok())
         .collect();
-    let pool = state.db()?.pool();
+    let db = state.db()?;
+    let mut tx = db.transaccion_servicio().await.map_err(error_interno)?;
 
     let ordenes: Value = sqlx::query_scalar(
         "SELECT COALESCE(jsonb_agg(to_jsonb(o) ORDER BY o.creado_en), '[]'::jsonb)
@@ -70,7 +71,7 @@ async fn exportar_tenant(
     )
     .bind(&negocios)
     .bind(&usuarios)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await
     .map_err(error_interno)?;
 
@@ -102,11 +103,12 @@ async fn exportar_tenant(
                FROM {tabla} t WHERE t.empresa_id = $1"
         ))
         .bind(empresa)
-        .fetch_one(pool)
+        .fetch_one(&mut *tx)
         .await
         .map_err(error_interno)?;
         tablas.insert(nombre.to_string(), datos);
     }
+    tx.commit().await.map_err(error_interno)?;
     super::ok(json!({
         "servicio": "orders",
         "estado": "completado",

@@ -225,13 +225,16 @@ impl Kpis {
     }
 
     async fn leer_metricas_mensuales(&self) -> Result<HashMap<String, Metrica>, ApiError> {
+        let mut __rls_tx_1 = self.db.transaccion().await.map_err(error_db)?;
+
         let filas = sqlx::query(
             "SELECT TO_CHAR(periodo, 'YYYY-MM-DD') AS periodo, tipo, monto_cents, cantidad
              FROM finance.metricas_mensuales",
         )
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_1)
         .await
         .map_err(error_db)?;
+        __rls_tx_1.commit().await.map_err(error_db)?;
         let mut mapa = HashMap::new();
         for fila in filas {
             use sqlx::Row;
@@ -250,27 +253,33 @@ impl Kpis {
 
     /// Vendedores con al menos 1 venta en los últimos 30 días (tabla 8.8).
     async fn vendedores_activos_30_dias(&self) -> Result<i64, ApiError> {
+        let mut __rls_tx_2 = self.db.transaccion().await.map_err(error_db)?;
+
         let total: Option<i32> = sqlx::query_scalar(
             "SELECT COUNT(DISTINCT vendedor_id)::int AS n
              FROM finance.metricas_vendedores
              WHERE ultima_venta_en >= NOW() - INTERVAL '30 days'",
         )
-        .fetch_one(self.db.pool())
+        .fetch_one(&mut *__rls_tx_2)
         .await
         .map_err(error_db)?;
+        __rls_tx_2.commit().await.map_err(error_db)?;
         Ok(total.unwrap_or(0) as i64)
     }
 
     /// 1.ª venta en <= 15 días desde el registro / vendedores registrados.
     async fn activacion_15_dias(&self) -> Option<f64> {
         let vendedores = self.vendedores.registrados().await?;
+        let mut __rls_tx_3 = self.db.transaccion().await.ok()?;
+
         let filas = sqlx::query(
             "SELECT vendedor_id, ventas, primera_venta_en
              FROM finance.metricas_vendedores",
         )
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_3)
         .await
         .ok()?;
+        __rls_tx_3.commit().await.ok()?;
         let mut periodos: HashMap<String, (i64, Option<DateTime<Utc>>)> = HashMap::new();
         for fila in filas {
             use sqlx::Row;
@@ -314,14 +323,22 @@ impl Kpis {
 
     /// Vendedores inactivos / vendedores activos del periodo anterior (8.8).
     async fn churn_mensual(&self) -> f64 {
+        let Ok(mut __rls_tx_4) = self.db.transaccion().await else {
+            return 0.0;
+        };
+
         let previos: Vec<String> = sqlx::query_scalar(
             "SELECT DISTINCT vendedor_id FROM finance.metricas_vendedores
              WHERE ultima_venta_en >= NOW() - INTERVAL '60 days'
                AND ultima_venta_en < NOW() - INTERVAL '30 days'",
         )
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_4)
         .await
         .unwrap_or_default();
+        __rls_tx_4.commit().await.ok();
+        let Ok(mut __rls_tx_5) = self.db.transaccion().await else {
+            return 0.0;
+        };
         if previos.is_empty() {
             return 0.0;
         }
@@ -329,9 +346,10 @@ impl Kpis {
             "SELECT DISTINCT vendedor_id FROM finance.metricas_vendedores
              WHERE ultima_venta_en >= NOW() - INTERVAL '30 days'",
         )
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_5)
         .await
         .unwrap_or_default();
+        __rls_tx_5.commit().await.ok();
         let activos: HashSet<String> = activos.into_iter().collect();
         let inactivos = previos
             .iter()
@@ -352,6 +370,8 @@ impl Kpis {
             .unwrap_or_else(|| Utc::now().format("%Y-%m").to_string());
         let uuid = uuid::Uuid::parse_str(vendedor_id)
             .map_err(|_| ApiError::dominio("ID_INVALIDO", "El vendedor debe ser un UUID."))?;
+        let mut __rls_tx_6 = db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query(
             "SELECT vendedor_id,
                     SUM(ventas)::int AS ventas,
@@ -364,9 +384,10 @@ impl Kpis {
         )
         .bind(uuid)
         .bind(&periodo)
-        .fetch_optional(db.pool())
+        .fetch_optional(&mut *__rls_tx_6)
         .await
         .map_err(error_db)?;
+        __rls_tx_6.commit().await.map_err(error_db)?;
         let Some(fila) = fila else {
             return Ok(None);
         };

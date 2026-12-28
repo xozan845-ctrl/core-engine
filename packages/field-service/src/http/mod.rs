@@ -186,10 +186,7 @@ async fn health(State(state): State<AppState>) -> Json<crate::metrics::MetricaSa
 
 async fn ready(State(state): State<AppState>) -> impl IntoResponse {
     let listo = match state.field() {
-        Ok(field) => sqlx::query_scalar::<_, i32>("SELECT 1")
-            .fetch_one(field.db().pool())
-            .await
-            .is_ok(),
+        Ok(field) => field.db().ping().await,
         Err(_) => false,
     };
     let status = if listo {
@@ -290,7 +287,28 @@ async fn correlacion(State(state): State<AppState>, request: Request, next: Next
         .unwrap_or_else(|| Uuid::new_v4().to_string());
 
     let usuario = UsuarioContexto::desde_headers(request.headers());
-    let usuario_id = usuario.as_ref().map(|u| u.user_id.clone());
+    let ruta_actual = request.uri().path();
+    let interna = ruta_actual.starts_with("/internal/")
+        && state
+            .config
+            .internal_api_key
+            .as_deref()
+            .is_some_and(|esperada| {
+                !esperada.is_empty()
+                    && request
+                        .headers()
+                        .get("x-internal-key")
+                        .and_then(|valor| valor.to_str().ok())
+                        .is_some_and(|clave| clave == esperada)
+            });
+    let usuario_id = usuario
+        .as_ref()
+        .map(|u| u.user_id.clone())
+        .or_else(|| Some("00000000-0000-0000-0000-000000000000".to_string()));
+    let rol_ctx = usuario
+        .as_ref()
+        .map(|u| u.rol.clone())
+        .or_else(|| Some(if interna { "super_admin" } else { "anon" }.to_string()));
     let metodo = request.method().as_str().to_string();
     let ruta = request
         .uri()
@@ -300,8 +318,8 @@ async fn correlacion(State(state): State<AppState>, request: Request, next: Next
     let contexto = ContextoCorrelacion {
         request_id: request_id.clone(),
         servicio: state.config.servicio.clone(),
-        usuario_id: usuario.as_ref().map(|u| u.user_id.clone()),
-        rol: usuario.as_ref().map(|u| u.rol.clone()),
+        usuario_id: usuario_id.clone(),
+        rol: rol_ctx.clone(),
         tenant_id: usuario.as_ref().and_then(|u| u.tenant_id.clone()),
         negocio_id: usuario.as_ref().and_then(|u| u.negocio_id.clone()),
     };
@@ -560,7 +578,7 @@ mod tests {
             .oneshot(
                 HttpRequest::get("/api/v2/field/personal")
                     .header("x-user-id", "u-1")
-                    .header("x-user-rol", "admin")
+                    .header("x-user-rol", "platform_admin")
                     .body(Body::empty())
                     .expect("request"),
             )

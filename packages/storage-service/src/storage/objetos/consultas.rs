@@ -14,11 +14,14 @@ impl Objetos {
         );
         count.push_bind(tenant_uuid);
         aplicar_filtros(&mut count, filtros);
+        let mut __rls_tx_1 = self.db.transaccion().await.map_err(error_db)?;
+
         let total: i64 = count
             .build_query_scalar()
-            .fetch_one(self.db.pool())
+            .fetch_one(&mut *__rls_tx_1)
             .await
             .map_err(error_db)?;
+        __rls_tx_1.commit().await.map_err(error_db)?;
 
         let mut query = QueryBuilder::<Postgres>::new(&format!(
             "SELECT {COLUMNAS} FROM storage.objetos WHERE tenant_id = "
@@ -29,11 +32,14 @@ impl Objetos {
         query.push_bind(limite);
         query.push(" OFFSET ");
         query.push_bind((pagina - 1) * limite);
+        let mut __rls_tx_2 = self.db.transaccion().await.map_err(error_db)?;
+
         let filas = query
             .build()
-            .fetch_all(self.db.pool())
+            .fetch_all(&mut *__rls_tx_2)
             .await
             .map_err(error_db)?;
+        __rls_tx_2.commit().await.map_err(error_db)?;
         let items = filas
             .iter()
             .map(serializar)
@@ -128,15 +134,18 @@ impl Objetos {
 
     async fn fila_publica(&self, id: &str) -> Result<ObjetoStorage, ApiError> {
         let uuid = Uuid::parse_str(id).map_err(|_| ApiError::no_encontrado("Objeto", id))?;
+        let mut __rls_tx_3 = self.db.transaccion_publica().await.map_err(error_db)?;
+
         let fila = sqlx::query(&format!(
             "SELECT {COLUMNAS} FROM storage.objetos
               WHERE id = $1 AND estado = 'activo' AND publico = true"
         ))
         .bind(uuid)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_3)
         .await
         .map_err(error_db)?
         .ok_or_else(|| ApiError::no_encontrado("Objeto", id))?;
+        __rls_tx_3.commit().await.map_err(error_db)?;
         let objeto = serializar(&fila)?;
         if !es_content_type_publico(&objeto.content_type) {
             return Err(ApiError::no_encontrado("Objeto", id));

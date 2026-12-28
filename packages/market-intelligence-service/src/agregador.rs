@@ -239,6 +239,8 @@ impl Inteligencia {
         order_id: &str,
         vendedor_id: &str,
     ) -> Result<(), ApiError> {
+        let mut __rls_tx_1 = self.db.transaccion().await.map_err(error_db)?;
+
         sqlx::query(
             "UPDATE intelligence.rendimiento_vendedor
              SET pedidos_entregados = pedidos_entregados + 1,
@@ -251,9 +253,10 @@ impl Inteligencia {
              WHERE vendedor_id = $1::uuid",
         )
         .bind(parsear_uuid(vendedor_id)?)
-        .execute(self.db.pool())
+        .execute(&mut *__rls_tx_1)
         .await
         .map_err(error_db)?;
+        __rls_tx_1.commit().await.map_err(error_db)?;
         logs::info(
             "inteligencia.agregador",
             crate::campos! { "msg": "Orden completada registrada", "order_id": order_id },
@@ -268,6 +271,8 @@ impl Inteligencia {
         stock_restante: i32,
         nombre: Option<&str>,
     ) -> Result<(), ApiError> {
+        let mut __rls_tx_2 = self.db.transaccion().await.map_err(error_db)?;
+
         sqlx::query(
             "INSERT INTO intelligence.metricas_producto
                (empresa_id, sku, nombre, stock_actual, actualizado_en)
@@ -281,9 +286,10 @@ impl Inteligencia {
         .bind(sku)
         .bind(nombre.unwrap_or(""))
         .bind(stock_restante)
-        .execute(self.db.pool())
+        .execute(&mut *__rls_tx_2)
         .await
         .map_err(error_db)?;
+        __rls_tx_2.commit().await.map_err(error_db)?;
         Ok(())
     }
 }

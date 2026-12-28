@@ -259,7 +259,7 @@ mod tests {
     fn headers() -> [(&'static str, &'static str); 3] {
         [
             ("x-user-id", "u-1"),
-            ("x-user-rol", "admin"),
+            ("x-user-rol", "platform_admin"),
             ("x-tenant", "t-1"),
         ]
     }

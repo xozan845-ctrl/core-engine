@@ -15,19 +15,24 @@ impl Tributacion {
             .transpose()
             .map_err(|_| ApiError::dominio("NEGOCIO_INVALIDO", "Negocio inválido."))?;
         let codigo = jurisdiccion.trim().to_uppercase();
+        let mut __rls_tx_1 = self.db.transaccion().await.map_err(error_db)?;
+
         let existe = sqlx::query(
             "SELECT codigo_pais FROM finance.jurisdicciones
               WHERE codigo_pais = $1 AND activa",
         )
         .bind(&codigo)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_1)
         .await
         .map_err(error_db)?;
+        __rls_tx_1.commit().await.map_err(error_db)?;
         if existe.is_none() {
             return Err(ApiError::no_encontrado("Jurisdiccion", &codigo));
         }
         match negocio {
             Some(negocio) => {
+                let mut __rls_tx_2 = self.db.transaccion().await.map_err(error_db)?;
+
                 sqlx::query(
                     "INSERT INTO finance.configuracion_fiscal
                        (empresa_id, negocio_id, jurisdiccion, actualizado_en)
@@ -39,11 +44,14 @@ impl Tributacion {
                 .bind(empresa)
                 .bind(negocio)
                 .bind(&codigo)
-                .execute(self.db.pool())
+                .execute(&mut *__rls_tx_2)
                 .await
                 .map_err(error_db)?;
+                __rls_tx_2.commit().await.map_err(error_db)?;
             }
             None => {
+                let mut __rls_tx_3 = self.db.transaccion().await.map_err(error_db)?;
+
                 sqlx::query(
                     "INSERT INTO finance.configuracion_fiscal
                        (empresa_id, negocio_id, jurisdiccion, actualizado_en)
@@ -54,9 +62,10 @@ impl Tributacion {
                 )
                 .bind(empresa)
                 .bind(&codigo)
-                .execute(self.db.pool())
+                .execute(&mut *__rls_tx_3)
                 .await
                 .map_err(error_db)?;
+                __rls_tx_3.commit().await.map_err(error_db)?;
             }
         }
         self.jurisdiccion_de(empresa_id, negocio_id)
@@ -69,6 +78,8 @@ impl Tributacion {
         empresa_id: &str,
         negocio_id: Option<&str>,
     ) -> Result<ConfiguracionFacturacion, ApiError> {
+        let mut __rls_tx_4 = self.db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query(
             "SELECT jurisdiccion, facturacion_electronica, formato_pdf,
                     proveedor_electronico, ambiente_electronico,
@@ -80,9 +91,10 @@ impl Tributacion {
         )
         .bind(empresa_id)
         .bind(negocio_id)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_4)
         .await
         .map_err(error_db)?;
+        __rls_tx_4.commit().await.map_err(error_db)?;
         let jurisdiccion = self
             .jurisdiccion_de(empresa_id, negocio_id)
             .await?
@@ -146,6 +158,8 @@ impl Tributacion {
             .transpose()
             .map_err(|_| ApiError::dominio("NEGOCIO_INVALIDO", "Negocio inválido."))?;
         let codigo = jurisdiccion.trim().to_uppercase();
+        let mut __rls_tx_5 = self.db.transaccion().await.map_err(error_db)?;
+
         if !["simulado", "http", "dgi"].contains(&proveedor_electronico) {
             return Err(ApiError::dominio(
                 "PROVEEDOR_ELECTRONICO_INVALIDO",
@@ -163,14 +177,17 @@ impl Tributacion {
               WHERE codigo_pais = $1 AND activa",
         )
         .bind(&codigo)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_5)
         .await
         .map_err(error_db)?;
+        __rls_tx_5.commit().await.map_err(error_db)?;
         if existe.is_none() {
             return Err(ApiError::no_encontrado("Jurisdiccion", &codigo));
         }
         match negocio {
             Some(negocio) => {
+                let mut __rls_tx_6 = self.db.transaccion().await.map_err(error_db)?;
+
                 sqlx::query(
                     "INSERT INTO finance.configuracion_fiscal
                        (empresa_id, negocio_id, jurisdiccion, facturacion_electronica,
@@ -196,11 +213,14 @@ impl Tributacion {
                 .bind(ambiente_electronico)
                 .bind(impuesto_activo)
                 .bind(precios_con_impuesto)
-                .execute(self.db.pool())
+                .execute(&mut *__rls_tx_6)
                 .await
                 .map_err(error_db)?;
+                __rls_tx_6.commit().await.map_err(error_db)?;
             }
             None => {
+                let mut __rls_tx_7 = self.db.transaccion().await.map_err(error_db)?;
+
                 sqlx::query(
                     "INSERT INTO finance.configuracion_fiscal
                        (empresa_id, negocio_id, jurisdiccion, facturacion_electronica,
@@ -225,9 +245,10 @@ impl Tributacion {
                 .bind(ambiente_electronico)
                 .bind(impuesto_activo)
                 .bind(precios_con_impuesto)
-                .execute(self.db.pool())
+                .execute(&mut *__rls_tx_7)
                 .await
                 .map_err(error_db)?;
+                __rls_tx_7.commit().await.map_err(error_db)?;
             }
         }
         self.configuracion_facturacion(empresa_id, negocio_id).await

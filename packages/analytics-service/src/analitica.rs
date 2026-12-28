@@ -15,6 +15,8 @@ pub async fn resumen_negocios(
     desde: Option<&str>,
     hasta: Option<&str>,
 ) -> Result<Value, ApiError> {
+    let mut __rls_tx_1 = db.transaccion().await.map_err(error_db)?;
+
     let filas = sqlx::query(
         "WITH ventas AS (
            SELECT COALESCE(h.negocio_id, '00000000-0000-0000-0000-000000000000'::uuid)
@@ -58,9 +60,10 @@ pub async fn resumen_negocios(
     .bind(negocio_id)
     .bind(desde)
     .bind(hasta)
-    .fetch_all(db.pool())
+    .fetch_all(&mut *__rls_tx_1)
     .await
     .map_err(error_db)?;
+    __rls_tx_1.commit().await.map_err(error_db)?;
 
     let mut negocios = Vec::with_capacity(filas.len());
     for fila in &filas {
@@ -92,6 +95,8 @@ pub async fn resumen_negocios(
         .filter_map(|n| n.get("ordenes").and_then(Value::as_i64))
         .sum();
 
+    let mut __rls_tx_2 = db.transaccion().await.map_err(error_db)?;
+
     let evolucion = sqlx::query(
         "SELECT h.negocio_id,
                 TO_CHAR(h.orden_creada_en, 'YYYY-MM') AS periodo,
@@ -109,9 +114,10 @@ pub async fn resumen_negocios(
     .bind(negocio_id)
     .bind(desde)
     .bind(hasta)
-    .fetch_all(db.pool())
+    .fetch_all(&mut *__rls_tx_2)
     .await
     .map_err(error_db)?;
+    __rls_tx_2.commit().await.map_err(error_db)?;
     let evolucion = evolucion
         .iter()
         .map(|fila| {
@@ -182,6 +188,8 @@ pub async fn cohortes_negocios(
     desde: Option<&str>,
     hasta: Option<&str>,
 ) -> Result<Value, ApiError> {
+    let mut __rls_tx_3 = db.transaccion().await.map_err(error_db)?;
+
     let filas = sqlx::query(
         "WITH compras AS (
            SELECT h.comprador_id,
@@ -224,9 +232,10 @@ pub async fn cohortes_negocios(
     .bind(negocio_id)
     .bind(desde)
     .bind(hasta)
-    .fetch_all(db.pool())
+    .fetch_all(&mut *__rls_tx_3)
     .await
     .map_err(error_db)?;
+    __rls_tx_3.commit().await.map_err(error_db)?;
 
     let mut cohortes: std::collections::BTreeMap<String, Vec<Value>> =
         std::collections::BTreeMap::new();
@@ -335,6 +344,8 @@ pub async fn resumen_plataforma(
     desde: Option<&str>,
     hasta: Option<&str>,
 ) -> Result<Value, ApiError> {
+    let mut __rls_tx_4 = db.transaccion().await.map_err(error_db)?;
+
     let filas = sqlx::query(
         "WITH ventas AS (
            SELECT h.empresa_id,
@@ -369,9 +380,10 @@ pub async fn resumen_plataforma(
     )
     .bind(desde)
     .bind(hasta)
-    .fetch_all(db.pool())
+    .fetch_all(&mut *__rls_tx_4)
     .await
     .map_err(error_db)?;
+    __rls_tx_4.commit().await.map_err(error_db)?;
 
     let mut empresas = Vec::with_capacity(filas.len());
     for fila in &filas {
@@ -404,6 +416,8 @@ pub async fn resumen_plataforma(
         .filter_map(|e| e.get("ordenes").and_then(Value::as_i64))
         .sum();
 
+    let mut __rls_tx_5 = db.transaccion().await.map_err(error_db)?;
+
     let evolucion = sqlx::query(
         "SELECT TO_CHAR(h.orden_creada_en, 'YYYY-MM') AS periodo,
                 COUNT(DISTINCT h.order_id)::bigint AS ordenes,
@@ -416,9 +430,10 @@ pub async fn resumen_plataforma(
     )
     .bind(desde)
     .bind(hasta)
-    .fetch_all(db.pool())
+    .fetch_all(&mut *__rls_tx_5)
     .await
     .map_err(error_db)?;
+    __rls_tx_5.commit().await.map_err(error_db)?;
     let evolucion = evolucion
         .iter()
         .map(|fila| {

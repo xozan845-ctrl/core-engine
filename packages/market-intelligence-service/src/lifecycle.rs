@@ -2,9 +2,9 @@
 //!
 //! `cobertura_zona` es un agregado geográfico sin tenant; se conserva.
 
+use crate::db::Db;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 #[derive(Debug, Deserialize)]
@@ -27,7 +27,8 @@ fn usuarios(req: &TenantRequest) -> Vec<Uuid> {
         .collect()
 }
 
-pub async fn exportar(pool: &PgPool, req: &TenantRequest) -> Result<Value, sqlx::Error> {
+pub async fn exportar(db: &Db, req: &TenantRequest) -> Result<Value, sqlx::Error> {
+    let mut tx = db.transaccion_servicio().await?;
     let _empresa = empresa(req).map_err(sqlx::Error::Protocol)?;
     let mut datos = Map::new();
     // `metricas_producto` es un agregado global por SKU sin tenant.
@@ -46,16 +47,17 @@ pub async fn exportar(pool: &PgPool, req: &TenantRequest) -> Result<Value, sqlx:
                FROM {tabla} t WHERE t.vendedor_id = ANY($1::uuid[])"
         ))
         .bind(usuarios(req))
-        .fetch_one(pool)
+        .fetch_one(&mut *tx)
         .await?;
         datos.insert(nombre.into(), valor);
     }
+    tx.commit().await?;
     Ok(Value::Object(datos))
 }
 
-pub async fn purgar(pool: &PgPool, req: &TenantRequest) -> Result<Value, sqlx::Error> {
+pub async fn purgar(db: &Db, req: &TenantRequest) -> Result<Value, sqlx::Error> {
     let usuarios = usuarios(req);
-    let mut tx = pool.begin().await?;
+    let mut tx = db.transaccion_servicio().await?;
     // `metricas_producto` es un agregado global por SKU (sin PII); no se borra
     // para no afectar a otros tenants que vendan el mismo SKU.
     for tabla in [

@@ -25,7 +25,7 @@ pub async fn exportar_tenant(
     Json(dto): Json<crate::lifecycle::TenantRequest>,
 ) -> Result<Json<Value>, ApiError> {
     exigir_clave(&state, &headers)?;
-    let datos = crate::lifecycle::exportar(state.db()?.pool(), &dto)
+    let datos = crate::lifecycle::exportar(state.db()?, &dto)
         .await
         .map_err(error_interno)?;
     Ok(Json(
@@ -39,7 +39,7 @@ pub async fn purgar_tenant(
     Json(dto): Json<crate::lifecycle::TenantRequest>,
 ) -> Result<Json<Value>, ApiError> {
     exigir_clave(&state, &headers)?;
-    let detalle = crate::lifecycle::purgar(state.db()?.pool(), &dto)
+    let detalle = crate::lifecycle::purgar(state.db()?, &dto)
         .await
         .map_err(error_interno)?;
     Ok(Json(

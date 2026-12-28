@@ -3,6 +3,7 @@
 use super::{created, ok, Cuerpo};
 use crate::auth::{exigir_clave_interna, UsuarioContexto};
 use crate::errors::ApiError;
+use crate::logs::{ejecutar_con_contexto, ContextoCorrelacion};
 use crate::pagos::{EstadoExterno, Pago};
 use crate::pagos_flujo::FlujoPagos;
 use crate::state::AppState;
@@ -71,7 +72,7 @@ pub async fn crear_metodo(
     Cuerpo(dto): Cuerpo,
 ) -> Result<Response, ApiError> {
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin"], &[])?;
     let metodo = state.pagos()?.crear_metodo(&dto).await?;
     created(serde_json::to_value(metodo).map_err(|_| ApiError::interno())?)
 }
@@ -84,7 +85,7 @@ pub async fn actualizar_metodo(
     Cuerpo(dto): Cuerpo,
 ) -> Result<Response, ApiError> {
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin"], &[])?;
     let metodo = state.pagos()?.actualizar_metodo(&codigo, &dto).await?;
     ok(serde_json::to_value(metodo).map_err(|_| ApiError::interno())?)
 }
@@ -96,7 +97,7 @@ pub async fn listar_pagos(
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Response, ApiError> {
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin"], &[])?;
     let order_id = query
         .get("order_id")
         .map(String::as_str)
@@ -118,7 +119,7 @@ pub async fn confirmar_pago(
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin"], &[])?;
     let pago = state.pagos()?.confirmar(&id, &actor.user_id).await?;
     confirmar_y_avanzar(&state, pago, &actor.user_id).await
 }
@@ -131,7 +132,7 @@ pub async fn rechazar_pago(
     Cuerpo(dto): Cuerpo,
 ) -> Result<Response, ApiError> {
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin"], &[])?;
     let motivo = motivo_de(&dto);
     let pago = state
         .pagos()?
@@ -148,7 +149,7 @@ pub async fn reembolsar_pago(
     Cuerpo(dto): Cuerpo,
 ) -> Result<Response, ApiError> {
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin"], &[])?;
     let monto_cents = dto
         .get("monto_cents")
         .and_then(Value::as_i64)
@@ -178,7 +179,7 @@ pub async fn contracargo_pago(
     Cuerpo(dto): Cuerpo,
 ) -> Result<Response, ApiError> {
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin"], &[])?;
     let monto_cents = dto
         .get("monto_cents")
         .and_then(Value::as_i64)
@@ -207,7 +208,7 @@ pub async fn conciliar_pago(
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin"], &[])?;
     let pago = state.pagos()?.conciliar(&id, &actor.user_id).await?;
     ok(serde_json::to_value(pago).map_err(|_| ApiError::interno())?)
 }
@@ -218,7 +219,7 @@ pub async fn listar_proveedores(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin"], &[])?;
     let proveedores = state.pagos()?.listar_proveedores().await?;
     ok(serde_json::to_value(proveedores).map_err(|_| ApiError::interno())?)
 }
@@ -230,7 +231,7 @@ pub async fn crear_proveedor(
     Cuerpo(dto): Cuerpo,
 ) -> Result<Response, ApiError> {
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin"], &[])?;
     let proveedor = state.pagos()?.crear_proveedor(&dto).await?;
     created(serde_json::to_value(proveedor).map_err(|_| ApiError::interno())?)
 }
@@ -243,7 +244,7 @@ pub async fn actualizar_proveedor(
     Cuerpo(dto): Cuerpo,
 ) -> Result<Response, ApiError> {
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin"], &[])?;
     let proveedor = state.pagos()?.actualizar_proveedor(&codigo, &dto).await?;
     ok(serde_json::to_value(proveedor).map_err(|_| ApiError::interno())?)
 }
@@ -355,31 +356,46 @@ async fn procesar_webhook_pasarela(
     referencia: &str,
     datos: &Value,
 ) -> Result<Response, ApiError> {
-    let actor = "00000000-0000-4000-8000-000000000000";
-    let (pago, consulta) = state
-        .pagos()?
-        .resolver_webhook(proveedor, referencia, Some(datos))
-        .await?;
-    match consulta.estado {
-        EstadoExterno::Aprobado => {
-            if pago.estado != "pendiente" {
-                return ok(serde_json::to_value(pago).map_err(|_| ApiError::interno())?);
+    let contexto = contexto_servicio("orders-webhook-pasarela");
+    ejecutar_con_contexto(contexto, async move {
+        let actor = "00000000-0000-4000-8000-000000000000";
+        let (pago, consulta) = state
+            .pagos()?
+            .resolver_webhook(proveedor, referencia, Some(datos))
+            .await?;
+        match consulta.estado {
+            EstadoExterno::Aprobado => {
+                if pago.estado != "pendiente" {
+                    return ok(serde_json::to_value(pago).map_err(|_| ApiError::interno())?);
+                }
+                confirmar_pago_y_orden(&state, pago, actor).await
             }
-            confirmar_pago_y_orden(&state, pago, actor).await
-        }
-        EstadoExterno::Rechazado => {
-            if pago.estado != "pendiente" {
-                return ok(serde_json::to_value(pago).map_err(|_| ApiError::interno())?);
+            EstadoExterno::Rechazado => {
+                if pago.estado != "pendiente" {
+                    return ok(serde_json::to_value(pago).map_err(|_| ApiError::interno())?);
+                }
+                let motivo = "rechazado por la pasarela";
+                let rechazado = state.pagos()?.rechazar(&pago.id, motivo, actor).await?;
+                rechazar_y_cancelar(&state, rechazado, motivo, actor).await
             }
-            let motivo = "rechazado por la pasarela";
-            let rechazado = state.pagos()?.rechazar(&pago.id, motivo, actor).await?;
-            rechazar_y_cancelar(&state, rechazado, motivo, actor).await
+            EstadoExterno::Pendiente => ok(json!({
+                "proveedor": proveedor,
+                "referencia": referencia,
+                "estado": "pendiente",
+            })),
         }
-        EstadoExterno::Pendiente => ok(json!({
-            "proveedor": proveedor,
-            "referencia": referencia,
-            "estado": "pendiente",
-        })),
+    })
+    .await
+}
+
+fn contexto_servicio(servicio: &str) -> ContextoCorrelacion {
+    ContextoCorrelacion {
+        request_id: format!("orders-{servicio}"),
+        servicio: servicio.to_string(),
+        usuario_id: Some("00000000-0000-0000-0000-000000000000".to_string()),
+        rol: Some("super_admin".to_string()),
+        tenant_id: None,
+        negocio_id: None,
     }
 }
 
@@ -497,28 +513,36 @@ async fn procesar_webhook(
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|valor| !valor.is_empty())
-        .unwrap_or("00000000-0000-4000-8000-000000000000");
-    match estado {
-        "confirmado" => {
-            let pago = state
-                .pagos()?
-                .obtener(pago_id)
-                .await?
-                .ok_or_else(|| ApiError::no_encontrado("Pago", pago_id))?;
-            if pago.estado != "pendiente" {
-                return ok(serde_json::to_value(pago).map_err(|_| ApiError::interno())?);
+        .unwrap_or("00000000-0000-4000-8000-000000000000")
+        .to_string();
+    let estado = estado.to_string();
+    let dto = dto.clone();
+    let pago_id = pago_id.to_string();
+    let contexto = contexto_servicio("orders-webhook");
+    ejecutar_con_contexto(contexto, async move {
+        match estado.as_str() {
+            "confirmado" => {
+                let pago = state
+                    .pagos()?
+                    .obtener(&pago_id)
+                    .await?
+                    .ok_or_else(|| ApiError::no_encontrado("Pago", &pago_id))?;
+                if pago.estado != "pendiente" {
+                    return ok(serde_json::to_value(pago).map_err(|_| ApiError::interno())?);
+                }
+                confirmar_pago_y_orden(&state, pago, &actor).await
             }
-            confirmar_pago_y_orden(&state, pago, actor).await
+            "rechazado" => {
+                let motivo = motivo_de(&dto);
+                let pago = state.pagos()?.rechazar(&pago_id, &motivo, &actor).await?;
+                rechazar_y_cancelar(&state, pago, &motivo, &actor).await
+            }
+            _ => Err(ApiError::validacion(json!([
+                {"campo": "estado", "restricciones": ["isIn"]}
+            ]))),
         }
-        "rechazado" => {
-            let motivo = motivo_de(&dto);
-            let pago = state.pagos()?.rechazar(pago_id, &motivo, actor).await?;
-            rechazar_y_cancelar(&state, pago, &motivo, actor).await
-        }
-        _ => Err(ApiError::validacion(json!([
-            {"campo": "estado", "restricciones": ["isIn"]}
-        ]))),
-    }
+    })
+    .await
 }
 
 fn motivo_de(dto: &Value) -> String {

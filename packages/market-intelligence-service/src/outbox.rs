@@ -47,7 +47,7 @@ impl Outbox {
         metrics: &Metrics,
     ) -> Result<(), ApiError> {
         let mut tx = db
-            .transaccion()
+            .transaccion_servicio()
             .await
             .map_err(crate::inteligencia::error_db)?;
 

@@ -342,7 +342,7 @@ async fn enviar_cotizacion(
 ) -> Result<Response, ApiError> {
     let usuario = super::autorizar(
         &headers,
-        &["super_admin", "admin", "empresario", "vendedor"],
+        &["super_admin", "platform_admin", "empresario", "vendedor"],
         &["ordenes.leer"],
     )?;
     super::exigir_capacidades(&state, &usuario, &["cotizaciones"]).await?;
@@ -474,7 +474,7 @@ async fn todas(
     headers: HeaderMap,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Response, ApiError> {
-    super::autorizar(&headers, &["super_admin", "admin"], &[])?;
+    super::autorizar(&headers, &["super_admin", "platform_admin"], &[])?;
     let ordenes = state
         .vistas()?
         .listar_todo(
@@ -512,7 +512,7 @@ async fn por_tienda(
 ) -> Result<Response, ApiError> {
     let usuario = super::autorizar(
         &headers,
-        &["super_admin", "empresario", "vendedor", "admin"],
+        &["super_admin", "empresario", "vendedor", "platform_admin"],
         &["ordenes.leer"],
     )?;
     if let Some(tienda_asignada) = usuario.tienda_id.as_deref() {
@@ -558,7 +558,7 @@ async fn resumen_por_negocio(
 ) -> Result<Response, ApiError> {
     let usuario = super::autorizar(
         &headers,
-        &["super_admin", "empresario", "admin"],
+        &["super_admin", "empresario", "platform_admin"],
         &["ordenes.leer"],
     )?;
     let empresa = if usuario.es_empresario_o_rol_configurable() {
@@ -611,7 +611,7 @@ async fn por_empresa(
 ) -> Result<Response, ApiError> {
     let usuario = super::autorizar(
         &headers,
-        &["super_admin", "empresario", "admin"],
+        &["super_admin", "empresario", "platform_admin"],
         &["ordenes.leer"],
     )?;
     let mut objetivo = query(&params, "empresaId").map(ToString::to_string);
@@ -674,7 +674,7 @@ async fn detalle(
             "empresario",
             "comprador",
             "vendedor",
-            "admin",
+            "platform_admin",
         ],
         &["ordenes.leer"],
     )?;
@@ -698,7 +698,7 @@ async fn timeline(
             "empresario",
             "comprador",
             "vendedor",
-            "admin",
+            "platform_admin",
         ],
         &["ordenes.leer"],
     )?;

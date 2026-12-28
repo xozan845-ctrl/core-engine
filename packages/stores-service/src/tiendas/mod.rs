@@ -115,7 +115,7 @@ pub fn verificar_acceso(
     tienda: &Value,
     mensaje: &str,
 ) -> Result<(), ApiError> {
-    let es_global = matches!(actor.rol.as_str(), "super_admin" | "admin");
+    let es_global = matches!(actor.rol.as_str(), "super_admin" | "platform_admin");
     let es_empresario = actor.rol == "empresario"
         && actor
             .tenant_id
@@ -173,7 +173,7 @@ mod tests {
 
     #[test]
     fn debe_autorizar_globales_empresario_del_tenant_y_vendedor_asignado() {
-        assert!(verificar_acceso(&actor("admin", "x", None), &tienda(), "no").is_ok());
+        assert!(verificar_acceso(&actor("platform_admin", "x", None), &tienda(), "no").is_ok());
         assert!(verificar_acceso(&actor("empresario", "x", Some("e-1")), &tienda(), "no").is_ok());
         assert!(verificar_acceso(&actor("vendedor", "u-1", None), &tienda(), "no").is_ok());
         assert!(verificar_acceso(&actor("vendedor", "u-2", None), &tienda(), "no").is_ok());

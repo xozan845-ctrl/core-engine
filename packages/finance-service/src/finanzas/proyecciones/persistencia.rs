@@ -9,6 +9,8 @@ impl Proyecciones {
     ) -> Result<Proyeccion, ApiError> {
         let (filas, totales) = Self::calcular(&supuestos)?;
         let indicadores = Self::indicadores(&filas, &supuestos);
+        let mut __rls_tx_1 = self.db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query(
             "INSERT INTO finance.proyecciones
                (nombre, horizonte_meses, supuestos, filas, totales, inversion_inicial_cents)
@@ -21,12 +23,13 @@ impl Proyecciones {
         .bind(sqlx::types::Json(&filas))
         .bind(sqlx::types::Json(&totales))
         .bind(supuestos.inversion_inicial_cents)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_1)
         .await
         .map_err(error_db)?
         .ok_or_else(|| {
             ApiError::dominio("PROYECCION_FALLIDA", "No se pudo guardar la proyeccion.")
         })?;
+        __rls_tx_1.commit().await.map_err(error_db)?;
         Ok(Proyeccion {
             id: uuid_texto(&fila, "id").map_err(error_db)?,
             nombre: fila.try_get("nombre").map_err(error_db)?,
@@ -45,13 +48,16 @@ impl Proyecciones {
     }
 
     pub async fn listar(&self) -> Result<Vec<ProyeccionResumen>, ApiError> {
+        let mut __rls_tx_2 = self.db.transaccion().await.map_err(error_db)?;
+
         let filas = sqlx::query(
             "SELECT id, nombre, horizonte_meses, creado_en
              FROM finance.proyecciones ORDER BY creado_en DESC",
         )
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_2)
         .await
         .map_err(error_db)?;
+        __rls_tx_2.commit().await.map_err(error_db)?;
         Ok(filas
             .iter()
             .map(|fila| ProyeccionResumen {
@@ -66,15 +72,18 @@ impl Proyecciones {
     pub async fn obtener(&self, id: &str) -> Result<Option<Proyeccion>, ApiError> {
         let uuid = sqlx::types::Uuid::parse_str(id)
             .map_err(|_| ApiError::dominio("ID_INVALIDO", "La proyeccion debe ser un UUID."))?;
+        let mut __rls_tx_3 = self.db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query(
             "SELECT id, nombre, horizonte_meses, supuestos, filas, totales,
                     inversion_inicial_cents, creado_en
              FROM finance.proyecciones WHERE id = $1",
         )
         .bind(uuid)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_3)
         .await
         .map_err(error_db)?;
+        __rls_tx_3.commit().await.map_err(error_db)?;
         let Some(fila) = fila else {
             return Ok(None);
         };
@@ -107,14 +116,17 @@ impl Proyecciones {
     /// GMV real del mes para comparar con la proyección (tabla 8.10).
     pub async fn leer_gmv_real(&self, db: &Db, mes: &str) -> Result<Option<i64>, ApiError> {
         let inicio_mes = format!("{}-01", mes.get(0..7).unwrap_or("2026-01"));
+        let mut __rls_tx_4 = db.transaccion().await.map_err(error_db)?;
+
         let total: Option<i32> = sqlx::query_scalar(
             "SELECT monto_cents FROM finance.metricas_mensuales
              WHERE periodo = $1::date AND tipo = 'gmv'",
         )
         .bind(&inicio_mes)
-        .fetch_optional(db.pool())
+        .fetch_optional(&mut *__rls_tx_4)
         .await
         .map_err(error_db)?;
+        __rls_tx_4.commit().await.map_err(error_db)?;
         Ok(total.map(|valor| valor as i64))
     }
 

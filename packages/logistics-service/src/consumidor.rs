@@ -205,25 +205,39 @@ impl LogisticsConsumer {
 
     async fn ya_procesado(&self, event_id: &str) -> Result<bool, ApiError> {
         let id = crate::envios::parsear_uuid(event_id)?;
-        let fila = sqlx::query("SELECT 1 FROM logistics.eventos_procesados WHERE event_id = $1")
-            .bind(id)
-            .fetch_optional(self.db.pool())
+        let mut __rls_tx_1 = self
+            .db
+            .transaccion()
             .await
             .map_err(crate::envios::error_db)?;
+
+        let fila = sqlx::query("SELECT 1 FROM logistics.eventos_procesados WHERE event_id = $1")
+            .bind(id)
+            .fetch_optional(&mut *__rls_tx_1)
+            .await
+            .map_err(crate::envios::error_db)?;
+        __rls_tx_1.commit().await.map_err(crate::envios::error_db)?;
         Ok(fila.is_some())
     }
 
     async fn marcar_procesado(&self, event_id: &str, tipo: &str) -> Result<(), ApiError> {
         let id = crate::envios::parsear_uuid(event_id)?;
+        let mut __rls_tx_2 = self
+            .db
+            .transaccion()
+            .await
+            .map_err(crate::envios::error_db)?;
+
         sqlx::query(
             "INSERT INTO logistics.eventos_procesados (event_id, tipo, procesado_en)
              VALUES ($1, $2, NOW()) ON CONFLICT (event_id) DO NOTHING",
         )
         .bind(id)
         .bind(tipo)
-        .execute(self.db.pool())
+        .execute(&mut *__rls_tx_2)
         .await
         .map_err(crate::envios::error_db)?;
+        __rls_tx_2.commit().await.map_err(crate::envios::error_db)?;
         Ok(())
     }
 }

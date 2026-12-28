@@ -3,6 +3,7 @@ import { defineSuite } from '../../engine/suite.mjs';
 import { repoRoot } from '../../engine/lib/paths.mjs';
 import { readJson } from '../../engine/lib/fs.mjs';
 import { checkRlsCoverage } from '../../engine/lib/db.mjs';
+import { findPoolViolations } from '../../tools/pool-guard.mjs';
 
 /**
  * R-SB-2: toda tabla transaccional debe tener RLS y políticas. El baseline
@@ -25,6 +26,17 @@ export default defineSuite({
         problems,
         [],
         `Cobertura RLS fuera del baseline (R-SB-2):\n${problems.join('\n')}`,
+      );
+    });
+
+    test('R-DB-2/P0-2: ningún módulo de negocio usa .pool() (bypass de RLS)', () => {
+      const violations = findPoolViolations(repoRoot);
+      assert.deepEqual(
+        violations,
+        [],
+        `Usos de .pool() fuera de db.rs/tests:\n${violations
+          .map((v) => `${v.file}:${v.line}`)
+          .join('\n')}`,
       );
     });
   },

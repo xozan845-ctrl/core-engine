@@ -22,7 +22,7 @@ pub async fn tipos_cambio_registrar(
     Cuerpo(cuerpo): Cuerpo,
 ) -> Result<Json<Value>, ApiError> {
     let usuario = auth(&state, &headers).await?;
-    usuario.exigir_roles(&["super_admin", "admin"], &[])?;
+    usuario.exigir_roles(&["super_admin", "platform_admin"], &[])?;
     let base = cuerpo
         .get("base")
         .and_then(Value::as_str)

@@ -12,7 +12,7 @@ use std::time::Duration;
 
 pub const ROLES: [&str; 9] = [
     "super_admin",
-    "admin",
+    "platform_admin",
     "empresario",
     "vendedor",
     "comprador",
@@ -27,7 +27,8 @@ pub const CAPACIDAD_CATALOGO_ITEMS: &str = "catalogo_items";
 
 pub const ROLES_VENDEDOR: &[&str] = &["vendedor", "empresario"];
 pub const ROLES_EMPRESARIO: &[&str] = &["empresario"];
-pub const ROLES_TIENDA_GESTION: &[&str] = &["super_admin", "admin", "vendedor", "empresario"];
+pub const ROLES_TIENDA_GESTION: &[&str] =
+    &["super_admin", "platform_admin", "vendedor", "empresario"];
 pub const ROLES_SOLO_VENDEDOR: &[&str] = &["vendedor"];
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -119,7 +120,7 @@ impl UsuarioContexto {
     }
 
     pub fn es_administrador_global(&self) -> bool {
-        matches!(self.rol.as_str(), "super_admin" | "admin")
+        matches!(self.rol.as_str(), "super_admin" | "platform_admin")
     }
 }
 
@@ -552,7 +553,9 @@ mod tests {
             ("x-user-rol", "hacker"),
         ]))
         .is_none());
-        assert!(UsuarioContexto::desde_headers(&headers(&[("x-user-rol", "admin")])).is_none());
+        assert!(
+            UsuarioContexto::desde_headers(&headers(&[("x-user-rol", "platform_admin")])).is_none()
+        );
     }
 
     #[test]
@@ -653,14 +656,18 @@ mod tests {
     async fn debe_dejar_pasar_al_administrador_global_sin_consultar_identity() {
         let usuario = UsuarioContexto {
             user_id: "u-1".into(),
-            rol: "admin".into(),
+            rol: "platform_admin".into(),
             ..Default::default()
         };
-        assert!(
-            autorizar(&usuario, &["admin"], &[], &[], &CapacidadesNoDisponible)
-                .await
-                .is_ok()
-        );
+        assert!(autorizar(
+            &usuario,
+            &["platform_admin"],
+            &[],
+            &[],
+            &CapacidadesNoDisponible
+        )
+        .await
+        .is_ok());
     }
 
     #[test]

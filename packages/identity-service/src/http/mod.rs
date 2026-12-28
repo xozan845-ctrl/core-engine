@@ -431,10 +431,7 @@ async fn health(State(state): State<AppState>) -> Json<crate::metrics::MetricaSa
 
 async fn ready(State(state): State<AppState>) -> impl IntoResponse {
     let listo = match state.db() {
-        Ok(db) => sqlx::query_scalar::<_, i32>("SELECT 1")
-            .fetch_one(db.pool())
-            .await
-            .is_ok(),
+        Ok(db) => db.ping().await,
         Err(_) => false,
     };
     let status = if listo {
@@ -534,7 +531,47 @@ async fn correlacion(State(state): State<AppState>, request: Request, next: Next
         .unwrap_or_else(|| Uuid::new_v4().to_string());
 
     let usuario = UsuarioContexto::desde_headers(request.headers());
-    let usuario_id = usuario.as_ref().map(|u| u.user_id.clone());
+    let ruta_actual = request.uri().path();
+    let interna = ruta_actual.starts_with("/internal/")
+        && state
+            .config
+            .internal_api_key
+            .as_deref()
+            .is_some_and(|esperada| {
+                !esperada.is_empty()
+                    && request
+                        .headers()
+                        .get("x-internal-key")
+                        .and_then(|valor| valor.to_str().ok())
+                        .is_some_and(|clave| clave == esperada)
+            });
+    // Flujos públicos de autenticación que deben resolver usuarios entre tenants
+    // (login, registro, refresco, recuperación, verificación y API keys).
+    let auth_publico = matches!(
+        ruta_actual,
+        "/api/v2/auth/registro"
+            | "/api/v2/auth/login"
+            | "/api/v2/auth/refresh"
+            | "/api/v2/auth/token"
+            | "/api/v2/auth/restablecer-contrasena"
+            | "/api/v2/auth/restablecer-contrasena/confirmar"
+            | "/api/v2/auth/verificar-correo"
+            | "/api/v2/auth/reenviar-verificacion"
+    ) || ruta_actual.starts_with("/api/v2/incorporaciones/");
+    let usuario_id = usuario
+        .as_ref()
+        .map(|u| u.user_id.clone())
+        .or_else(|| Some("00000000-0000-0000-0000-000000000000".to_string()));
+    let rol_ctx = usuario.as_ref().map(|u| u.rol.clone()).or_else(|| {
+        Some(
+            if interna || auth_publico {
+                "super_admin"
+            } else {
+                "anon"
+            }
+            .to_string(),
+        )
+    });
     let metodo = request.method().as_str().to_string();
     let ruta = request
         .uri()
@@ -544,8 +581,8 @@ async fn correlacion(State(state): State<AppState>, request: Request, next: Next
     let contexto = ContextoCorrelacion {
         request_id: request_id.clone(),
         servicio: state.config.servicio.clone(),
-        usuario_id: usuario.as_ref().map(|u| u.user_id.clone()),
-        rol: usuario.as_ref().map(|u| u.rol.clone()),
+        usuario_id: usuario_id.clone(),
+        rol: rol_ctx.clone(),
         tenant_id: usuario.as_ref().and_then(|u| u.tenant_id.clone()),
         negocio_id: usuario.as_ref().and_then(|u| u.negocio_id.clone()),
     };

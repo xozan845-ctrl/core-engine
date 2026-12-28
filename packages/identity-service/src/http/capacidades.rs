@@ -27,7 +27,7 @@ pub async fn listar(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin", "empresario"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin", "empresario"], &[])?;
     let capacidades = state
         .servicios()?
         .capacidades
@@ -75,7 +75,7 @@ pub async fn actualizar(
 ) -> Result<Response, ApiError> {
     validar(ACTUALIZAR, &dto)?;
     let actor = UsuarioContexto::desde_headers_o_error(&headers)?;
-    actor.exigir_roles(&["super_admin", "admin", "empresario"], &[])?;
+    actor.exigir_roles(&["super_admin", "platform_admin", "empresario"], &[])?;
     let activo = dto.get("activo").and_then(Value::as_bool).ok_or_else(|| {
         ApiError::validacion(serde_json::json!([
             {"campo": "activo", "restricciones": ["isBoolean"]}

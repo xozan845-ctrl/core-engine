@@ -6,6 +6,8 @@ impl Tributacion {
         &self,
         jurisdiccion: Option<&str>,
     ) -> Result<Vec<RegimenFiscal>, ApiError> {
+        let mut __rls_tx_1 = self.db.transaccion().await.map_err(error_db)?;
+
         let filas = sqlx::query(
             "SELECT id, jurisdiccion, codigo, nombre, descripcion, periodicidad,
                     condicion_ingresos_anuales_cents, estado
@@ -14,9 +16,10 @@ impl Tributacion {
              ORDER BY jurisdiccion, codigo",
         )
         .bind(jurisdiccion)
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_1)
         .await
         .map_err(error_db)?;
+        __rls_tx_1.commit().await.map_err(error_db)?;
         Ok(filas.iter().map(regimen_de_fila).collect())
     }
 
@@ -24,6 +27,8 @@ impl Tributacion {
         &self,
         datos: CrearRegimen,
     ) -> Result<Option<RegimenFiscal>, ApiError> {
+        let mut __rls_tx_2 = self.db.transaccion().await.map_err(error_db)?;
+
         if datos.jurisdiccion.trim().len() < 2 {
             return Err(ApiError::validacion(json!([
                 {"campo": "jurisdiccion", "restricciones": ["minLength:2"]}
@@ -47,15 +52,18 @@ impl Tributacion {
                 .condicion_ingresos_anuales_cents
                 .map(|valor| valor as i32),
         )
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_2)
         .await
         .map_err(error_db)?;
+        __rls_tx_2.commit().await.map_err(error_db)?;
         Ok(fila.as_ref().map(regimen_de_fila))
     }
 
     // ── sujetos fiscales ───────────────────────────────────────────────────
 
     pub async fn sujetos(&self) -> Result<Vec<SujetoTributario>, ApiError> {
+        let mut __rls_tx_3 = self.db.transaccion().await.map_err(error_db)?;
+
         let filas = sqlx::query(
             "SELECT s.id, s.jurisdiccion, s.regimen_id, r.nombre AS regimen_nombre,
                     s.razon_social, s.ruc, s.es_plataforma, s.estado, s.creado_en
@@ -63,9 +71,10 @@ impl Tributacion {
              LEFT JOIN finance.regimenes_fiscales r ON r.id = s.regimen_id
              ORDER BY s.creado_en DESC LIMIT 300",
         )
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *__rls_tx_3)
         .await
         .map_err(error_db)?;
+        __rls_tx_3.commit().await.map_err(error_db)?;
         Ok(filas.iter().map(sujeto_de_fila).collect())
     }
 
@@ -75,6 +84,8 @@ impl Tributacion {
     ) -> Result<Option<SujetoTributario>, ApiError> {
         let uuid = uuid::Uuid::parse_str(usuario_id)
             .map_err(|_| ApiError::dominio("ID_INVALIDO", "El usuario debe ser un UUID."))?;
+        let mut __rls_tx_4 = self.db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query(
             "SELECT s.id, s.jurisdiccion, s.regimen_id, r.nombre AS regimen_nombre,
                     s.razon_social, s.ruc, s.es_plataforma, s.estado, s.creado_en
@@ -83,9 +94,10 @@ impl Tributacion {
              WHERE s.id = $1",
         )
         .bind(uuid)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_4)
         .await
         .map_err(error_db)?;
+        __rls_tx_4.commit().await.map_err(error_db)?;
         Ok(fila.as_ref().map(sujeto_de_fila))
     }
 
@@ -120,6 +132,8 @@ impl Tributacion {
                 })?),
                 None => None,
             };
+        let mut __rls_tx_5 = self.db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query(
             "INSERT INTO finance.sujetos_fiscales
                (id, jurisdiccion, regimen_id, razon_social, ruc, es_plataforma)
@@ -133,9 +147,10 @@ impl Tributacion {
         .bind(datos.razon_social)
         .bind(datos.ruc)
         .bind(datos.es_plataforma.unwrap_or(false))
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_5)
         .await
         .map_err(error_db)?;
+        __rls_tx_5.commit().await.map_err(error_db)?;
         Ok(fila.as_ref().map(sujeto_de_fila))
     }
 
@@ -145,6 +160,8 @@ impl Tributacion {
     ) -> Result<Option<SujetoTributario>, ApiError> {
         let uuid = uuid::Uuid::parse_str(usuario_id)
             .map_err(|_| ApiError::dominio("ID_INVALIDO", "El usuario debe ser un UUID."))?;
+        let mut __rls_tx_6 = self.db.transaccion().await.map_err(error_db)?;
+
         let fila = sqlx::query(
             "UPDATE finance.sujetos_fiscales SET estado = 'BAJA'
              WHERE id = $1 AND estado = 'ACTIVO'
@@ -152,9 +169,10 @@ impl Tributacion {
                        estado, creado_en",
         )
         .bind(uuid)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(&mut *__rls_tx_6)
         .await
         .map_err(error_db)?;
+        __rls_tx_6.commit().await.map_err(error_db)?;
         Ok(fila.as_ref().map(sujeto_de_fila))
     }
 
