@@ -99,7 +99,29 @@ del encabezado. Los tokens sin `kid` siguen validándose con `JWT_SECRET`.
 
 Un `kid` que no exista en `JWT_KEYS` se rechaza con `401 NO_AUTORIZADO`.
 
-## 4. Rollback
+## 4. Firma de cabeceras de identidad (gateway → microservicios)
+
+El gateway valida el JWT y reconstruye las cabeceras `x-user-*`, `x-tenant` y
+`x-negocio`; además las firma con HMAC-SHA256 (cabeceras
+`x-identity-timestamp` y `x-identity-signature`) usando la clave del servicio
+destino (`IDENTITY_SIGNING_KEY_<DESTINO>`). Cada microservicio verifica su
+propia clave (`IDENTITY_SIGNING_KEY`) antes de confiar en esas cabeceras; una
+petición directa a la red interna sin firma válida o con timestamp fuera de la
+ventana de 5 minutos se rechaza con `401 NO_AUTORIZADO`. En imágenes de
+producción (`NODE_ENV=production`) la clave es obligatoria al arrancar.
+
+- Las claves son **por servicio destino y por entorno**; no se comparten entre
+  servicios ni entre `staging`/`produccion`. El gateway conoce las 14; cada
+  microservicio solo la suya.
+- Rotación: actualizar la clave del servicio destino y la del gateway de forma
+  coordinada (misma ventana de despliegue) para no dejar peticiones sin firmar;
+  si se requiere rotación sin corte, desplegar primero soporte de clave
+  anterior/nueva en el servicio y después cambiar el gateway.
+- El gateway sigue eliminando cualquier `x-internal-key` o `x-user-*` que
+  provenga de una petición pública; los servicios internos no deben exponerse
+  fuera de la red interna.
+
+## 5. Rollback
 
 Revertir el PR de ADR-0005 restaura Basic y `/api-proxy`, y exige volver a
 configurar `EDGE_BASIC_AUTH` en `staging`. No se recomienda: reintroduce el
