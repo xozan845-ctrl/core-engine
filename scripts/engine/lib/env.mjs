@@ -8,6 +8,13 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import {
+  APP_ENV_ALLOWLIST,
+  APP_SERVICES,
+  IDENTITY_SIGNING_KEYS,
+  INFRA_ENV_ALLOWLIST,
+  SECRETS_ONLY_IN,
+} from '../../config/env-allowlist.mjs';
 
 export const ENV_TEMPLATES = [
   '.env.example',
@@ -58,6 +65,134 @@ function hardcodedSecrets(content) {
 }
 
 /**
+ * Parseo acotado del subconjunto de YAML que usan los compose: `services:`,
+ * `environment:` en formato mapa y `<<: *anchor` para mapas `x-env-*`.
+ * No pretende ser un parser YAML general.
+ */
+function parseComposeEnv(content) {
+  const lines = content.split('\n');
+  const anchors = new Map();
+  const services = new Map();
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    const anchor = /^x-([a-z0-9-]+):\s*&([a-z0-9-]+)\s*$/.exec(line);
+    if (!anchor) continue;
+    const keys = new Set();
+    for (let j = i + 1; j < lines.length; j += 1) {
+      const next = lines[j];
+      if (/^\S/.test(next)) break;
+      const key = /^ {2}([A-Z][A-Z0-9_]*):/.exec(next);
+      if (key) keys.add(key[1]);
+    }
+    anchors.set(anchor[2], keys);
+  }
+
+  let inServices = false;
+  let current = null;
+  let inEnvironment = false;
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (/^services:\s*$/.test(line)) {
+      inServices = true;
+      continue;
+    }
+    if (inServices && /^[a-z][a-z0-9-]*:\s*$/.test(line)) {
+      inServices = false;
+      current = null;
+      inEnvironment = false;
+      continue;
+    }
+    if (!inServices) continue;
+
+    const service = /^ {2}([a-z0-9-]+):\s*$/.exec(line);
+    if (service) {
+      current = { name: service[1], env: new Set(), envFile: false };
+      services.set(current.name, current);
+      inEnvironment = false;
+      continue;
+    }
+    if (!current) continue;
+
+    if (/^ {4}env_file:/.test(line)) {
+      current.envFile = true;
+      continue;
+    }
+    if (/^ {4}environment:\s*$/.test(line)) {
+      inEnvironment = true;
+      continue;
+    }
+    if (!inEnvironment) continue;
+    if (!line.trim() || line.trim().startsWith('#')) continue;
+    const indent = line.length - line.trimStart().length;
+    if (indent <= 4) {
+      inEnvironment = false;
+      i -= 1; // reprocesa la línea fuera del bloque environment
+      continue;
+    }
+    const merge = /^\s+<<:\s*\*([a-z0-9-]+)\s*$/.exec(line);
+    if (merge) {
+      for (const key of anchors.get(merge[1]) ?? []) current.env.add(key);
+      continue;
+    }
+    const key = /^\s+([A-Z][A-Z0-9_]*):/.exec(line);
+    if (key) current.env.add(key[1]);
+  }
+
+  return services;
+}
+
+function checkComposeEnvIsolation(name, content, problems) {
+  const services = parseComposeEnv(content);
+
+  for (const [service, info] of services) {
+    if (info.envFile) {
+      problems.push(
+        `${name}: ${service} usa env_file; debe declarar variables explícitas por servicio`,
+      );
+    }
+
+    const allowlist = APP_ENV_ALLOWLIST[service] ?? INFRA_ENV_ALLOWLIST[service];
+    if (allowlist) {
+      const permitted = new Set(allowlist);
+      for (const key of [...info.env].sort()) {
+        if (!permitted.has(key)) {
+          problems.push(
+            `${name}: ${service} recibe ${key}, que no está declarada en su allowlist`,
+          );
+        }
+      }
+    }
+
+    for (const [secret, allowedServices] of Object.entries(SECRETS_ONLY_IN)) {
+      if (info.env.has(secret) && !allowedServices.includes(service)) {
+        problems.push(
+          `${name}: ${service} no debe recibir ${secret} (solo ${allowedServices.join(', ')})`,
+        );
+      }
+    }
+
+    if (APP_ENV_ALLOWLIST[service]) {
+      const required =
+        service === 'gateway' ? IDENTITY_SIGNING_KEYS : ['IDENTITY_SIGNING_KEY'];
+      for (const key of required) {
+        if (!info.env.has(key)) {
+          problems.push(`${name}: ${service} debe declarar ${key} para firmar/verificar identidad`);
+        }
+      }
+    }
+  }
+
+  if (APP_SERVICES.some((service) => services.has(service))) {
+    for (const service of APP_SERVICES) {
+      if (!services.has(service)) {
+        problems.push(`${name}: falta el servicio ${service}`);
+      }
+    }
+  }
+}
+
+/**
  * @param {string} root
  * @returns {string[]}
  */
@@ -83,6 +218,9 @@ export function checkEnv(root) {
     for (const variable of composeVars(content)) used.add(variable);
     for (const problem of hardcodedSecrets(content)) {
       problems.push(`${name}: ${problem}`);
+    }
+    if (name !== 'docker-compose.observability.yml') {
+      checkComposeEnvIsolation(name, content, problems);
     }
   }
 
