@@ -60,7 +60,7 @@ async fn main() {
 
     let capacidades = Arc::new(CapacidadesHttp::nueva(
         config.identity_service_url.clone(),
-        config.internal_api_key.clone(),
+        config.clave_interna("identity"),
         config.internal_request_timeout_ms,
     ));
 
@@ -68,18 +68,22 @@ async fn main() {
     let proyecciones = Arc::new(Proyecciones::nueva(
         config.pricing_service_url.clone(),
         config.inventory_service_url.clone(),
-        config.internal_api_key.clone().unwrap_or_default(),
+        config.clave_interna("pricing").unwrap_or_default(),
+        config.clave_interna("inventory").unwrap_or_default(),
         config.internal_request_timeout_ms,
     ));
     let items = Arc::new(Items::con_proyecciones(
         Arc::clone(&db),
         Arc::clone(&proyecciones),
     ));
-    let productos = Arc::new(Productos::nueva(
-        Arc::clone(&db),
-        Some(Arc::clone(&outbox)),
-        Some(Arc::clone(&items)),
-    ));
+    let productos = Arc::new(
+        Productos::nueva(
+            Arc::clone(&db),
+            Some(Arc::clone(&outbox)),
+            Some(Arc::clone(&items)),
+        )
+        .con_config(&config),
+    );
     let servicios = Arc::new(
         Servicios::con_productos(
             Arc::clone(&db),
@@ -93,6 +97,8 @@ async fn main() {
     let operaciones = Arc::new(Operaciones::nueva(
         Arc::clone(&db),
         Some(Arc::clone(&outbox)),
+        Arc::clone(&productos),
+        Arc::clone(&servicios),
         Some(Arc::clone(&proyecciones)),
     ));
 

@@ -289,7 +289,7 @@ pub async fn autorizar(
     Ok(())
 }
 
-/// `ClaveInternaGuard`: la superficie interna exige la clave compartida.
+/// `ClaveInternaGuard`: la superficie interna exige la clave del servicio destino.
 pub fn clave_interna_valida(headers: &HeaderMap, esperada: Option<&str>) -> bool {
     let recibida = headers
         .get("x-internal-key")

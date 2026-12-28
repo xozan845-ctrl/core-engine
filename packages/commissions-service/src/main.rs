@@ -84,13 +84,14 @@ async fn main() {
 
     let ordenes: Arc<dyn Ordenes> = Arc::new(OrdenesHttp::nueva(
         config.orders_service_url.clone(),
-        config.internal_api_key.clone(),
+        config.clave_interna("orders"),
         config.internal_request_timeout_ms,
     ));
     let kpis: Arc<dyn Kpis> = Arc::new(KpisHttp::nueva(
         config.inventory_service_url.clone(),
         config.identity_service_url.clone(),
-        config.internal_api_key.clone(),
+        config.clave_interna("inventory"),
+        config.clave_interna("identity"),
         config.internal_request_timeout_ms,
     ));
 
@@ -108,7 +109,7 @@ async fn main() {
         Arc::new(Reportes::nueva(Arc::clone(&db), Arc::clone(&kpis)));
     let capacidades: Arc<dyn Capacidades> = Arc::new(CapacidadesHttp::nueva(
         config.identity_service_url.clone(),
-        config.internal_api_key.clone(),
+        config.clave_interna("identity"),
         config.internal_request_timeout_ms,
     ));
 

@@ -8,6 +8,7 @@
 //! La entrada y la salida pública son `serde_json::Value` para conservar el
 //! contrato exacto de la API y del consumidor de pedidos.
 
+use crate::config::Config;
 use crate::db::{fila_a_json, interno, Db};
 use crate::errors::ApiError;
 use crate::items::Items;
@@ -17,7 +18,6 @@ use crate::paginacion::{crear_pagina, parsear_paginacion};
 use serde_json::{json, Map, Value};
 use sqlx::{Postgres, Row, Transaction};
 use std::collections::{HashMap, HashSet};
-use std::env;
 use std::sync::Arc;
 use std::time::Duration;
 use uuid::Uuid;
@@ -106,7 +106,9 @@ pub struct Productos {
     identidad_url: String,
     storage_url: String,
     stores_url: String,
-    clave_interna: String,
+    clave_identidad: String,
+    clave_storage: String,
+    clave_stores: String,
     timeout_identidad_ms: u64,
 }
 
@@ -119,16 +121,27 @@ impl Productos {
             db,
             outbox,
             items,
-            identidad_url: variable("IDENTITY_SERVICE_URL", "http://identity-service:3001"),
-            storage_url: variable("STORAGE_SERVICE_URL", "http://storage-service:3010"),
-            stores_url: variable("STORES_SERVICE_URL", "http://stores-service:3003"),
-            clave_interna: env::var("INTERNAL_API_KEY").unwrap_or_default(),
-            timeout_identidad_ms: env::var("INTERNAL_REQUEST_TIMEOUT_MS")
-                .ok()
-                .and_then(|valor| valor.trim().parse::<u64>().ok())
-                .filter(|valor| *valor > 0)
-                .unwrap_or(3_000),
+            identidad_url: "http://identity-service:3001".to_string(),
+            storage_url: "http://storage-service:3010".to_string(),
+            stores_url: "http://stores-service:3003".to_string(),
+            clave_identidad: String::new(),
+            clave_storage: String::new(),
+            clave_stores: String::new(),
+            timeout_identidad_ms: 3_000,
         }
+    }
+
+    /// Aplica URLs, claves internas por destino y timeout resueltos en `Config`
+    /// (R-MS-5): el dominio no lee variables de entorno directamente.
+    pub fn con_config(mut self, config: &Config) -> Self {
+        self.identidad_url = config.identity_service_url.clone();
+        self.storage_url = config.storage_service_url.clone();
+        self.stores_url = config.stores_service_url.clone();
+        self.clave_identidad = config.clave_interna("identity").unwrap_or_default();
+        self.clave_storage = config.clave_interna("storage").unwrap_or_default();
+        self.clave_stores = config.clave_interna("stores").unwrap_or_default();
+        self.timeout_identidad_ms = config.internal_request_timeout_ms;
+        self
     }
 }
 
@@ -138,6 +151,7 @@ mod helpers;
 mod imagenes;
 mod variantes;
 
+#[cfg(test)]
 use helpers::*;
 
 #[cfg(test)]

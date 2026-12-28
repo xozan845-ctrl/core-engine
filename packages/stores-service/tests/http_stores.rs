@@ -33,7 +33,7 @@ fn estado_completo_con(
 ) -> AppState {
     let config = Config::from_pairs([
         ("SERVICIO", "stores-service"),
-        ("INTERNAL_API_KEY", "secreta"),
+        ("INTERNAL_API_KEY_STORES", "secreta"),
     ])
     .expect("config");
     let temas = temas(None, json!({}), None, json!({}));
@@ -66,7 +66,7 @@ fn estado_con_storage(
 ) -> AppState {
     let config = Config::from_pairs([
         ("SERVICIO", "stores-service"),
-        ("INTERNAL_API_KEY", "secreta"),
+        ("INTERNAL_API_KEY_STORES", "secreta"),
     ])
     .expect("config");
     let temas = temas(None, json!({}), None, json!({}));
@@ -109,7 +109,7 @@ impl stores_service::clients::Ordenes for OrdenesFijo {
 fn estado_completo_verificado(db: Arc<stores_service::db::Db>, orden_valida: bool) -> AppState {
     let config = Config::from_pairs([
         ("SERVICIO", "stores-service"),
-        ("INTERNAL_API_KEY", "secreta"),
+        ("INTERNAL_API_KEY_STORES", "secreta"),
     ])
     .expect("config");
     let temas = temas(None, json!({}), None, json!({}));
@@ -193,7 +193,7 @@ async fn debe_exigir_contexto_validacion_y_clave_interna() {
     let app = build_router(estado_de_prueba(
         Config::from_pairs([
             ("SERVICIO", "stores-service"),
-            ("INTERNAL_API_KEY", "secreta"),
+            ("INTERNAL_API_KEY_STORES", "secreta"),
         ])
         .expect("config"),
     ));

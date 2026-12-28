@@ -128,7 +128,7 @@ async fn preparar() -> Option<Contexto> {
         ("DATABASE_URL", url.as_str()),
         ("JWT_SECRET", "secreto-de-prueba"),
         ("EMAIL_MODE", "log"),
-        ("INTERNAL_API_KEY", "clave-interna-test"),
+        ("INTERNAL_API_KEY_IDENTITY", "clave-interna-test"),
     ])
     .expect("config");
     let storage = Arc::new(Storage::nueva("http://127.0.0.1:9", None));
