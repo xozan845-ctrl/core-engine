@@ -35,6 +35,8 @@ pub struct Config {
     pub database_url: Option<String>,
     pub rabbitmq_url: Option<String>,
     pub internal_api_key: Option<String>,
+    pub identity_signing_key: Option<String>,
+    pub identidad_firma_obligatoria: bool,
     pub outbox_tabla: String,
     pub platform_tenant_id: Option<String>,
     pub minio_endpoint: String,
@@ -103,12 +105,22 @@ impl Config {
                 .collect(),
         };
 
+        let identidad_firma_obligatoria = leer("NODE_ENV")
+            .map(|valor| valor.eq_ignore_ascii_case("production"))
+            .unwrap_or(false);
+        let identity_signing_key = leer("IDENTITY_SIGNING_KEY");
+        if identidad_firma_obligatoria && identity_signing_key.is_none() {
+            return Err(ConfigError::Faltante("IDENTITY_SIGNING_KEY"));
+        }
+
         Ok(Self {
             puerto,
             servicio: leer("SERVICIO").unwrap_or_else(|| NOMBRE_SERVICIO.to_string()),
             database_url: leer("DATABASE_URL"),
             rabbitmq_url: leer("RABBITMQ_URL"),
             internal_api_key: leer("INTERNAL_API_KEY"),
+            identity_signing_key,
+            identidad_firma_obligatoria,
             outbox_tabla: leer("OUTBOX_TABLA").unwrap_or_else(|| "storage.outbox".to_string()),
             platform_tenant_id: leer("PLATFORM_TENANT_ID"),
             minio_endpoint: leer("MINIO_ENDPOINT").unwrap_or_else(|| "minio".to_string()),

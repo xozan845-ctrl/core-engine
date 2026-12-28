@@ -27,6 +27,24 @@ pub const DESTINOS_CONOCIDOS: [&str; 14] = [
     "analytics",
 ];
 
+/// Clave HMAC de firma de identidad por destino (R-GW-3, R-DS-5).
+pub const IDENTITY_SIGNING_VARS: [(&str, &str); 14] = [
+    ("orders", "IDENTITY_SIGNING_KEY_ORDERS"),
+    ("identity", "IDENTITY_SIGNING_KEY_IDENTITY"),
+    ("storage", "IDENTITY_SIGNING_KEY_STORAGE"),
+    ("inventory", "IDENTITY_SIGNING_KEY_INVENTORY"),
+    ("pricing", "IDENTITY_SIGNING_KEY_PRICING"),
+    ("item", "IDENTITY_SIGNING_KEY_ITEM"),
+    ("stores", "IDENTITY_SIGNING_KEY_STORES"),
+    ("logistics", "IDENTITY_SIGNING_KEY_LOGISTICS"),
+    ("commissions", "IDENTITY_SIGNING_KEY_COMMISSIONS"),
+    ("finance", "IDENTITY_SIGNING_KEY_FINANCE"),
+    ("field", "IDENTITY_SIGNING_KEY_FIELD"),
+    ("intelligence", "IDENTITY_SIGNING_KEY_INTELLIGENCE"),
+    ("notifications", "IDENTITY_SIGNING_KEY_NOTIFICATIONS"),
+    ("analytics", "IDENTITY_SIGNING_KEY_ANALYTICS"),
+];
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
     pub puerto: u16,
@@ -36,6 +54,7 @@ pub struct Config {
     pub version: String,
     pub jwt_secret: String,
     pub jwt_claves: ClavesJwt,
+    pub identity_signing_keys: HashMap<String, String>,
     pub internal_api_key: Option<String>,
     pub cors_origins: Vec<String>,
     pub diagnosticos_publicos: bool,
@@ -118,6 +137,16 @@ impl Config {
         let jwt_claves =
             ClavesJwt::desde_json(&jwt_secret, jwt_keys.as_deref(), jwt_active_kid.as_deref())
                 .map_err(|error| ConfigError::Invalida(error.variable(), error.to_string()))?;
+        let mut identity_signing_keys = HashMap::new();
+        for (destino, variable) in IDENTITY_SIGNING_VARS {
+            match leer(variable) {
+                Some(valor) => {
+                    identity_signing_keys.insert(destino.to_string(), valor);
+                }
+                None if produccion => return Err(ConfigError::Faltante(variable)),
+                None => {}
+            }
+        }
         let puerto = match leer("PORT") {
             Some(valor) => valor
                 .parse::<u16>()
@@ -193,6 +222,7 @@ impl Config {
             version: leer("APP_VERSION").unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
             jwt_secret,
             jwt_claves,
+            identity_signing_keys,
             internal_api_key: leer("INTERNAL_API_KEY"),
             cors_origins: leer("CORS_ORIGINS")
                 .map(|valor| {
@@ -263,6 +293,10 @@ impl Config {
             .get(destino)
             .copied()
             .unwrap_or(self.proxy_timeout_ms)
+    }
+
+    pub fn clave_firma_identidad(&self, destino: &str) -> Option<&str> {
+        self.identity_signing_keys.get(destino).map(String::as_str)
     }
 }
 
@@ -406,6 +440,21 @@ mod tests {
             Config::from_pairs([("NODE_ENV", "production")]).expect_err("jwt"),
             ConfigError::Faltante("JWT_SECRET")
         );
+    }
+
+    #[test]
+    fn debe_exigir_claves_de_firma_de_identidad_en_produccion() {
+        assert_eq!(
+            Config::from_pairs([("NODE_ENV", "production"), ("JWT_SECRET", "secreto"),])
+                .expect_err("firma"),
+            ConfigError::Faltante("IDENTITY_SIGNING_KEY_ORDERS")
+        );
+        let mut vars = vec![("NODE_ENV", "production"), ("JWT_SECRET", "secreto")];
+        for (_, variable) in IDENTITY_SIGNING_VARS {
+            vars.push((variable, "clave"));
+        }
+        let config = Config::from_pairs(vars).expect("config");
+        assert_eq!(config.clave_firma_identidad("identity"), Some("clave"));
     }
 
     #[test]
