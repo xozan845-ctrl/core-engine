@@ -70,6 +70,7 @@ este índice evita mezclar las decisiones nuevas con las ADR históricas.
 | [0060](./0060-retiro-scheduling-service-y-reserva.md) | Aceptado | Retiro de `scheduling-service`, del tipo de orden `reserva` y conservación histórica; `fulfillment='onsite'` se mantiene sin agenda |
 | [0061](./0061-limpieza-dura-catalogo-y-scheduling.md) | Aceptado | Limpieza dura del catálogo retirado, esquema `scheduling` y fila `reserva`; CHECK de allowlist; datos de prueba sin valor productivo |
 | [0062](./0062-roles-postgresql-por-servicio.md) | Aceptado (implementado) | Un rol PostgreSQL por microservicio con DML solo en su esquema, lecturas cruzadas mínimas, RLS vía `authenticated` y `DATABASE_URL_<DESTINO>` por servicio |
+| [0063](./0063-claves-internas-por-destino.md) | Aceptado (implementado) | Claves `INTERNAL_API_KEY_<DESTINO>` por servicio destino, allowlist de emisores y `INTERNAL_API_KEY` reservada al diagnóstico del gateway |
 
 ## Convención
 
