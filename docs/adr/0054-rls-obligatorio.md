@@ -10,6 +10,12 @@
 > microservicio tiene su propio rol NOSUPERUSER/NOBYPASSRLS, miembro de
 > `authenticated`, con DML solo en su esquema. Las políticas RLS de este ADR
 > siguen siendo la última línea de defensa y aplican igual a esos roles.
+>
+> **Nota (ADR-0064):** `after_connect` ya no fija `super_admin` por defecto;
+> `Db::transaccion()` es fail-closed y `99z_rls_hardening.sql` se reaplica antes
+> y después de las migraciones. El rol global humano es `platform_admin`; el
+> legado `admin` se retiró de las políticas globales y `super_admin` queda para
+> claims de servicio/migración.
 
 ## Contexto
 
