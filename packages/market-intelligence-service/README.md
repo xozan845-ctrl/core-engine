@@ -42,7 +42,7 @@ un *feature store* para las predicciones.
 | `RABBITMQ_URL` | **Sí** | — | Consumidor |
 | `PORT` | No | `3009` | Puerto |
 | `SERVICIO` | No | `market-intelligence-service` | Etiqueta |
-| `INTERNAL_API_KEY` | Recomendada | — | Internos |
+| `INTERNAL_API_KEY_INTELLIGENCE` | Recomendada | — | Internos |
 | `IDENTITY_SERVICE_URL` | No | `http://identity-service:3001` | Capacidades |
 | `OUTBOX_TABLA` | No | `outbox` | No usado para publicar |
 | `INTERNAL_REQUEST_TIMEOUT_MS` | No | `3000` | Timeout interno |

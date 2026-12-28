@@ -40,7 +40,7 @@ También expone las transiciones logísticas de la orden
 | `OUTBOX_TABLA` | No | `outbox` (en compose se define `logistics.outbox`) | Outbox |
 | `PORT` | No | `3005` | Puerto |
 | `SERVICIO` | No | `logistics-service` | Etiqueta |
-| `INTERNAL_API_KEY` | Recomendada | — | Cliente orders + internos |
+| `INTERNAL_API_KEY_LOGISTICS` | Recomendada | — | Cliente orders + internos |
 | `ORDERS_SERVICE_URL` | No | `http://orders-service:3004` | Órdenes |
 | `IDENTITY_SERVICE_URL` | No | `http://identity-service:3001` | Capacidades |
 | `PLATFORM_LOGISTICS_TENANT_ID` | No | `00000000-0000-4000-8000-000000000001` | Flota global |

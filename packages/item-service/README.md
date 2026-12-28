@@ -40,7 +40,7 @@ No posee precios ni stock: desde
 | `OUTBOX_TABLA` | No | `item.outbox` | Outbox |
 | `PORT` | No | `3015` | Puerto |
 | `SERVICIO` | No | `item-service` | Etiqueta |
-| `INTERNAL_API_KEY` | Recomendada | — | Rutas internas |
+| `INTERNAL_API_KEY_ITEM` | Recomendada | — | Rutas internas |
 | `IDENTITY_SERVICE_URL` | No | `http://identity-service:3001` | Capacidades |
 | `STORAGE_SERVICE_URL` | No | `http://storage-service:3010` | Validar imágenes |
 | `PRICING_SERVICE_URL` | No | `http://pricing-service:3014` | Precio base |

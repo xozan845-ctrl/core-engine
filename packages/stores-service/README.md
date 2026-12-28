@@ -36,7 +36,7 @@ visible sincronizado por eventos.
 | `RABBITMQ_URL` | **Sí** | — | Consumidor de stock |
 | `PORT` | No | `3003` | Puerto |
 | `SERVICIO` | No | `stores-service` | Etiqueta |
-| `INTERNAL_API_KEY` | Recomendada | — | Internos + llamadas salientes |
+| `INTERNAL_API_KEY_STORES` | Recomendada | — | Internos + llamadas salientes |
 | `IDENTITY_SERVICE_URL` | No | `http://identity-service:3001` | Herencia de tema y cupo de suscripciones |
 | `STORAGE_SERVICE_URL` | No | `http://storage-service:3010` | Validar medios |
 | `ITEM_SERVICE_URL` | No | `http://item-service:3015` | Catálogo |

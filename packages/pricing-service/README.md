@@ -38,7 +38,7 @@ mantienen histórico.
 | `OUTBOX_TABLA` | No | `pricing.outbox` | Outbox |
 | `PORT` | No | `3014` | Puerto |
 | `SERVICIO` | No | `pricing-service` | Etiqueta |
-| `INTERNAL_API_KEY` | Recomendada | — | Rutas internas |
+| `INTERNAL_API_KEY_PRICING` | Recomendada | — | Rutas internas |
 | `IDENTITY_SERVICE_URL` | No | `http://identity-service:3001` | Capacidades |
 | `ITEM_SERVICE_URL` | No | `http://item-service:3015` | Item/metadatos |
 | `INTERNAL_REQUEST_TIMEOUT_MS` | No | `3000` | Timeout interno |
