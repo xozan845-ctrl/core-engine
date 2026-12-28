@@ -20,6 +20,7 @@
     "db:migrations": "node scripts/tools/db-migrations.mjs",
     "db:rls": "node scripts/tools/db-rls.mjs",
     "test:rls": "node scripts/tools/rls-ab-test.mjs",
+    "test:roles": "node scripts/tools/db-roles-test.mjs",
     "env:check": "node scripts/tools/env-check.mjs",
     "promotion:check": "node scripts/tools/promotion-check.mjs",
     "security:secrets": "node scripts/tools/secrets-check.mjs",
