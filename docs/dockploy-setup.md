@@ -47,8 +47,9 @@ ramas es la barrera.
 - Tener a mano `.env.stage.example` / `.env.production.example` → variables por
   entorno (`DATABASE_URL`, `RABBITMQ_URL`, `JWT_SECRET`, `INTERNAL_API_KEY`,
   `ADMIN_EMAIL/ADMIN_PASSWORD`, `COMMISSION_RATE`, `OUTBOX_TABLA`, `*_SERVICE_URL`,
-  `CORS_ORIGINS`, `LOG_LEVEL`). En Dockploy van a la pestaña *Environment* del
-  environment; el compose las lee del `.env` que Dockploy escribe.
+  `CORS_ORIGINS`, `LOG_LEVEL` y las 14 claves `IDENTITY_SIGNING_KEY_*`). En
+  Dockploy van a la pestaña *Environment* del environment; el compose las lee del
+  `.env` que Dockploy escribe.
 
 ## 2. Un solo proyecto con dos environments (Dockploy multi-tenancy)
 
@@ -78,18 +79,33 @@ Pasos:
    (`:staging`/`:prod`) desde `docker-compose.yml` (prod)/`docker-compose.stage.yml`,
    sin construir en el host (`R-CD-3`); sin `ARG`/`ENV` de secretos en la imagen
    (se inyectan en las variables del service/environment — `R-CD-7`).
-5. **Variables de entorno**: cada environment recibe las suyas en la pestaña
-   *Environment* (Dockploy las escribe al `.env` que consume el compose). La
-   plantilla de producción es **`.env.production.example`** (secretos reales y
-   únicos); dev usa `.env.example`. **El compose de producción exige
-   `POSTGRES_PASSWORD` y `RABBITMQ_PASSWORD`** (el servicio `rabbitmq` usa
-   `${RABBITMQ_PASSWORD:?...}`), además de las claves de runtime (`DATABASE_URL`,
-   `RABBITMQ_URL`, `JWT_SECRET`, `INTERNAL_API_KEY`, …). `GRAFANA_ADMIN_PASSWORD`
-   solo hace falta si se activa la capa de observabilidad.
+5. **Variables de entorno (allowlist por servicio)**: cada environment recibe
+   las suyas en la pestaña *Environment* (Dockploy las escribe al `.env` que
+   interpola el compose). La plantilla de producción es
+   **`.env.production.example`** (secretos reales y únicos); dev usa
+   `.env.example`. **Ya no se usa `env_file` global**: cada servicio declara
+   únicamente las variables que consume (`scripts/config/env-allowlist.mjs`) y
+   `npm run env:check` falla si un servicio recibe una variable no declarada.
+   El owner de la BD (`POSTGRES_PASSWORD`, `POSTGRES_URL`) queda solo en
+   `postgres`, `db-migrate` y `db-backup`; `JWT_SECRET` solo en `gateway` e
+   `identity-service`; `MFA_ENCRYPTION_KEY`/`EXPORT_SIGNING_KEY`/credenciales
+   SMTP solo en `identity-service`; `PAGO_WEBHOOK_SECRET` solo en
+   `orders-service`; `MINIO_ROOT_*` solo en `minio`/`storage-service`.
+   **Las 14 claves `IDENTITY_SIGNING_KEY_*` son obligatorias** (una por
+   servicio destino, única por entorno; no reutilizar la de dev): el gateway
+   firma con ellas las cabeceras `x-user-*` y cada microservicio verifica solo
+   la suya. En producción el arranque falla si falta su clave.
+   `GRAFANA_ADMIN_PASSWORD` solo hace falta si se activa la capa de
+   observabilidad.
 6. **Puertos/red**: el gateway se publica **solo en loopback**
-   (`127.0.0.1:8080:8080`); el proxy de borde (Traefik/Dockploy) enruta el 443
-   hacia él. Nunca publicar `8080:8080` en todas las interfaces: saltaría TLS y
-   el propio proxy. Red aislada por environment (lo gestiona Dockploy).
+   (`127.0.0.1:8080:8080`) sobre la red `edge`; el proxy de borde
+   (Traefik/Dockploy) enruta el 443 hacia él. MinIO también se publica solo en
+   loopback (`127.0.0.1:9000`) para el proxy. La red `core-engine` es
+   **interna** (APIs y datos no salen a Internet); los servicios que llaman a
+   terceros (identity, notifications, orders, commissions, finance) se conectan
+   además a `egress`. Nunca publicar `8080:8080` en todas las interfaces:
+   saltaría TLS y el propio proxy. Red aislada por environment (lo gestiona
+   Dockploy).
 7. **Healthcheck/Readiness**: `GET /health` (liveness del gateway; lo usa el
    healthcheck de Dockploy, siempre abierto), `GET /version` (público; solo el
    tag de release, usado por `prod:drift`) y `GET /ready` (readiness agregada:
@@ -182,7 +198,8 @@ Migraciones solo hacia adelante.
 
 - **`CORS_ORIGINS`** con los dominios reales del frontend, **nunca `*`** en producción (R-DS).
 - **Rotar `ADMIN_PASSWORD`** tras el primer arranque (identity-service crea el admin en el primer inicio).
-- **Secretos únicos por entorno**: `POSTGRES_PASSWORD`, `JWT_SECRET`, `INTERNAL_API_KEY` y `RABBITMQ_PASSWORD` distintos en `staging` y `produccion`; **jamás** los valores de `.env.example` (dev). Plantilla: `.env.production.example`.
+- **Secretos únicos por entorno**: `POSTGRES_PASSWORD`, `JWT_SECRET`, `INTERNAL_API_KEY`, `IDENTITY_SIGNING_KEY_*` (una por servicio destino) y `RABBITMQ_PASSWORD` distintos en `staging` y `produccion`; **jamás** los valores de `.env.example` (dev). Plantilla: `.env.production.example`.
+- **Sin secretos cruzados**: `npm run env:check` valida la allowlist por servicio y prohíbe que el gateway o un microservicio reciba credenciales de owner/BD de otros, `MINIO_ROOT_*` fuera de storage/minio o claves de pasarela fuera de su consumidor. `docker inspect` de un servicio de bajo privilegio no debe mostrar `POSTGRES_PASSWORD`, `POSTGRES_URL`, `JWT_SECRET` (salvo gateway/identity) ni `MFA_ENCRYPTION_KEY` (salvo identity).
 - **Credencial de RabbitMQ**: ya **no** está en el repo; se inyecta por entorno desde `RABBITMQ_USER`/`RABBITMQ_PASSWORD` (ADR-21). Debe ser **única por entorno**. En un volumen ya inicializado, cambiar la variable **no** re-crea el usuario: rota la credencial por la gestión de RabbitMQ o recrea el volumen.
 - **Nombre del proyecto/app**: debe ser `core-engine` con environments `staging`/`produccion` (R-CD-9). Si la app arrastra el nombre de otro proyecto (p. ej. `kb-coleccion-...`), renómbrala o recrea el proyecto para no mezclar entornos ajenos.
 - **Coexistencia de entornos**: `docker-compose.yml` **no** fija `container_name`, así que `staging` y `produccion` pueden correr a la vez en el mismo VPS sin colisionar.
