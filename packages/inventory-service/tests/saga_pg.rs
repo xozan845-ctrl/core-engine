@@ -524,3 +524,47 @@ where
 {
     inventory_service::logs::ejecutar_con_contexto(__core_engine_contexto_pruebas(), futuro).await
 }
+
+#[tokio::test]
+async fn no_debe_descontar_stock_dos_veces_con_entregas_concurrentes() {
+    __core_engine_en_contexto(async {
+        let ctx = preparar().await;
+        crear_item(&ctx.db, ITEM, "SKU-CONCURRENTE", 10, 1000).await;
+        let evento = evento(
+            "order.created",
+            Uuid::new_v4(),
+            json!({
+                "order_id": Uuid::new_v4(),
+                "items": [{"empresa_id": EMPRESA, "sku": "SKU-CONCURRENTE", "cantidad": 3}]
+            }),
+        );
+        let mut bloqueo = ctx.db.pool().begin().await.expect("bloqueo");
+        sqlx::query("LOCK TABLE inventory.item_stock_ubicacion IN ACCESS EXCLUSIVE MODE")
+            .execute(&mut *bloqueo)
+            .await
+            .expect("lock stock");
+        let consumidor = Arc::clone(&ctx.consumidor);
+        let evento_a = evento.clone();
+        let evento_b = evento;
+        let tarea_a = tokio::spawn(async move { consumidor.manejar(evento_a).await });
+        let consumidor = Arc::clone(&ctx.consumidor);
+        let tarea_b = tokio::spawn(async move { consumidor.manejar(evento_b).await });
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        bloqueo.rollback().await.expect("liberar lock");
+        tarea_a.await.expect("join a").expect("primera entrega");
+        tarea_b
+            .await
+            .expect("join b")
+            .expect("segunda entrega idempotente");
+        assert_eq!(
+            stock(&ctx.db).await,
+            7,
+            "la reserva debe aplicarse una sola vez"
+        );
+        assert_eq!(
+            outbox_tipos(&ctx.db).await,
+            vec!["stock.reservado", "stock.updated"]
+        );
+    })
+    .await
+}
