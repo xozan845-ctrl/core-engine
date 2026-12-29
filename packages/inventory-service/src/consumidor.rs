@@ -86,20 +86,13 @@ impl PedidosConsumer {
         if tipo_orden == "cotizacion" {
             let mut tx = self
                 .db
-                .transaccion()
+                .transaccion_servicio()
                 .await
                 .map_err(|error| error.to_string())?;
-            let procesada = if Reservas::esta_procesado_en_transaccion(&mut tx, event_id)
-                .await
-                .map_err(mensaje)?
-            {
-                false
-            } else {
-                Reservas::registrar_procesado_en_transaccion(&mut tx, event_id, tipo_evento)
+            let procesada =
+                Reservas::reclamar_evento_en_transaccion(&mut tx, event_id, tipo_evento)
                     .await
                     .map_err(mensaje)?;
-                true
-            };
             tx.commit().await.map_err(|error| error.to_string())?;
             if procesada {
                 crate::logs::info(
@@ -119,10 +112,10 @@ impl PedidosConsumer {
 
         let mut tx = self
             .db
-            .transaccion()
+            .transaccion_servicio()
             .await
             .map_err(|error| error.to_string())?;
-        if Reservas::esta_procesado_en_transaccion(&mut tx, event_id)
+        if !Reservas::reclamar_evento_en_transaccion(&mut tx, event_id, tipo_evento)
             .await
             .map_err(mensaje)?
         {
@@ -130,7 +123,7 @@ impl PedidosConsumer {
             return Ok(());
         }
 
-        // Stock + eventos + marca de idempotencia comparten UNA transacción:
+        // Stock + eventos + claim de idempotencia comparten UNA transacción:
         // si falla el outbox, el descuento también revierte y el reintento es
         // seguro.
         let reserva = Reservas::reservar_en_transaccion(&mut tx, &order_id, &lineas_valor)
@@ -192,9 +185,6 @@ impl PedidosConsumer {
                 .await
                 .map_err(mensaje)?;
         }
-        Reservas::registrar_procesado_en_transaccion(&mut tx, event_id, tipo_evento)
-            .await
-            .map_err(mensaje)?;
         tx.commit().await.map_err(|error| error.to_string())?;
 
         let fallidos = reserva
@@ -227,10 +217,10 @@ impl PedidosConsumer {
 
         let mut tx = self
             .db
-            .transaccion()
+            .transaccion_servicio()
             .await
             .map_err(|error| error.to_string())?;
-        if Reservas::esta_procesado_en_transaccion(&mut tx, event_id)
+        if !Reservas::reclamar_evento_en_transaccion(&mut tx, event_id, tipo_evento)
             .await
             .map_err(mensaje)?
         {
@@ -243,11 +233,8 @@ impl PedidosConsumer {
             .map_err(mensaje)?;
         if !liberado {
             // La orden no tiene reserva vigente: ya se liberó, la reserva
-            // falló o este evento llegó antes que `order.created`. Marcamos el
-            // evento como procesado para no repetir el intento.
-            Reservas::registrar_procesado_en_transaccion(&mut tx, event_id, tipo_evento)
-                .await
-                .map_err(mensaje)?;
+            // falló o este evento llegó antes que `order.created`. El claim ya
+            // quedó registrado para no repetir el intento.
             tx.commit().await.map_err(|error| error.to_string())?;
             crate::logs::info(
                 "inventory.pedidos",
@@ -294,9 +281,6 @@ impl PedidosConsumer {
                     "items": stock,
                 }),
             )
-            .await
-            .map_err(mensaje)?;
-        Reservas::registrar_procesado_en_transaccion(&mut tx, event_id, tipo_evento)
             .await
             .map_err(mensaje)?;
         tx.commit().await.map_err(|error| error.to_string())?;
