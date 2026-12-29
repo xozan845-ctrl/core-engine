@@ -169,7 +169,11 @@ de marcar `entregada`.
 | `payment.procesado` | Prepara guía(s) y emite `shipment.started` |
 | `order.status.updated` | Si `entregada` → `order.completado` |
 
-Idempotencia por `event_id` en `logistics.eventos_procesados`.
+Idempotencia por `event_id` en `logistics.eventos_procesados` con reclamo
+atómico (`INSERT ... ON CONFLICT DO NOTHING RETURNING`): dos entregas
+concurrentes del mismo evento procesan una sola vez y un fallo libera el claim
+para el reintento. La preparación de la guía usa `ON CONFLICT DO NOTHING` y
+devuelve la fila ganadora ante carreras.
 
 ### Publica
 
@@ -219,6 +223,7 @@ Idempotencia por `event_id` en `logistics.eventos_procesados`.
 | `ENVIO_NO_ENCONTRADO` | Envío de otra empresa o flota |
 | Sin guía tras pagar | `payment.procesado` no consumido o capacidad inactiva |
 | Orden no avanza | Quedan envíos de otras empresas sin estado final |
+| `SERVICIO_NO_DISPONIBLE` al preparar/transicionar | `orders-service` no responde (se propaga 503 en vez de simular orden inexistente) |
 
 ---
 
