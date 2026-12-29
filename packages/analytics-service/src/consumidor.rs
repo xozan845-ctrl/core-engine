@@ -17,6 +17,7 @@ pub const COLA_ORDERS: &str = "analytics.orders";
 pub const COLA_COMISIONES: &str = "analytics.comisiones";
 pub const EVENTO_ORDER_COMPLETADO: &str = "order.completado";
 pub const EVENTO_COMISION_ACREDITADA: &str = "comision.acreditada";
+pub const EVENTO_VENTA_DIRECTA_ACREDITADA: &str = "venta.directa.acreditada";
 pub const EVENTO_DEVOLUCION_RECIBIDA: &str = "devolucion.recibida";
 pub const EVENTO_DEVOLUCION_SOLICITADA: &str = "devolucion.solicitada";
 pub const USUARIO_SISTEMA: &str = "00000000-0000-0000-0000-000000000000";
@@ -39,6 +40,7 @@ impl AnalyticsConsumer {
             tipo,
             EVENTO_ORDER_COMPLETADO
                 | EVENTO_COMISION_ACREDITADA
+                | EVENTO_VENTA_DIRECTA_ACREDITADA
                 | EVENTO_DEVOLUCION_RECIBIDA
                 | EVENTO_DEVOLUCION_SOLICITADA
         ) {
@@ -59,6 +61,7 @@ impl AnalyticsConsumer {
             match tipo {
                 EVENTO_ORDER_COMPLETADO => self.orden_completada(&evento, event_id).await,
                 EVENTO_COMISION_ACREDITADA => self.comision(&evento, event_id).await,
+                EVENTO_VENTA_DIRECTA_ACREDITADA => self.venta_directa(&evento, event_id).await,
                 EVENTO_DEVOLUCION_RECIBIDA => self.devolucion_recibida(&evento, event_id).await,
                 EVENTO_DEVOLUCION_SOLICITADA => self.devolucion_solicitada(&evento, event_id).await,
                 _ => Ok(()),
@@ -181,6 +184,54 @@ impl AnalyticsConsumer {
         .await
         .map_err(error_db)?;
         self.marcar_procesado_tx(&mut tx, event_id, EVENTO_COMISION_ACREDITADA)
+            .await?;
+        tx.commit().await.map_err(error_db)?;
+        Ok(())
+    }
+
+    /// Venta directa de empresa (sin vendedor): se registra la participación
+    /// del empresario en `analytics.comisiones` con comisión de plataforma 0
+    /// para que los reportes no la confundan con ingreso de comisiones.
+    async fn venta_directa(&self, evento: &Value, event_id: &str) -> Result<(), ApiError> {
+        let mut tx = self.db.transaccion().await.map_err(error_db)?;
+        if self.ya_procesado_tx(&mut tx, event_id).await? {
+            tx.commit().await.map_err(error_db)?;
+            return Ok(());
+        }
+        let data = datos(evento)?;
+        let order_id = texto(data, "order_id")?;
+        let linea = data
+            .get("linea_clave")
+            .and_then(Value::as_str)
+            .unwrap_or(&order_id)
+            .to_string();
+        let empresa_id = texto(data, "empresa_id")?;
+        let base_cents = data.get("base_cents").and_then(Value::as_i64).unwrap_or(0);
+        let participacion = data
+            .get("participacion_empresa_cents")
+            .and_then(Value::as_i64)
+            .unwrap_or(0)
+            .max(0);
+        sqlx::query(
+            "INSERT INTO analytics.comisiones
+               (order_id, linea_clave, empresa_id, negocio_id, tienda_id, vendedor_id,
+                comision_cents, monto_vendedor_cents, monto_empresario_cents,
+                participacion_empresa_cents)
+             VALUES ($1::uuid, $2, $3::uuid, $4::uuid, NULL, NULL, 0, 0, $5, $6)
+             ON CONFLICT (order_id, linea_clave) DO UPDATE
+               SET monto_empresario_cents = EXCLUDED.monto_empresario_cents,
+                   participacion_empresa_cents = EXCLUDED.participacion_empresa_cents",
+        )
+        .bind(&order_id)
+        .bind(&linea)
+        .bind(&empresa_id)
+        .bind(data.get("negocio_id").and_then(Value::as_str))
+        .bind(base_cents)
+        .bind(participacion)
+        .execute(&mut *tx)
+        .await
+        .map_err(error_db)?;
+        self.marcar_procesado_tx(&mut tx, event_id, EVENTO_VENTA_DIRECTA_ACREDITADA)
             .await?;
         tx.commit().await.map_err(error_db)?;
         Ok(())
