@@ -99,6 +99,52 @@ impl Envios {
 
     /// Consulta la orden a orders y agrupa las líneas por empresa.
     pub async fn preparar_envios_de_orden(&self, order_id: &str) -> Result<Vec<Envio>, ApiError> {
+        let (orden, montos) = self.grupos_de_orden(order_id).await?;
+        let mut envios = Vec::with_capacity(montos.len());
+        for ((empresa, negocio), monto) in montos {
+            envios.push(
+                self.preparar_envio(
+                    order_id,
+                    &empresa,
+                    negocio.as_deref(),
+                    monto,
+                    orden.parte_id.as_deref(),
+                )
+                .await?,
+            );
+        }
+        Ok(envios)
+    }
+
+    /// Variante del consumidor: crea los envíos y sus asignaciones dentro de la
+    /// transacción que ya reclamó el `event_id` (R-DI-4).
+    pub async fn preparar_envios_de_orden_en_tx(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        order_id: &str,
+    ) -> Result<Vec<Envio>, ApiError> {
+        let (orden, montos) = self.grupos_de_orden(order_id).await?;
+        let mut envios = Vec::with_capacity(montos.len());
+        for ((empresa, negocio), monto) in montos {
+            envios.push(
+                self.preparar_envio_en_tx(
+                    tx,
+                    order_id,
+                    &empresa,
+                    negocio.as_deref(),
+                    monto,
+                    orden.parte_id.as_deref(),
+                )
+                .await?,
+            );
+        }
+        Ok(envios)
+    }
+
+    async fn grupos_de_orden(
+        &self,
+        order_id: &str,
+    ) -> Result<(OrdenExterna, Vec<((String, Option<String>), i64)>), ApiError> {
         let orden = self.consultar_orden(order_id).await?;
         let Some(orden) = orden else {
             return Err(ApiError::dominio(
@@ -137,21 +183,106 @@ impl Envios {
                 None => montos.push((clave, subtotal)),
             }
         }
+        Ok((orden, montos))
+    }
 
-        let mut envios = Vec::with_capacity(montos.len());
-        for ((empresa, negocio), monto) in montos {
-            envios.push(
-                self.preparar_envio(
-                    order_id,
-                    &empresa,
-                    negocio.as_deref(),
-                    monto,
-                    orden.parte_id.as_deref(),
+    /// Prepara un envío dentro de la transacción del consumidor, sin abrir
+    /// conexiones adicionales del pool.
+    async fn preparar_envio_en_tx(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        order_id: &str,
+        empresa_id: &str,
+        negocio_id: Option<&str>,
+        monto_cents: i64,
+        parte_id: Option<&str>,
+    ) -> Result<Envio, ApiError> {
+        let order_uuid = parsear_uuid(order_id)?;
+        let empresa_uuid = parsear_uuid(empresa_id)?;
+        let negocio_uuid = negocio_id.map(parsear_uuid).transpose()?;
+
+        let existente = sqlx::query(
+            "SELECT * FROM logistics.envios
+              WHERE order_id = $1 AND empresa_id = $2
+                AND negocio_id IS NOT DISTINCT FROM $3",
+        )
+        .bind(order_uuid)
+        .bind(empresa_uuid)
+        .bind(negocio_uuid)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(error_db)?;
+
+        if let Some(fila) = existente {
+            let envio = fila_envio(&fila)?;
+            if let (Some(tipo), Some(tenant)) = (
+                envio.proveedor_tipo.as_deref(),
+                envio.proveedor_tenant_id.as_deref(),
+            ) {
+                self.registrar_asignacion_en_tx(
+                    tx,
+                    &envio.id,
+                    None,
+                    tipo,
+                    tenant,
+                    "automatica",
+                    None,
                 )
-                .await?,
-            );
+                .await?;
+            }
+            return Ok(envio);
         }
-        Ok(envios)
+
+        let guia = generar_guia();
+        let proveedor = self.proveedor_de_empresa(empresa_id, negocio_id).await?;
+        let parte_uuid = match parte_id {
+            Some(valor) => Some(parsear_uuid(valor)?),
+            None => None,
+        };
+
+        let fila = sqlx::query(
+            "INSERT INTO logistics.envios
+                (id, guia, order_id, empresa_id, negocio_id, parte_id, proveedor_tipo,
+                 proveedor_tenant_id, monto_cents, estado)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'en_preparacion') RETURNING *",
+        )
+        .bind(Uuid::new_v4())
+        .bind(&guia)
+        .bind(order_uuid)
+        .bind(empresa_uuid)
+        .bind(negocio_uuid)
+        .bind(parte_uuid)
+        .bind(proveedor.tipo.as_deref())
+        .bind(
+            proveedor
+                .tenant_id
+                .as_deref()
+                .map(parsear_uuid)
+                .transpose()?,
+        )
+        .bind(monto_cents)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(error_db)?
+        .ok_or_else(|| ApiError::dominio("ENVIO_FALLIDO", "No se pudo preparar el envio."))?;
+
+        let envio = fila_envio(&fila)?;
+        if let (Some(tipo), Some(tenant)) = (
+            envio.proveedor_tipo.as_deref(),
+            envio.proveedor_tenant_id.as_deref(),
+        ) {
+            self.registrar_asignacion_en_tx(tx, &envio.id, None, tipo, tenant, "automatica", None)
+                .await?;
+        }
+        logs::info(
+            "envios",
+            crate::campos! {
+                "msg": "Guia de despacho generada",
+                "order_id": order_id,
+                "guia": envio.guia,
+            },
+        );
+        Ok(envio)
     }
 
     /// Deriva la flota de las capacidades activas de la empresa/negocio.
@@ -270,6 +401,32 @@ impl Envios {
         origen: &str,
         actor_usuario_id: Option<&str>,
     ) -> Result<(), ApiError> {
+        let mut tx = self.db.transaccion().await.map_err(error_db)?;
+        self.registrar_asignacion_en_tx(
+            &mut tx,
+            envio_id,
+            anterior,
+            nuevo,
+            proveedor_tenant_id,
+            origen,
+            actor_usuario_id,
+        )
+        .await?;
+        tx.commit().await.map_err(error_db)?;
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn registrar_asignacion_en_tx(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        envio_id: &str,
+        anterior: Option<&str>,
+        nuevo: &str,
+        proveedor_tenant_id: &str,
+        origen: &str,
+        actor_usuario_id: Option<&str>,
+    ) -> Result<(), ApiError> {
         let sql = format!(
             "INSERT INTO logistics.asignaciones_envio
                 (envio_id, proveedor_tipo_anterior, proveedor_tipo_nuevo,
@@ -286,8 +443,6 @@ impl Envios {
             Some(valor) => Some(parsear_uuid(valor)?),
             None => None,
         };
-        let mut __rls_tx_5 = self.db.transaccion().await.map_err(error_db)?;
-
         sqlx::query(&sql)
             .bind(parsear_uuid(envio_id)?)
             .bind(anterior)
@@ -295,10 +450,9 @@ impl Envios {
             .bind(parsear_uuid(proveedor_tenant_id)?)
             .bind(origen)
             .bind(actor)
-            .execute(&mut *__rls_tx_5)
+            .execute(&mut **tx)
             .await
             .map_err(error_db)?;
-        __rls_tx_5.commit().await.map_err(error_db)?;
         Ok(())
     }
 }
