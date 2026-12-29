@@ -5,6 +5,8 @@
 - **Ámbito**: `identity-service` (HTTP público e interno, PostgreSQL/RLS,
   JWT HS256, sesiones, usuarios, empresas, personales, packs, extensiones,
   partes, registros, API keys, correo de restablecimiento, seed y métricas)
+- **Nota (ADR-0069):** `participacion_porcentaje` fue retirado del JWT, de
+  usuarios, asignaciones e invitaciones.
 - **Referencias**: [ADR-0002](./0002-envelope-y-desacoplamiento.md),
   [ADR-0003](./0003-notificaciones-correo.md),
   [ADR-0004](./0004-scheduling-service-en-rust.md),
