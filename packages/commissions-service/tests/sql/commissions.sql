@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS commissions.comisiones (
   monto_vendedor_cents     integer NOT NULL,
   monto_empresario_cents   integer,
   participacion_empresa_cents integer NOT NULL DEFAULT 0,
-  participacion_porcentaje integer CHECK (participacion_porcentaje BETWEEN 0 AND 100),
+  participacion_empresa_porcentaje integer,
   cantidad                 integer NOT NULL DEFAULT 1,
   estado                   text NOT NULL DEFAULT 'acreditada'
                              CHECK (estado IN ('acreditada', 'liquidada', 'compensada')),

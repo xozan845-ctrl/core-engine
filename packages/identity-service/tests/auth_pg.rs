@@ -583,7 +583,6 @@ async fn debe_seleccionar_y_cambiar_la_region_tributaria_del_tenant() {
             nombre: None,
             tenant_id: None,
             personal_id: None,
-            participacion_porcentaje: None,
             rol_empresa_id: None,
             negocio_id: None,
             tienda_id: None,

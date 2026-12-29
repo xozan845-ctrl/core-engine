@@ -15,13 +15,29 @@ pub mod publico;
 pub use publico::{a_oferta_publica, OfertaPublica};
 
 pub const PORCENTAJE_PRECIO_MINIMO_REVENTA: i64 = 15;
+pub const PARTICIPACION_EMPRESA_PORCENTAJE_MIN: i64 = 7;
+pub const PARTICIPACION_EMPRESA_PORCENTAJE_MAX: i64 = 35;
 const URL_IMAGEN_PUBLICA: &str = "/api/v2/storage/public/objetos";
 
 const COLUMNAS_OFERTA: &str = "o.id, o.tienda_id, t.vendedor_id, t.empresa_id, t.negocio_id,
-  t.participacion_porcentaje, o.item_type, o.item_id, o.sku,
+  o.item_type, o.item_id, o.sku,
   o.producto_nombre, o.atributos, o.imagen_objeto_id,
-  o.precio_base_cents, o.precio_venta_cents, o.stock, o.estado, o.moneda,
-  o.creado_en";
+  o.precio_base_cents, o.precio_venta_cents, o.participacion_empresa_porcentaje,
+  o.stock, o.estado, o.moneda, o.creado_en";
+
+pub fn validar_participacion_empresa(valor: Option<i64>) -> Result<Option<i64>, ApiError> {
+    if let Some(porcentaje) = valor {
+        if !(PARTICIPACION_EMPRESA_PORCENTAJE_MIN..=PARTICIPACION_EMPRESA_PORCENTAJE_MAX)
+            .contains(&porcentaje)
+        {
+            return Err(ApiError::dominio(
+                "PARTICIPACION_EMPRESA_INVALIDA",
+                "La participacion empresarial debe estar entre 7 y 35 %.",
+            ));
+        }
+    }
+    Ok(valor)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Money {
@@ -202,14 +218,6 @@ pub fn serializar(fila: &Value) -> Result<Value, ApiError> {
             fila.get("negocio_id").cloned().unwrap_or(Value::Null),
         );
     }
-    if fila.get("participacion_porcentaje").is_some() {
-        objeto.insert(
-            "participacion_porcentaje".into(),
-            fila.get("participacion_porcentaje")
-                .cloned()
-                .unwrap_or(Value::Null),
-        );
-    }
     objeto.insert("item_type".into(), Value::String(texto(fila, "item_type")));
     objeto.insert("item_id".into(), Value::String(texto(fila, "item_id")));
     objeto.insert("sku".into(), Value::String(texto(fila, "sku")));
@@ -239,6 +247,12 @@ pub fn serializar(fila: &Value) -> Result<Value, ApiError> {
     objeto.insert(
         "precio_venta".into(),
         Value::String(Money::desde_centavos(entero(fila, "precio_venta_cents"))?.string()),
+    );
+    objeto.insert(
+        "participacion_empresa_porcentaje".into(),
+        fila.get("participacion_empresa_porcentaje")
+            .cloned()
+            .unwrap_or(Value::Null),
     );
     objeto.insert(
         "stock".into(),
@@ -428,7 +442,10 @@ impl Ofertas {
         item_id: &str,
         precio_venta_valor: Option<&str>,
         moneda_valor: &str,
+        participacion_empresa_porcentaje: Option<i64>,
     ) -> Result<Value, ApiError> {
+        let participacion_empresa_porcentaje =
+            validar_participacion_empresa(participacion_empresa_porcentaje)?;
         let moneda = moneda_valor.trim().to_uppercase();
         if moneda.len() != 3 || !moneda.chars().all(|caracter| caracter.is_ascii_uppercase()) {
             return Err(ApiError::dominio(
@@ -465,6 +482,7 @@ impl Ofertas {
             item_id,
             precio_venta,
             &moneda,
+            participacion_empresa_porcentaje,
         )
         .await
     }
@@ -509,6 +527,7 @@ impl Ofertas {
             item_id,
             None,
             "NIO",
+            None,
         )
         .await
     }
@@ -520,6 +539,7 @@ impl Ofertas {
         item_id: &str,
         precio_venta_solicitado: Option<Money>,
         moneda: &str,
+        participacion_empresa_porcentaje: Option<i64>,
     ) -> Result<Value, ApiError> {
         let Some(item) = self.catalogo.item(item_id).await else {
             return Err(ApiError::no_encontrado("Item", item_id));
@@ -573,8 +593,8 @@ impl Ofertas {
             "INSERT INTO stores.ofertas
                (id, tienda_id, item_type, item_id, sku,
                 producto_nombre, atributos, imagen_objeto_id, precio_base_cents,
-                precio_venta_cents, stock, estado, moneda)
-             VALUES ($1, $2::uuid, $3, $4::uuid, $5, $6, $7::jsonb, NULL, $8::int, $9::int, $10::int, 'activa', $11)
+                precio_venta_cents, participacion_empresa_porcentaje, stock, estado, moneda)
+             VALUES ($1, $2::uuid, $3, $4::uuid, $5, $6, $7::jsonb, NULL, $8::int, $9::int, $10, $11::int, 'activa', $12)
              RETURNING id",
         )
         .bind(id)
@@ -586,6 +606,7 @@ impl Ofertas {
         .bind(atributos.to_string())
         .bind(precio_base.centavos)
         .bind(precio_venta.centavos)
+        .bind(participacion_empresa_porcentaje)
         .bind(if item.track_inventory {
             item.stock
         } else {
@@ -619,12 +640,14 @@ impl Ofertas {
             .ok_or_else(|| ApiError::dominio("OFERTA_FALLIDA", "No se pudo leer la oferta creada."))
     }
 
-    /// Cambio del precio de reventa; afecta solo a compras nuevas.
+    /// Cambio del precio de reventa y/o de la participación empresarial;
+    /// afecta solo a compras nuevas.
     pub async fn cambiar_precio(
         &self,
         oferta_id: &str,
         vendedor_id: &str,
         precio_venta_valor: &str,
+        participacion_empresa_porcentaje: Option<Option<i64>>,
     ) -> Result<Value, ApiError> {
         let precio_solicitado = Money::parsear(precio_venta_valor)?;
         let mut tx = self.db.transaccion().await.map_err(crate::db::interno)?;
@@ -649,12 +672,23 @@ impl Ofertas {
         let oferta = fila_a_json(&fila).map_err(crate::db::interno)?;
         let base = Money::desde_centavos(entero(&oferta, "precio_base_cents"))?;
         let nuevo = base.validar_precio_reventa(precio_solicitado)?;
+        let nueva_participacion = match participacion_empresa_porcentaje {
+            Some(valor) => valor,
+            None => oferta
+                .get("participacion_empresa_porcentaje")
+                .and_then(Value::as_i64),
+        };
+        let nueva_participacion = validar_participacion_empresa(nueva_participacion)?;
         let actualizado = sqlx::query(
-            "UPDATE stores.ofertas SET precio_venta_cents = $2::int WHERE id = $1::uuid
+            "UPDATE stores.ofertas
+                SET precio_venta_cents = $2::int,
+                    participacion_empresa_porcentaje = $3
+              WHERE id = $1::uuid
              RETURNING id",
         )
         .bind(oferta_id)
         .bind(nuevo.centavos)
+        .bind(nueva_participacion)
         .fetch_optional(&mut *tx)
         .await
         .map_err(crate::db::interno)?;
@@ -677,6 +711,10 @@ impl Ofertas {
         let mut actualizada = oferta;
         if let Some(objeto) = actualizada.as_object_mut() {
             objeto.insert("precio_venta_cents".into(), Value::from(nuevo.centavos));
+            objeto.insert(
+                "participacion_empresa_porcentaje".into(),
+                nueva_participacion.map(Value::from).unwrap_or(Value::Null),
+            );
         }
         serializar(&actualizada)
     }
@@ -855,7 +893,7 @@ mod tests {
             "tienda_id": "t-1",
             "vendedor_id": "u-1",
             "empresa_id": "e-1",
-            "participacion_porcentaje": 10,
+            "participacion_empresa_porcentaje": 15,
             "item_type": "producto",
             "item_id": "i-1",
             "sku": "SKU-1",
@@ -872,6 +910,7 @@ mod tests {
         let oferta = serializar(&fila).expect("oferta");
         assert_eq!(oferta["precio_base"], "1150.00");
         assert_eq!(oferta["precio_venta"], "1322.50");
+        assert_eq!(oferta["participacion_empresa_porcentaje"], 15);
         assert_eq!(oferta["imagen_url"], Value::Null);
         assert_eq!(oferta["moneda"], "NIO");
         assert_eq!(oferta["atributos"]["tamano"], "1kg");
@@ -901,7 +940,6 @@ mod tests {
         });
         let oferta = serializar(&fila).expect("oferta");
         assert!(oferta.get("empresa_id").is_none());
-        assert!(oferta.get("participacion_porcentaje").is_none());
         assert_eq!(oferta["moneda"], "NIO");
     }
 }

@@ -60,7 +60,6 @@ test('proyecta tipo de orden y fulfillment por línea sin romper compras legacy'
       vendedor_id: vendedorId,
       tienda_id: tiendaId,
       empresa_id: randomUUID(),
-      participacion_porcentaje: 25,
       fulfillment: 'onsite',
     }],
     total_cents: 250000,

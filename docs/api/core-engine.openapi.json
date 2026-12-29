@@ -29016,7 +29016,7 @@
             "bearer": []
           }
         ],
-        "summary": "Publicar un producto con margen (vendedor)",
+        "summary": "Publicar un producto con precio de reventa y participación empresarial opcional (vendedor)",
         "tags": [
           "Tiendas"
         ]
@@ -29074,7 +29074,7 @@
             "bearer": []
           }
         ],
-        "summary": "Cambiar el margen de una oferta (vendedor)",
+        "summary": "Cambiar el precio de reventa o la participación empresarial de una oferta (vendedor)",
         "tags": [
           "Tiendas"
         ]
@@ -30068,8 +30068,8 @@
           },
           "comisiones_pendientes": {
             "type": "string",
-            "description": "Comisiones pendientes en córdobas",
-            "example": "126.00"
+            "description": "Monto pendiente para la empresa en córdobas (precio base + participación)",
+            "example": "1010.50"
           },
           "liquidaciones": {
             "description": "Liquidaciones de la empresa",
@@ -30104,7 +30104,7 @@
           "comisiones_pendientes": {
             "type": "string",
             "description": "Comisiones pendientes en córdobas",
-            "example": "138.00"
+            "example": "121.50"
           },
           "liquidaciones": {
             "description": "Liquidaciones del vendedor",
@@ -30147,7 +30147,7 @@
           "monto_cents": {
             "type": "number",
             "description": "Monto liquidado en centavos",
-            "example": 13800
+            "example": 12150
           },
           "estado": {
             "type": "string",
@@ -30166,7 +30166,7 @@
           "monto": {
             "type": "string",
             "description": "Monto liquidado en córdobas con dos decimales",
-            "example": "138.00"
+            "example": "121.50"
           }
         },
         "required": [
@@ -30322,7 +30322,7 @@
           "monto_cents": {
             "type": "number",
             "description": "Monto liquidado en centavos",
-            "example": 13800
+            "example": 12150
           },
           "estado": {
             "type": "string",
@@ -30468,13 +30468,18 @@
           },
           "comision": {
             "type": "string",
-            "description": "Comisión total en córdobas con dos decimales",
-            "example": "138.00"
+            "description": "Comisión de plataforma (12 % del margen de reventa) en córdobas con dos decimales",
+            "example": "18.00"
           },
           "monto_empresario": {
             "type": "string",
-            "description": "Monto neto para la empresa",
-            "example": "126.00"
+            "description": "Precio base más participación empresarial, en córdobas con dos decimales",
+            "example": "1000.00"
+          },
+          "participacion_empresa": {
+            "type": "string",
+            "description": "Participación empresarial del margen de reventa en córdobas con dos decimales",
+            "example": "10.50"
           },
           "estado": {
             "type": "string",
@@ -30492,6 +30497,7 @@
           "venta",
           "comision",
           "monto_empresario",
+          "participacion_empresa",
           "estado",
           "fecha"
         ]
@@ -30511,13 +30517,13 @@
           },
           "comision": {
             "type": "string",
-            "description": "Comisión en córdobas con dos decimales",
-            "example": "138.00"
+            "description": "Comisión de plataforma (12 % del margen de reventa) en córdobas con dos decimales",
+            "example": "18.00"
           },
           "monto_vendedor": {
             "type": "string",
             "description": "Monto neto para el vendedor",
-            "example": "1012.00"
+            "example": "121.50"
           },
           "estado": {
             "type": "string",
@@ -37529,12 +37535,6 @@
           "metadata": {
             "type": "object",
             "additionalProperties": true
-          },
-          "participacion_porcentaje": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 100,
-            "description": "Porcentaje de participación sobre ventas; aplica a roles de vendedor"
           }
         },
         "required": [
@@ -38095,12 +38095,6 @@
           "metadata": {
             "type": "object",
             "additionalProperties": true
-          },
-          "participacion_porcentaje": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 100,
-            "description": "Porcentaje de participación sobre ventas que recibirá la persona al aceptar"
           }
         },
         "required": [
@@ -38519,18 +38513,12 @@
           "contrasena": {
             "type": "string",
             "minLength": 8
-          },
-          "participacion_porcentaje": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 100
           }
         },
         "required": [
           "nombre",
           "correo",
-          "contrasena",
-          "participacion_porcentaje"
+          "contrasena"
         ]
       },
       "DireccionResponseDto": {
@@ -40489,19 +40477,13 @@
             "enum": [
               "vendedor"
             ]
-          },
-          "participacion_porcentaje": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 100
           }
         },
         "required": [
           "id",
           "nombre",
           "correo",
-          "rol",
-          "participacion_porcentaje"
+          "rol"
         ]
       },
       "VerticalOperacionResponseDto": {
@@ -40775,12 +40757,6 @@
             "format": "uuid",
             "nullable": true
           },
-          "participacion_porcentaje": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 100,
-            "nullable": true
-          },
           "estado": {
             "type": "string",
             "enum": [
@@ -40819,12 +40795,6 @@
           "puesto_id": {
             "type": "string",
             "format": "uuid",
-            "nullable": true
-          },
-          "participacion_porcentaje": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 100,
             "nullable": true
           }
         }
@@ -46463,9 +46433,19 @@
             "description": "Precio unitario de venta en centavos",
             "example": 115000
           },
+          "precio_base_unitario_cents": {
+            "type": "integer",
+            "description": "Precio base unitario del principal en centavos",
+            "example": 100000
+          },
           "descuento_cents": {
             "type": "number",
             "description": "Descuento aplicado por promoción en centavos",
+            "example": 0
+          },
+          "descuento_cupon_cents": {
+            "type": "integer",
+            "description": "Descuento de cupón asignado a la línea en centavos",
             "example": 0
           },
           "impuesto_cents": {
@@ -46475,6 +46455,11 @@
           "tasa_impuesto_bps": {
             "type": "integer",
             "description": "Tasa de IVA en puntos base (1500 = 15 %)"
+          },
+          "impuesto_codigo": {
+            "type": "string",
+            "description": "Código de tasa fiscal aplicado a la línea",
+            "nullable": true
           },
           "total_linea_cents": {
             "type": "integer",
@@ -46497,11 +46482,26 @@
             "description": "Id de la tienda",
             "format": "uuid"
           },
+          "empresa_id": {
+            "type": "string",
+            "description": "Id de la empresa propietaria",
+            "format": "uuid"
+          },
           "negocio_id": {
             "type": "string",
             "description": "Negocio de la tienda",
             "format": "uuid",
             "nullable": true
+          },
+          "participacion_empresa_bps": {
+            "type": "integer",
+            "description": "Participación efectiva del principal sobre el margen en puntos base (700–3500 = 7–35 %)",
+            "example": 700
+          },
+          "participacion_empresa_cents": {
+            "type": "integer",
+            "description": "Monto congelado de participación empresarial de la línea en centavos",
+            "example": 1050
           },
           "comision": {
             "type": "boolean",
@@ -46657,8 +46657,8 @@
           },
           "comision_cents": {
             "type": "number",
-            "description": "Comisión en centavos",
-            "example": 27600
+            "description": "Comisión de plataforma sobre el margen de reventa, en centavos",
+            "example": 3600
           },
           "moneda": {
             "type": "string",
@@ -48492,16 +48492,23 @@
       "CambiarMargenRequestDto": {
         "type": "object",
         "properties": {
-          "margen": {
-            "type": "number",
-            "description": "Nuevo margen en enteros (0 a 90)",
-            "minimum": 0,
-            "maximum": 90,
-            "example": 20
+          "precio_venta": {
+            "type": "string",
+            "description": "Nuevo precio de reventa en córdobas con dos decimales",
+            "minLength": 1,
+            "maxLength": 32,
+            "example": "1150.00"
+          },
+          "participacion_empresa_porcentaje": {
+            "type": "integer",
+            "description": "Override opcional de participación empresarial (7–35 %); null = automático por rotación",
+            "minimum": 7,
+            "maximum": 35,
+            "nullable": true
           }
         },
         "required": [
-          "margen"
+          "precio_venta"
         ]
       },
       "CrearTiendaRequestDto": {
@@ -48646,12 +48653,6 @@
             "format": "uuid",
             "nullable": true
           },
-          "participacion_porcentaje": {
-            "type": "number",
-            "description": "Participación congelable del vendedor",
-            "minimum": 0,
-            "maximum": 100
-          },
           "item_type": {
             "type": "string",
             "description": "Tipo del item publicado",
@@ -48691,11 +48692,6 @@
             "description": "URL pública de la imagen principal",
             "nullable": true
           },
-          "margen": {
-            "type": "number",
-            "description": "Margen aplicado (0–90)",
-            "example": 15
-          },
           "precio_base": {
             "type": "string",
             "description": "Precio base en córdobas con dos decimales",
@@ -48725,6 +48721,13 @@
             "type": "string",
             "description": "Fecha de creación (ISO 8601 UTC)",
             "format": "date-time"
+          },
+          "participacion_empresa_porcentaje": {
+            "type": "integer",
+            "description": "Override manual de participación empresarial (7–35 %); null = automático por rotación",
+            "minimum": 7,
+            "maximum": 35,
+            "nullable": true
           }
         },
         "required": [
@@ -48732,18 +48735,17 @@
           "tienda_id",
           "vendedor_id",
           "empresa_id",
-          "participacion_porcentaje",
           "item_type",
           "item_id",
           "sku",
           "producto_nombre",
-          "margen",
           "precio_base",
           "precio_venta",
           "moneda",
           "stock",
           "estado",
-          "creado_en"
+          "creado_en",
+          "participacion_empresa_porcentaje"
         ]
       },
       "PaginaOfertasResponseDto": {
@@ -48850,22 +48852,28 @@
             "description": "Id del item unificado a publicar",
             "format": "uuid"
           },
-          "margen": {
-            "type": "number",
-            "description": "Margen en enteros (15 = 15 %). RN-01: 0 a 90",
-            "minimum": 0,
-            "maximum": 90,
-            "example": 15
+          "precio_venta": {
+            "type": "string",
+            "description": "Precio de reventa en córdobas con dos decimales; si se omite se usa el mínimo del 115 % del precio base",
+            "minLength": 1,
+            "maxLength": 32,
+            "example": "1150.00"
           },
           "moneda": {
             "type": "string",
             "default": "NIO",
             "description": "Moneda ISO de la oferta"
+          },
+          "participacion_empresa_porcentaje": {
+            "type": "integer",
+            "description": "Override opcional de participación empresarial (7–35 %); null = automático por rotación",
+            "minimum": 7,
+            "maximum": 35,
+            "nullable": true
           }
         },
         "required": [
-          "item_id",
-          "margen"
+          "item_id"
         ]
       },
       "RedSocialRequestDto": {
@@ -49332,12 +49340,6 @@
             "type": "string",
             "description": "Usuario propietario operativo",
             "format": "uuid"
-          },
-          "participacion_porcentaje": {
-            "type": "number",
-            "nullable": true,
-            "minimum": 0,
-            "maximum": 100
           },
           "vendedor_id": {
             "type": "string",

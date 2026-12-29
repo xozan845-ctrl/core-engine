@@ -14,8 +14,6 @@ pub struct Tienda {
     pub empresa_id: String,
     #[serde(default)]
     pub vendedor_id: Option<String>,
-    #[serde(default)]
-    pub participacion_porcentaje: Option<i64>,
 }
 
 #[derive(Debug, Clone)]

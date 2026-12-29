@@ -188,7 +188,7 @@ impl VentasPort for Ventas {
         let comisiones = sqlx::query(
             "SELECT id, order_id, linea_clave, empresa_id, negocio_id, tienda_id, vendedor_id, venta_cents,
                     comision_cents, monto_vendedor_cents, monto_empresario_cents,
-                    participacion_empresa_cents, participacion_porcentaje, estado, creado_en
+                    participacion_empresa_cents, participacion_empresa_porcentaje, estado, creado_en
              FROM commissions.comisiones WHERE empresa_id = $1
                AND ($2::uuid IS NULL OR negocio_id = $2::uuid)
              ORDER BY creado_en DESC LIMIT 200",
@@ -293,7 +293,7 @@ mod tests {
             monto_vendedor_cents: vendedor,
             monto_empresario_cents: Some(empresario),
             participacion_empresa_cents: 1_234,
-            participacion_porcentaje: Some(60),
+            participacion_empresa_porcentaje: Some(7),
             estado: estado.into(),
             creado_en: "2026-09-10T00:00:00.000Z".into(),
         }

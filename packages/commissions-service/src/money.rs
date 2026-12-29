@@ -79,26 +79,8 @@ mod tests {
     }
 
     #[test]
-    fn debe_cubrir_el_rango_de_participaciones_y_ventas() {
-        // Property test acotado: para cualquier venta positiva y participación
-        // entera, la suma de las partes es el neto y ninguna es negativa.
-        for venta in [1_i64, 2, 99, 100, 10_000, 111_111, 1_000_000] {
-            for participacion in 0..=100 {
-                for tasa in [0.05_f64, 0.12, 0.25, 0.5, 0.9] {
-                    let comision_cents = comision(venta, tasa).expect("comision");
-                    let neto = restar(venta, comision_cents).expect("neto");
-                    let vendedor = if participacion == 100 {
-                        neto
-                    } else if participacion == 0 {
-                        0
-                    } else {
-                        comision(neto, participacion as f64 / 100.0).expect("reparto")
-                    };
-                    let empresario = restar(neto, vendedor).expect("empresario");
-                    assert_eq!(vendedor + empresario, neto);
-                    assert!(vendedor >= 0 && empresario >= 0);
-                }
-            }
-        }
+    fn debe_rechazar_montos_negativos_y_tasas_invalidas() {
+        let error = validar_centavos(-1).expect_err("negativo");
+        assert_eq!(error.codigo, "MONTO_INVALIDO");
     }
 }

@@ -178,8 +178,11 @@ Validaciones en orden:
 4. Cada línea: oferta activa, cantidad 1–99, stock suficiente. Si la línea
    trae `ubicacion_id`, el stock se valida contra esa bodega/sucursal
    (ADR-0024); sin ella se usa el total de la empresa.
-5. Precio: base + margen de la oferta; comisión `total × COMMISSION_RATE`
-   (RN-04; `0` desactiva la comisión). Las promociones vigentes de pricing se
+5. Precio: base + margen de la oferta; comisión `margen × COMMISSION_RATE`
+   (RN-04; `0` desactiva la comisión). La participación empresarial se calcula
+   sobre el margen (7–35 %, override de la oferta o automática por rotación de
+   los últimos 30 días: 0–7 → 7 %, 8–16 → 14 %, 17–30 → 22 % y más de 30 → 35 %,
+   ADR-0069). Las promociones vigentes de pricing se
    aplican como descuento por línea sobre el precio final (ADR-0025). Si la
    orden trae `cupon_codigo`, pricing valida y canjea el cupón sobre el total
    (ADR-0028). El modelo `venta_directa` del pack desactiva la comisión por

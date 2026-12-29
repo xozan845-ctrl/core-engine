@@ -42,8 +42,6 @@ CREATE TABLE IF NOT EXISTS analytics.comisiones (
   comision_cents           bigint NOT NULL,
   monto_vendedor_cents     bigint NOT NULL DEFAULT 0,
   monto_empresario_cents   bigint NOT NULL DEFAULT 0,
-  participacion_empresa_cents bigint NOT NULL DEFAULT 0,
-  participacion_porcentaje integer,
   tipo                     text NOT NULL DEFAULT 'comision',
   creado_en                timestamptz NOT NULL DEFAULT NOW(),
   UNIQUE (order_id, linea_clave)

@@ -181,7 +181,6 @@ resuelve el secreto por `kid` y rechaza los desconocidos.
 | `nombre` | Nombre visible |
 | `tenant_id` | Empresa activa |
 | `personal_id` | Ficha de personal |
-| `participacion_porcentaje` | Participación del vendedor |
 | `rol_empresa_id` | Rol configurable dentro de la empresa |
 | `negocio_id` | Negocio activo |
 | `permisos` | Lista de permisos JSON (`ordenes.leer`, …) |
@@ -254,8 +253,7 @@ resuelve el secreto por `kid` y rechaza los desconocidos.
 - `POST /empresas/{id}/eliminacion/purgar` (solo `super_admin`) funciona cuando
   venció la retención: anonimiza la identidad del tenant, conserva filas ancla
   para no romper referencias y marca la solicitud como `purgada`.
-- `POST /empresas/{id}/vendedores` crea un vendedor con participación
-  predeterminada (regla RN-04).
+- `POST /empresas/{id}/vendedores` crea un vendedor en la empresa.
 
 ### Negocio
 
@@ -355,7 +353,7 @@ resuelve el secreto por `kid` y rechaza los desconocidos.
   /empresas/{id}/puestos` y `PATCH/DELETE /empresas/{id}/puestos/{puestoId}`
   (un puesto en uso debe desactivarse en lugar de borrarse).
 - **Asignaciones** (`asignaciones_personal`): un miembro se asigna a un rol,
-  tienda/puesto y `participacion_porcentaje`; `GET/POST
+  tienda y puesto; `GET/POST
   /empresas/{id}/asignaciones-personal`,
   `PATCH/DELETE /empresas/{id}/asignaciones-personal/{asignacionId}`. El
   `DELETE` finaliza la asignación conservando el historial. No se modifica ni
@@ -365,8 +363,8 @@ resuelve el secreto por `kid` y rechaza los desconocidos.
   `PATCH/DELETE /empresas/{id}/invitaciones/personal/{invitacionId}` (editar o
   borrar del historial solo fuera de pendientes), revocación y consumo por
   `GET/POST /api/v2/incorporaciones/{token}[/aceptar]`.
-- Aceptar una incorporación crea cuenta, membresía y sesión, propaga la
-  participación y valida la tienda contra `stores-service`.
+- Aceptar una incorporación crea cuenta, membresía y sesión, y valida la tienda
+  contra `stores-service`.
 - Permisos frecuentes: `personal.leer`, `personal.gestionar`,
   `capacidades.leer`, `capacidades.gestionar`, `ordenes.leer`,
   `catalogo.leer`, etc. Un rol de negocio puede administrar su negocio aunque

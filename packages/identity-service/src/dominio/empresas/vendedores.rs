@@ -18,7 +18,6 @@ impl Empresas {
                 correo: datos.correo,
                 contrasena: datos.contrasena,
                 empresa_id: empresa_id.to_string(),
-                participacion_porcentaje: datos.participacion_porcentaje,
             })
             .await?;
         serde_json::to_value(usuario).map_err(|_| ApiError::interno())

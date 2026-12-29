@@ -25,7 +25,7 @@ const MAX_INTENTOS_LOGIN: i32 = 5;
 const BLOQUEO_LOGIN_MINUTOS: i64 = 15;
 
 const COLUMNAS: &str = "u.id, u.nombre, u.correo, u.telefono, u.rol, u.tenant_id, u.personal_id,
-       u.participacion_porcentaje, u.avatar_objeto_id, u.creado_en,
+       u.avatar_objeto_id, u.creado_en,
         (SELECT a.rol_empresa_id FROM identity.asignaciones_personal a
           WHERE a.usuario_id = u.id AND a.empresa_id = u.tenant_id AND a.estado = 'activa'
           ORDER BY a.creado_en DESC LIMIT 1) AS rol_empresa_id,
@@ -63,8 +63,6 @@ pub struct Usuario {
     pub tenant_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub personal_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub participacion_porcentaje: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rol_empresa_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -893,7 +891,6 @@ fn sanear(fila: &PgRow) -> Result<Usuario, sqlx::Error> {
                 .collect()
         })
         .unwrap_or_default();
-    let participacion: Option<i32> = fila.try_get("participacion_porcentaje")?;
     let creado_en: DateTime<Utc> = fila.try_get("creado_en")?;
     let avatar_texto = avatar_objeto_id.map(|valor| valor.to_string());
     Ok(Usuario {
@@ -904,7 +901,6 @@ fn sanear(fila: &PgRow) -> Result<Usuario, sqlx::Error> {
         rol: fila.try_get("rol")?,
         tenant_id: tenant_id.map(|valor| valor.to_string()),
         personal_id: personal_id.map(|valor| valor.to_string()),
-        participacion_porcentaje: participacion.map(i64::from),
         rol_empresa_id: rol_empresa_id.map(|valor| valor.to_string()),
         negocio_id: negocio_id.map(|valor| valor.to_string()),
         tienda_id: tienda_id.map(|valor| valor.to_string()),
@@ -990,7 +986,6 @@ pub struct CrearVendedor {
     pub correo: String,
     pub contrasena: String,
     pub empresa_id: String,
-    pub participacion_porcentaje: i32,
 }
 
 impl Usuarios {
@@ -1011,12 +1006,6 @@ impl Usuarios {
                 "La contrasena debe tener al menos 8 caracteres.",
             ));
         }
-        if !(0..=100).contains(&datos.participacion_porcentaje) {
-            return Err(ApiError::dominio(
-                "PARTICIPACION_INVALIDA",
-                "La participacion debe estar entre 0 y 100.",
-            ));
-        }
         let hash = hash_contrasena(&datos.contrasena)?;
         let mut tx = self.db.transaccion().await.map_err(interno)?;
         let existente =
@@ -1030,15 +1019,14 @@ impl Usuarios {
         }
         let fila = sqlx::query(
             "INSERT INTO identity.usuarios
-               (nombre, correo, contrasena_hash, rol, tenant_id, participacion_porcentaje)
-             VALUES ($1, $2, $3, 'vendedor', $4::uuid, $5)
+               (nombre, correo, contrasena_hash, rol, tenant_id)
+             VALUES ($1, $2, $3, 'vendedor', $4::uuid)
              RETURNING id",
         )
         .bind(datos.nombre.trim())
         .bind(&correo)
         .bind(hash)
         .bind(&datos.empresa_id)
-        .bind(datos.participacion_porcentaje)
         .fetch_one(&mut *tx)
         .await
         .map_err(interno)?;
@@ -1056,14 +1044,13 @@ impl Usuarios {
         .map_err(interno)?;
         sqlx::query(
             "INSERT INTO identity.asignaciones_personal
-               (empresa_id, usuario_id, rol_empresa_id, participacion_porcentaje, estado, creado_por)
-             SELECT $1::uuid, $2::uuid, r.id, $3, 'activa', $2::uuid
+               (empresa_id, usuario_id, rol_empresa_id, estado, creado_por)
+             SELECT $1::uuid, $2::uuid, r.id, 'activa', $2::uuid
                FROM identity.roles_empresa r
               WHERE r.empresa_id = $1::uuid AND r.codigo = 'vendedor'",
         )
         .bind(&datos.empresa_id)
         .bind(id.to_string())
-        .bind(datos.participacion_porcentaje)
         .execute(&mut *tx)
         .await
         .map_err(interno)?;

@@ -163,10 +163,6 @@ pub async fn asignar_vendedor(
                 .get("usuario_id")
                 .and_then(Value::as_str)
                 .unwrap_or_default(),
-            cuerpo
-                .get("participacion")
-                .and_then(Value::as_i64)
-                .unwrap_or_default(),
         )
         .await?;
     Ok((axum::http::StatusCode::CREATED, Json(json!({ "ok": true }))).into_response())

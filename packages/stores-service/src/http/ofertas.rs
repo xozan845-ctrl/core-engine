@@ -63,6 +63,9 @@ pub async fn publicar(
         ));
     };
     let precio_venta = cuerpo.get("precio_venta").and_then(Value::as_str);
+    let participacion_empresa_porcentaje = cuerpo
+        .get("participacion_empresa_porcentaje")
+        .and_then(Value::as_i64);
     let moneda = cuerpo
         .get("moneda")
         .and_then(Value::as_str)
@@ -78,6 +81,7 @@ pub async fn publicar(
                 .unwrap_or_default(),
             precio_venta,
             moneda,
+            participacion_empresa_porcentaje,
         )
         .await?;
     Ok((StatusCode::CREATED, Json(oferta)).into_response())
@@ -99,6 +103,14 @@ pub async fn cambiar_precio(
     )
     .await?;
     validar(validacion::CAMBIAR_PRECIO, &cuerpo)?;
+    let participacion_empresa_porcentaje =
+        cuerpo.get("participacion_empresa_porcentaje").map(|valor| {
+            if valor.is_null() {
+                None
+            } else {
+                valor.as_i64()
+            }
+        });
     ok(state
         .ofertas()?
         .cambiar_precio(
@@ -108,6 +120,7 @@ pub async fn cambiar_precio(
                 .get("precio_venta")
                 .and_then(Value::as_str)
                 .unwrap_or_default(),
+            participacion_empresa_porcentaje,
         )
         .await?)
 }
