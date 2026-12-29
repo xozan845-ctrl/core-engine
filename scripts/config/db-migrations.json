@@ -150,6 +150,7 @@
   "99_tenant_eliminacion.sql": "67aa6b4b2f3f343d795604f5e5eafec346fcf48f84b3b751fd842386872e30a3",
   "99_usuario_telefono.sql": "11f12aa56c5e3e54d385f8ed3fc7518e6244f48b1ca62f58f4bd85808d574750",
   "99_wishlist_verificadas.sql": "1b37314815829a283c35c44a18280694f84ec2f315a3d5179ef5f45c98e508f9",
+  "99d_field_parada_envio.sql": "6172b46be657831011337b2803c2e1d1173b317a5bab4fb5a794d0845bbdb6ba",
   "99y_pasarelas_tipos.sql": "1aa4dd08c58c429bab59a6d9ae8a836499ec279579a88495a53133f8fe61c6c9",
   "99z_append_only.sql": "548c3b383409e222b2edcdd4fe317ae8e8387fe36c3801898b575c1f70f76ae1",
   "99z_dispersion_diaria.sql": "570f8945197b9e5db8646740a3ce9f641638fc768dcf3811535b1379535f20dd",

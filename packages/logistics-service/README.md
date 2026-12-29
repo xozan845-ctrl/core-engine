@@ -159,6 +159,7 @@ propio exige `logistica_rutas`.
 |---|---|
 | `payment.procesado` | Prepara guía(s) y emite `shipment.started` |
 | `order.status.updated` | Si `entregada` → `order.completado`; si `devuelta` → `devolucion.solicitada` |
+| `field.parada.completada` | Si trae `envio_id`, registra POD de la parada y entrega el envío de la empresa |
 
 Idempotencia por `event_id` en `logistics.eventos_procesados`.
 

@@ -84,3 +84,4 @@ este índice evita mezclar las decisiones nuevas con las ADR históricas.
 - Los cambios estructurales posteriores deben enlazar este ADR y registrar una
   nueva decisión o una enmienda explícita; no se modifica silenciosamente el
   alcance aceptado.
+| [0070](./0070-integracion-field-logistics-parada-envio.md) | Aceptado (implementado) | Integración asíncrona field-service ↔ logistics-service por `field.parada.completada` con outbox y POD de parada |

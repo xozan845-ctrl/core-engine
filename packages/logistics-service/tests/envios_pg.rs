@@ -563,6 +563,123 @@ async fn debe_exigir_y_guardar_la_prueba_de_entrega() {
         .await
 }
 
+#[tokio::test]
+async fn debe_entregar_envio_al_consumir_parada_completada_de_campo() {
+    __core_engine_en_contexto(async {
+        let Some(url) = url() else {
+            eprintln!("TEST_DATABASE_URL no definida: se omite la integración");
+            return;
+        };
+        let _guard = DB_LOCK.lock().await;
+        provisionar(&url).await;
+
+        let db = Arc::new(Db::conectar(&url).await.expect("postgres"));
+        let empresa = Uuid::new_v4().to_string();
+        let order_id = Uuid::new_v4().to_string();
+        let orders = Arc::new(OrdersFake::default());
+        *orders.orden.lock().await = Some(orden(&order_id, &[&empresa]));
+        let envios = Arc::new(Envios::nueva(
+            db.clone(),
+            orders.clone(),
+            capacidades(&empresa, true, false),
+            "00000000-0000-0000-0000-000000000001",
+            "logistics.outbox",
+        ));
+        let envio = envios
+            .preparar_envio(&order_id, &empresa, None, 1_500, None)
+            .await
+            .expect("envio");
+        assert_eq!(envio.proveedor_tipo.as_deref(), Some("empresa"));
+        let envio_port: Arc<dyn logistics_service::envios::EnviosPort> = envios.clone();
+        let consumidor = Arc::new(LogisticsConsumer::nuevo(
+            db.clone(),
+            envio_port,
+            Outbox::nueva("logistics.outbox"),
+        ));
+        let event_id = Uuid::new_v4().to_string();
+        let foto = Uuid::new_v4().to_string();
+        let evento = json!({
+            "event_id": event_id,
+            "tipo": "field.parada.completada",
+            "data": {
+                "empresa_id": empresa,
+                "ruta_id": Uuid::new_v4().to_string(),
+                "parada_id": Uuid::new_v4().to_string(),
+                "envio_id": envio.id,
+                "receptor": "Ana Pérez",
+                "pod_foto_objeto_id": foto,
+                "pod_notas": "Entregado en portería"
+            }
+        });
+        consumidor.manejar(evento.clone()).await.expect("consumir parada");
+
+        let fila = sqlx::query(
+            "SELECT estado, pod_receptor, pod_foto_objeto_id, pod_notas, pod_capturado_en
+               FROM logistics.envios WHERE id = $1",
+        )
+        .bind(Uuid::parse_str(&envio.id).expect("uuid"))
+        .fetch_one(db.pool())
+        .await
+        .expect("envio entregado");
+        use sqlx::Row;
+        assert_eq!(fila.try_get::<String, _>("estado").expect("estado"), "entregada");
+        assert_eq!(
+            fila.try_get::<Option<String>, _>("pod_receptor")
+                .expect("receptor")
+                .as_deref(),
+            Some("Ana Pérez")
+        );
+        assert_eq!(
+            fila.try_get::<Option<Uuid>, _>("pod_foto_objeto_id")
+                .expect("foto")
+                .map(|id| id.to_string())
+                .as_deref(),
+            Some(foto.as_str())
+        );
+        assert_eq!(
+            fila.try_get::<Option<String>, _>("pod_notas")
+                .expect("notas")
+                .as_deref(),
+            Some("Entregado en portería")
+        );
+        assert!(fila
+            .try_get::<Option<chrono::DateTime<chrono::Utc>>, _>("pod_capturado_en")
+            .expect("capturado")
+            .is_some());
+        let avances = orders.avances.lock().await.clone();
+        assert!(avances.iter().any(|(orden, estado, _, _)| {
+            orden == &order_id && estado == "entregada"
+        }));
+        let procesados: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM logistics.eventos_procesados WHERE event_id = $1",
+        )
+        .bind(Uuid::parse_str(&event_id).expect("uuid evento"))
+        .fetch_one(db.pool())
+        .await
+        .expect("procesados");
+        assert_eq!(procesados, 1);
+
+        // Reentrega del mismo evento: idempotente.
+        consumidor.manejar(evento).await.expect("reintento");
+        let procesados: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM logistics.eventos_procesados WHERE tipo = 'field.parada.completada'",
+        )
+        .fetch_one(db.pool())
+        .await
+        .expect("procesados 2");
+        assert_eq!(procesados, 1);
+
+        // Evento sin envío vinculado: se marca procesado sin tocar envíos.
+        let sin_envio = json!({
+            "event_id": Uuid::new_v4().to_string(),
+            "tipo": "field.parada.completada",
+            "data": {"empresa_id": empresa, "envio_id": null}
+        });
+        consumidor.manejar(sin_envio).await.expect("sin envio");
+    })
+    .await
+}
+
 fn __core_engine_contexto_pruebas() -> logistics_service::logs::ContextoCorrelacion {
     logistics_service::logs::ContextoCorrelacion {
         request_id: "pruebas".to_string(),

@@ -8,6 +8,8 @@ use field_service::field::FieldService;
 use field_service::http::build_router;
 use field_service::logs::{ejecutar_con_contexto, ContextoCorrelacion};
 use field_service::metrics::Metrics;
+use field_service::outbox::{iniciar_publicador, Outbox};
+use field_service::rabbit::Rabbit;
 use field_service::state::AppState;
 use std::sync::Arc;
 
@@ -33,6 +35,8 @@ async fn main() {
     };
     let puerto = config.puerto;
     let servicio = config.servicio.clone();
+    let outbox_tabla = config.outbox_tabla.clone();
+    let rabbit_url = config.rabbitmq_url.clone().unwrap_or_default();
 
     let db = match Db::conectar(config.database_url.as_deref().unwrap_or_default()).await {
         Ok(db) => Arc::new(db),
@@ -52,8 +56,23 @@ async fn main() {
         config.clave_interna("identity"),
         config.internal_request_timeout_ms,
     ));
-    let field = Arc::new(FieldService::nuevo(Arc::clone(&db), partes));
     let metrics = Arc::new(Metrics::nueva(servicio.clone()));
+    let rabbit = Arc::new(Rabbit::nueva(&rabbit_url).con_metrics(Arc::clone(&metrics)));
+    if let Err(error) = rabbit.conectar().await {
+        eprintln!("No se pudo conectar a RabbitMQ: {error}");
+        std::process::exit(1);
+    }
+    let field = Arc::new(FieldService::con_outbox(
+        Arc::clone(&db),
+        partes,
+        Outbox::nueva(&outbox_tabla),
+    ));
+    let tarea_outbox = iniciar_publicador(
+        Outbox::nueva(&outbox_tabla),
+        Arc::clone(&db),
+        Arc::clone(&rabbit),
+        Arc::clone(&metrics),
+    );
     let estado = AppState::con_dependencias(config, metrics, field, capacidades);
     let app = build_router(estado);
 
@@ -79,6 +98,8 @@ async fn main() {
                 field_service::campos! { "msg": "Fallo el servidor HTTP", "err": error.to_string() },
             );
         }
+        tarea_outbox.abort();
+        rabbit.marcar_desconectado().await;
     })
     .await;
 }

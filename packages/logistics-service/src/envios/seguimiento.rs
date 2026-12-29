@@ -16,6 +16,102 @@ impl Envios {
         filas.iter().map(fila_envio).collect()
     }
 
+    /// Entrega un envío a partir de una parada completada en `field-service`.
+    ///
+    /// El evento es la evidencia operativa de la entrega: registra receptor y
+    /// evidencia POD (si viene) y avanza el envío a `entregada`. Es idempotente
+    /// frente a envíos ya finalizados o sin flota asignada.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn entregar_por_parada(
+        &self,
+        envio_id: &str,
+        empresa_id: &str,
+        receptor: &str,
+        foto_objeto_id: Option<&str>,
+        firma_objeto_id: Option<&str>,
+        notas: Option<&str>,
+        actor_usuario_id: Option<&str>,
+    ) -> Result<Option<Envio>, ApiError> {
+        let envio_uuid = parsear_uuid(envio_id)?;
+        let empresa_uuid = parsear_uuid(empresa_id)?;
+        let receptor = receptor.trim();
+        if receptor.is_empty() {
+            return Err(ApiError::validacion(json!([
+                {"campo": "receptor", "restricciones": ["isNotEmpty"]}
+            ])));
+        }
+        let foto = foto_objeto_id
+            .filter(|valor| !valor.trim().is_empty())
+            .map(parsear_uuid)
+            .transpose()?;
+        let firma = firma_objeto_id
+            .filter(|valor| !valor.trim().is_empty())
+            .map(parsear_uuid)
+            .transpose()?;
+        let notas = notas.map(str::trim).filter(|valor| !valor.is_empty());
+
+        let mut tx = self.db.transaccion().await.map_err(error_db)?;
+        let fila = sqlx::query(
+            "SELECT * FROM logistics.envios
+              WHERE id = $1 AND empresa_id = $2
+              FOR UPDATE",
+        )
+        .bind(envio_uuid)
+        .bind(empresa_uuid)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(error_db)?;
+        let Some(fila) = fila else {
+            tx.commit().await.map_err(error_db)?;
+            return Ok(None);
+        };
+        let envio = fila_envio(&fila)?;
+        if matches!(envio.estado.as_str(), "entregada" | "cancelada") {
+            tx.commit().await.map_err(error_db)?;
+            return Ok(None);
+        }
+        let Some(proveedor_tenant) = envio.proveedor_tenant_id.clone() else {
+            tx.commit().await.map_err(error_db)?;
+            return Ok(None);
+        };
+        let fila = sqlx::query(
+            "UPDATE logistics.envios
+                SET pod_receptor = $1,
+                    pod_notas = COALESCE($2, pod_notas),
+                    pod_foto_objeto_id = COALESCE($3, pod_foto_objeto_id),
+                    pod_firma_objeto_id = COALESCE($4, pod_firma_objeto_id),
+                    pod_capturado_en = COALESCE(pod_capturado_en, NOW())
+              WHERE id = $5 AND empresa_id = $6 AND proveedor_tenant_id = $7
+              RETURNING id",
+        )
+        .bind(receptor)
+        .bind(notas)
+        .bind(foto)
+        .bind(firma)
+        .bind(envio_uuid)
+        .bind(empresa_uuid)
+        .bind(parsear_uuid(&proveedor_tenant)?)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(error_db)?;
+        if fila.is_none() {
+            tx.commit().await.map_err(error_db)?;
+            return Ok(None);
+        }
+        tx.commit().await.map_err(error_db)?;
+
+        let entregado = self
+            .avanzar_estado_envio(
+                envio_id,
+                &proveedor_tenant,
+                "entregada",
+                Some("parada completada en field-service"),
+                actor_usuario_id,
+            )
+            .await?;
+        Ok(Some(entregado))
+    }
+
     /// Avanza un envío de la flota y, si todos los envíos de la orden alcanzan
     /// el estado, propaga la transición a orders.
     /// Registra la prueba de entrega (POD) del envío. No cambia el estado;

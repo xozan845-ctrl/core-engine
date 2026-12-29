@@ -16,6 +16,7 @@ use serde_json::{json, Map, Value};
 use std::sync::Arc;
 
 const USUARIO_SERVICIO: &str = "00000000-0000-0000-0000-000000000000";
+pub const FIELD_PARADA_COMPLETADA: &str = "field.parada.completada";
 
 fn contexto(request_id: String, servicio: &str) -> ContextoCorrelacion {
     ContextoCorrelacion {
@@ -41,7 +42,10 @@ impl LogisticsConsumer {
 
     pub async fn manejar(&self, evento: Value) -> Result<(), ApiError> {
         let tipo = evento.get("tipo").and_then(Value::as_str).unwrap_or("");
-        if tipo != "payment.procesado" && tipo != "order.status.updated" {
+        if tipo != "payment.procesado"
+            && tipo != "order.status.updated"
+            && tipo != FIELD_PARADA_COMPLETADA
+        {
             return Ok(());
         }
         let event_id = evento
@@ -57,8 +61,10 @@ impl LogisticsConsumer {
 
         if tipo == "payment.procesado" {
             self.pago_procesado(&evento).await?;
-        } else {
+        } else if tipo == "order.status.updated" {
             self.estado_actualizado(&evento).await?;
+        } else {
+            self.parada_completada(&evento).await?;
         }
         self.marcar_procesado(&event_id, tipo).await
     }
@@ -185,6 +191,82 @@ impl LogisticsConsumer {
                     "order_id": order_id,
                 },
             );
+        }
+        Ok(())
+    }
+
+    async fn parada_completada(&self, evento: &Value) -> Result<(), ApiError> {
+        let data = evento.get("data").cloned().unwrap_or(Value::Null);
+        let Some(envio_id) = data
+            .get("envio_id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|valor| !valor.is_empty())
+        else {
+            crate::logs::warn(
+                "envios",
+                crate::campos! {
+                    "msg": "Parada completada sin envio vinculado; se ignora",
+                },
+            );
+            return Ok(());
+        };
+        let empresa_id = data
+            .get("empresa_id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|valor| !valor.is_empty())
+            .ok_or_else(|| {
+                ApiError::dominio(
+                    "EVENTO_INVALIDO",
+                    "La parada completada no tiene empresa_id.",
+                )
+            })?;
+        let receptor = data
+            .get("receptor")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|valor| !valor.is_empty())
+            .unwrap_or("Receptor en ruta");
+        let foto = data
+            .get("pod_foto_objeto_id")
+            .and_then(Value::as_str)
+            .filter(|valor| !valor.is_empty());
+        let firma = data
+            .get("pod_firma_objeto_id")
+            .and_then(Value::as_str)
+            .filter(|valor| !valor.is_empty());
+        let notas = data.get("pod_notas").and_then(Value::as_str);
+        match self
+            .envios
+            .entregar_por_parada(
+                envio_id,
+                empresa_id,
+                receptor,
+                foto,
+                firma,
+                notas,
+                Some(USUARIO_SERVICIO),
+            )
+            .await?
+        {
+            Some(envio) => crate::logs::info(
+                "envios",
+                crate::campos! {
+                    "msg": "Envio entregado por parada completada en campo",
+                    "envio_id": envio.id,
+                    "guia": envio.guia,
+                    "empresa_id": envio.empresa_id,
+                },
+            ),
+            None => crate::logs::warn(
+                "envios",
+                crate::campos! {
+                    "msg": "Parada completada sin envio entregable (ya finalizado, ajeno o sin flota)",
+                    "envio_id": envio_id,
+                    "empresa_id": empresa_id,
+                },
+            ),
         }
         Ok(())
     }

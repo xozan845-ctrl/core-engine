@@ -21,6 +21,8 @@ pub struct Config {
     pub puerto: u16,
     pub servicio: String,
     pub database_url: Option<String>,
+    pub rabbitmq_url: Option<String>,
+    pub outbox_tabla: String,
     pub internal_api_key: Option<String>,
     pub claves_internas: HashMap<String, String>,
     pub identity_signing_key: Option<String>,
@@ -87,6 +89,8 @@ impl Config {
             puerto,
             servicio: leer("SERVICIO").unwrap_or_else(|| NOMBRE_SERVICIO.to_string()),
             database_url: leer("DATABASE_URL"),
+            rabbitmq_url: leer("RABBITMQ_URL"),
+            outbox_tabla: leer("OUTBOX_TABLA").unwrap_or_else(|| "field.outbox".to_string()),
             internal_api_key,
             claves_internas,
             identity_signing_key,
@@ -110,11 +114,14 @@ impl Config {
         self.claves_internas.get(destino).cloned()
     }
 
-    /// Verificación de arranque: sin `DATABASE_URL` el servicio no se levanta,
-    /// igual que `PgService`. `field-service` no usa RabbitMQ ni outbox.
+    /// Verificación de arranque: sin PostgreSQL ni RabbitMQ el servicio no se
+    /// levanta (perfil transactional, R-MS-10).
     pub fn validar_arranque(&self) -> Result<(), ConfigError> {
         if self.database_url.is_none() {
             return Err(ConfigError::Faltante("DATABASE_URL"));
+        }
+        if self.rabbitmq_url.is_none() {
+            return Err(ConfigError::Faltante("RABBITMQ_URL"));
         }
         Ok(())
     }
@@ -179,8 +186,11 @@ mod tests {
 
     #[test]
     fn debe_aceptar_el_arranque_con_database_url() {
-        let config =
-            Config::from_pairs([("DATABASE_URL", "postgres://localhost/core")]).expect("config");
+        let config = Config::from_pairs([
+            ("DATABASE_URL", "postgres://localhost/core"),
+            ("RABBITMQ_URL", "amqp://guest:guest@localhost:5672/%2f"),
+        ])
+        .expect("config");
         assert!(config.validar_arranque().is_ok());
     }
     #[test]

@@ -31722,6 +31722,24 @@
           "parteId": {
             "type": "string",
             "format": "uuid"
+          },
+          "envioId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "podReceptor": {
+            "type": "string"
+          },
+          "podFotoObjetoId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "podFirmaObjetoId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "podNotas": {
+            "type": "string"
           }
         },
         "required": [
@@ -31812,6 +31830,29 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "envio_id": {
+            "type": "object",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "pod_receptor": {
+            "type": "object",
+            "nullable": true
+          },
+          "pod_foto_objeto_id": {
+            "type": "object",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "pod_firma_objeto_id": {
+            "type": "object",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "pod_notas": {
+            "type": "object",
+            "nullable": true
           }
         },
         "required": [

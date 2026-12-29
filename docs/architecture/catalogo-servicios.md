@@ -9,12 +9,12 @@ regenera con `npm run architecture:report`; CI falla si está desactualizado.
 | [analytics-service](../../packages/analytics-service/README.md) | analytics | olap | 3016 | analytics | analitica_negocios | dev, stage, prod | 0 | 5 | core-platform | production |
 | [api-gateway](../../packages/api-gateway/README.md) | gateway | edge | 8080 | — | — | dev, stage, prod | 0 | 0 | core-platform | production |
 | [commissions-service](../../packages/commissions-service/README.md) | commissions | transactional | 3006 | commissions | comisiones, liquidaciones | dev, stage, prod | 2 | 4 | core-platform | production |
-| [field-service](../../packages/field-service/README.md) | field | core | 3008 | field | operacion_campo | dev, stage, prod | 0 | 0 | core-platform | production |
+| [field-service](../../packages/field-service/README.md) | field | transactional | 3008 | field | operacion_campo | dev, stage, prod | 1 | 0 | core-platform | production |
 | [finance-service](../../packages/finance-service/README.md) | finance | transactional | 3007 | finance | facturacion, facturacion_electronica | dev, stage, prod | 3 | 7 | core-platform | production |
 | [identity-service](../../packages/identity-service/README.md) | identity | core | 3001 | identity | — | dev, stage, prod | 0 | 0 | core-platform | production |
 | [inventory-service](../../packages/inventory-service/README.md) | inventory | transactional | 3013 | inventory | inventario_stock, inventario_lotes | dev, stage, prod | 4 | 3 | core-platform | production |
 | [item-service](../../packages/item-service/README.md) | item | core | 3015 | item | catalogo_items | dev, stage, prod | 0 | 0 | core-platform | production |
-| [logistics-service](../../packages/logistics-service/README.md) | logistics | transactional | 3005 | logistics | logistica_rutas, logistica_pod | dev, stage, prod | 2 | 2 | core-platform | production |
+| [logistics-service](../../packages/logistics-service/README.md) | logistics | transactional | 3005 | logistics | logistica_rutas, logistica_pod | dev, stage, prod | 2 | 3 | core-platform | production |
 | [market-intelligence-service](../../packages/market-intelligence-service/README.md) | intelligence | olap | 3009 | intelligence | inteligencia_mercado | dev, stage, prod | 0 | 3 | core-platform | production |
 | [notifications-service](../../packages/notifications-service/README.md) | notifications | consumer | 3012 | notifications | — | dev, stage, prod | 0 | 7 | core-platform | production |
 | [orders-service](../../packages/orders-service/README.md) | orders | transactional | 3004 | orders | orders, fidelizacion, mesas, sala, suscripciones, contratos, cotizaciones, pagos | dev, stage, prod | 7 | 3 | core-platform | production |

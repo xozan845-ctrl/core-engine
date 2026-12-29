@@ -147,6 +147,9 @@ pub fn tipo_columna(columna: &str) -> TipoColumna {
         | "ruta_id"
         | "pedido_id"
         | "parte_id"
+        | "envio_id"
+        | "pod_foto_objeto_id"
+        | "pod_firma_objeto_id"
         | "personal_id"
         | "vehiculo_id"
         | "cliente_id" => TipoColumna::Uuid,

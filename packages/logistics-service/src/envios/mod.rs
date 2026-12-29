@@ -153,6 +153,18 @@ pub trait EnviosPort: Send + Sync {
         notas: Option<&str>,
     ) -> Result<Envio, ApiError>;
 
+    #[allow(clippy::too_many_arguments)]
+    async fn entregar_por_parada(
+        &self,
+        envio_id: &str,
+        empresa_id: &str,
+        receptor: &str,
+        foto_objeto_id: Option<&str>,
+        firma_objeto_id: Option<&str>,
+        notas: Option<&str>,
+        actor_usuario_id: Option<&str>,
+    ) -> Result<Option<Envio>, ApiError>;
+
     async fn de_orden(&self, order_id: &str) -> Result<Option<Envio>, ApiError>;
 
     async fn listar(&self) -> Result<Vec<EnvioConMonto>, ApiError>;
@@ -249,6 +261,29 @@ impl EnviosPort for Envios {
         .await
     }
 
+    async fn entregar_por_parada(
+        &self,
+        envio_id: &str,
+        empresa_id: &str,
+        receptor: &str,
+        foto_objeto_id: Option<&str>,
+        firma_objeto_id: Option<&str>,
+        notas: Option<&str>,
+        actor_usuario_id: Option<&str>,
+    ) -> Result<Option<Envio>, ApiError> {
+        Envios::entregar_por_parada(
+            self,
+            envio_id,
+            empresa_id,
+            receptor,
+            foto_objeto_id,
+            firma_objeto_id,
+            notas,
+            actor_usuario_id,
+        )
+        .await
+    }
+
     async fn de_orden(&self, order_id: &str) -> Result<Option<Envio>, ApiError> {
         Envios::de_orden(self, order_id).await
     }
@@ -335,6 +370,19 @@ impl EnviosPort for EnviosNoDisponible {
         _: Option<&str>,
         _: Option<&str>,
     ) -> Result<Envio, ApiError> {
+        Err(ApiError::servicio_no_disponible("postgres"))
+    }
+
+    async fn entregar_por_parada(
+        &self,
+        _: &str,
+        _: &str,
+        _: &str,
+        _: Option<&str>,
+        _: Option<&str>,
+        _: Option<&str>,
+        _: Option<&str>,
+    ) -> Result<Option<Envio>, ApiError> {
         Err(ApiError::servicio_no_disponible("postgres"))
     }
 
