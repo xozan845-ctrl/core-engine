@@ -578,6 +578,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn debe_reservar_los_kpis_y_proyecciones_globales_a_administradores() {
+        for ruta in [
+            "/api/v2/finanzas/kpis",
+            "/api/v2/finanzas/tablero",
+            "/api/v2/finanzas/proyecciones",
+        ] {
+            let app = build_router(estado_de_prueba(config()));
+            let mut request = HttpRequest::get(ruta);
+            for (clave, valor) in headers_usuario("empresario", Some("t-1")) {
+                request = request.header(clave, valor);
+            }
+            let response = app
+                .oneshot(request.body(Body::empty()).expect("request"))
+                .await
+                .expect("response");
+            assert_eq!(response.status(), StatusCode::FORBIDDEN, "ruta {ruta}");
+            let valor: Value = serde_json::from_str(&cuerpo(response).await).expect("json");
+            assert_eq!(valor["codigo"], "ACCESO_DENEGADO");
+        }
+    }
+
+    #[tokio::test]
     async fn debe_validar_el_cuerpo_antes_de_tocar_la_base() {
         let app = build_router(estado_de_prueba(config()));
         let mut request = HttpRequest::post("/api/v2/finanzas/asientos")
