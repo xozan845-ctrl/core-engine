@@ -378,6 +378,48 @@ async fn debe_consumir_payment_procesado_y_emitir_shipment_started() {
 }
 
 #[tokio::test]
+async fn debe_ignorar_la_emision_de_devolucion_solicitada_al_consumir_devuelta() {
+    __core_engine_en_contexto(async {
+        let Some(url) = url() else {
+            eprintln!("TEST_DATABASE_URL no definida: se omite la integración");
+            return;
+        };
+        let _guard = DB_LOCK.lock().await;
+        provisionar(&url).await;
+
+        let db = Arc::new(Db::conectar(&url).await.expect("postgres"));
+        let empresa = Uuid::new_v4().to_string();
+        let order_id = Uuid::new_v4().to_string();
+        let orders = Arc::new(OrdersFake::default());
+        let envios = Arc::new(Envios::nueva(
+            db.clone(),
+            orders,
+            capacidades(&empresa, true, false),
+            "00000000-0000-0000-0000-000000000001",
+            "logistics.outbox",
+        ));
+        let consumidor =
+            LogisticsConsumer::nuevo(db.clone(), envios, Outbox::nueva("logistics.outbox"));
+        let evento = json!({
+            "event_id": Uuid::new_v4().to_string(),
+            "tipo": "order.status.updated",
+            "ocurrido_en": "2026-11-13T00:00:00.000Z",
+            "data": {"order_id": order_id, "estado": "devuelta", "motivo": "rechazo"}
+        });
+        consumidor.manejar(evento).await.expect("consumir");
+
+        let devoluciones: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM logistics.outbox WHERE tipo = 'devolucion.solicitada'",
+        )
+        .fetch_one(db.pool())
+        .await
+        .expect("outbox");
+        assert_eq!(devoluciones, 0);
+    })
+    .await
+}
+
+#[tokio::test]
 async fn debe_avanzar_la_orden_cuando_todos_los_envios_llegan_al_estado() {
     __core_engine_en_contexto(async {
         let Some(url) = url() else {
