@@ -586,6 +586,7 @@ async fn debe_seleccionar_y_cambiar_la_region_tributaria_del_tenant() {
             rol_empresa_id: None,
             negocio_id: None,
             tienda_id: None,
+            logistics_company_id: None,
             permisos: Vec::new(),
         };
 
