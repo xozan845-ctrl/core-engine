@@ -265,6 +265,7 @@ pub fn destinos(config: &Config) -> Vec<Destino> {
                 patron(r"^/api/v2/admin/envios", &["*"]),
                 patron(r"^/api/v2/empresarios/me/envios", &["*"]),
                 patron(r"^/api/v2/logistica/reportes", &["GET"]),
+                patron(r"^/api/v2/logistica/configuracion", &["GET", "PATCH"]),
                 patron(
                     r"^/api/v2/logistica/zonas",
                     &["GET", "POST", "PATCH", "DELETE"],
