@@ -553,11 +553,37 @@ async fn debe_exigir_y_guardar_la_prueba_de_entrega() {
         assert!(con_pod.pod_capturado_en.is_some());
         assert!(con_pod.pod_foto_objeto_id.is_some());
 
+        let duplicado = envios
+            .registrar_pod(
+                &envio.id,
+                &empresa,
+                "Otra Persona",
+                Some(&Uuid::new_v4().to_string()),
+                None,
+                None,
+            )
+            .await
+            .expect_err("pod duplicado");
+        assert_eq!(duplicado.codigo, "POD_YA_REGISTRADO");
+
         let entregado = envios
             .avanzar_estado_envio(&envio.id, &empresa, "entregada", None, Some("u-l"))
             .await
             .expect("entregado");
         assert_eq!(entregado.estado, "entregada");
+
+        let finalizado = envios
+            .registrar_pod(
+                &envio.id,
+                &empresa,
+                "Receptor Tardio",
+                Some(&Uuid::new_v4().to_string()),
+                None,
+                None,
+            )
+            .await
+            .expect_err("pod en entregada");
+        assert_eq!(finalizado.codigo, "ENVIO_FINALIZADO");
 
         })
         .await
