@@ -5,6 +5,8 @@
   el TypeScript fue retirado
 - **Ámbito**: `api-gateway` (borde HTTP, JWT HS256, políticas por ruta/rol,
   proxy, rate limit, CORS, diagnóstico, readiness y métricas)
+- **Nota (ADR-0069):** `x-user-participacion` fue retirada de las cabeceras
+  propagadas y bloqueadas por el gateway.
 - **Referencias**: [ADR-0004](./0004-scheduling-service-en-rust.md),
   [ADR-0005](./0005-autenticacion-gateway-sin-gate-de-borde.md),
   [ADR-0010](./0010-logistics-service-en-rust.md),
