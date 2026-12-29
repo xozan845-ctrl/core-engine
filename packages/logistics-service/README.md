@@ -173,6 +173,7 @@ de marcar `entregada`.
 |---|---|
 | `payment.procesado` | Prepara guía(s) y emite `shipment.started` |
 | `order.status.updated` | Si `entregada` → `order.completado` |
+| `field.parada.completada` | Si trae `envio_id`, registra POD de la parada y entrega el envío de la empresa |
 
 Idempotencia por `event_id` en `logistics.eventos_procesados` con reclamo
 atómico (`INSERT ... ON CONFLICT DO NOTHING RETURNING`): dos entregas

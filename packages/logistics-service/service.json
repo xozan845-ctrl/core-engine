@@ -46,7 +46,8 @@
       ],
       "consumes": [
         "payment.procesado",
-        "order.status.updated"
+        "order.status.updated",
+        "field.parada.completada"
       ]
     },
     "slo": {
