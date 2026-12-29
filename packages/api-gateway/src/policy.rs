@@ -156,6 +156,11 @@ pub fn politicas() -> &'static [Politica] {
             p(r"^/api/v2/empresarios/me/tiendas$", &["GET"], Some(vec![EMPRESARIO])),
             p(r"^/api/v2/empresarios/me/envios(/|$)", &["GET", "POST"], Some(vec![EMPRESARIO])),
             p(r"^/api/v2/logistica/reportes$", &["GET"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
+            p(
+                r"^/api/v2/logistica/zonas(/|$)",
+                &["GET", "POST", "PATCH", "DELETE"],
+                Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO]),
+            ),
             p(r"^/api/v2/envios/[^/]+/estado$", &["PATCH"], Some(vec![SUPER_ADMIN, EMPRESARIO, PLATFORM_ADMIN, LOGISTICA, COORDINADOR, SUPERVISOR, OPERATIVO])),
             p(r"^/api/v2/envios/[^/]+/prueba-entrega$", &["POST"], Some(vec![SUPER_ADMIN, EMPRESARIO, PLATFORM_ADMIN, LOGISTICA, COORDINADOR, SUPERVISOR, OPERATIVO])),
             p(r"^/api/v2/vendedores/", &["GET", "POST", "PATCH", "PUT", "DELETE"], Some(vec![VENDEDOR, EMPRESARIO, COORDINADOR, SUPERVISOR, OPERATIVO])),

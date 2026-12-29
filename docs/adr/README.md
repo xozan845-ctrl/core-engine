@@ -88,3 +88,4 @@ este índice evita mezclar las decisiones nuevas con las ADR históricas.
   nueva decisión o una enmienda explícita; no se modifica silenciosamente el
   alcance aceptado.
 | [0072](./0072-logistica-validacion-pod-storage.md) | Aceptado (implementado) | Validación tenant-safe de evidencia POD contra `storage-service` antes de registrar la entrega |
+| [0074](./0074-logistica-zonas-cobertura.md) | Aceptado (implementado) | Zonas de cobertura logística (`logistics.zonas`, CRUD tenant-safe con RLS y gateway) |
