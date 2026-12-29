@@ -2,7 +2,7 @@
 //! publicador del Outbox y apagado ordenado.
 
 use logistics_service::auth::CapacidadesHttp;
-use logistics_service::clients::OrdersHttp;
+use logistics_service::clients::{OrdersHttp, StorageHttp};
 use logistics_service::config::Config;
 use logistics_service::consumidor::{handler_consumidor, iniciar_outbox, LogisticsConsumer};
 use logistics_service::db::Db;
@@ -86,13 +86,21 @@ async fn main() {
             config.clave_interna("identity"),
             config.internal_request_timeout_ms,
         ));
-    let envios = Arc::new(Envios::nueva(
-        Arc::clone(&db),
-        orders,
-        Arc::clone(&capacidades),
-        config.platform_logistics_tenant_id.clone(),
-        &outbox_tabla,
+    let storage = Arc::new(StorageHttp::nueva(
+        config.storage_service_url.clone(),
+        config.clave_interna("storage"),
+        config.internal_request_timeout_ms,
     ));
+    let envios = Arc::new(
+        Envios::nueva(
+            Arc::clone(&db),
+            orders,
+            Arc::clone(&capacidades),
+            config.platform_logistics_tenant_id.clone(),
+            &outbox_tabla,
+        )
+        .con_storage(storage),
+    );
     let envios_port: Arc<dyn logistics_service::envios::EnviosPort> = envios.clone();
 
     let consumidor = Arc::new(LogisticsConsumer::nuevo(
