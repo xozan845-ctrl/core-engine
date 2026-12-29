@@ -17,6 +17,7 @@ pub mod carrito;
 pub mod contratos;
 pub mod dead_letters;
 pub mod devoluciones;
+pub mod empresa_resumen;
 pub mod entregas;
 pub mod fidelizacion;
 pub mod fulfillments;
@@ -57,6 +58,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/docs", get(docs))
         .route("/docs-json", get(docs_json))
         .merge(pedidos::rutas())
+        .merge(empresa_resumen::rutas())
         .merge(pagos::rutas())
         .merge(tipos_orden::rutas())
         .merge(fulfillments::rutas())

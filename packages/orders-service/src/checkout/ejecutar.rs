@@ -495,6 +495,7 @@ impl Checkout {
                 &metodo,
                 total_pagado_cents,
                 &moneda_pago,
+                comando.pago_inmediato,
             )
             .await?;
 
