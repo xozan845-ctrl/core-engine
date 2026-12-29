@@ -101,10 +101,12 @@ pub struct Envios {
     outbox: Outbox,
 }
 
+mod configuracion;
 mod preparacion;
 mod reporte;
 mod seguimiento;
 mod zonas;
+pub use configuracion::{CambioConfiguracion, ConfiguracionLogistica};
 pub use reporte::ResumenLogistica;
 pub use zonas::{CambioZona, NuevaZona, Zona};
 
@@ -199,6 +201,17 @@ pub trait EnviosPort: Send + Sync {
     ) -> Result<Envio, ApiError>;
 
     async fn de_orden(&self, order_id: &str) -> Result<Option<Envio>, ApiError>;
+
+    async fn obtener_configuracion(
+        &self,
+        empresa_id: &str,
+    ) -> Result<ConfiguracionLogistica, ApiError>;
+
+    async fn actualizar_configuracion(
+        &self,
+        empresa_id: &str,
+        cambio: &CambioConfiguracion,
+    ) -> Result<ConfiguracionLogistica, ApiError>;
 
     async fn listar(&self, filtro: &FiltroEnvios) -> Result<Vec<EnvioConMonto>, ApiError>;
 
@@ -322,6 +335,21 @@ impl EnviosPort for Envios {
         Envios::de_orden(self, order_id).await
     }
 
+    async fn obtener_configuracion(
+        &self,
+        empresa_id: &str,
+    ) -> Result<ConfiguracionLogistica, ApiError> {
+        Envios::obtener_configuracion(self, empresa_id).await
+    }
+
+    async fn actualizar_configuracion(
+        &self,
+        empresa_id: &str,
+        cambio: &CambioConfiguracion,
+    ) -> Result<ConfiguracionLogistica, ApiError> {
+        Envios::actualizar_configuracion(self, empresa_id, cambio).await
+    }
+
     async fn listar(&self, filtro: &FiltroEnvios) -> Result<Vec<EnvioConMonto>, ApiError> {
         Envios::listar(self, filtro).await
     }
@@ -441,6 +469,18 @@ impl EnviosPort for EnviosNoDisponible {
     }
 
     async fn de_orden(&self, _: &str) -> Result<Option<Envio>, ApiError> {
+        Err(ApiError::servicio_no_disponible("postgres"))
+    }
+
+    async fn obtener_configuracion(&self, _: &str) -> Result<ConfiguracionLogistica, ApiError> {
+        Err(ApiError::servicio_no_disponible("postgres"))
+    }
+
+    async fn actualizar_configuracion(
+        &self,
+        _: &str,
+        _: &CambioConfiguracion,
+    ) -> Result<ConfiguracionLogistica, ApiError> {
         Err(ApiError::servicio_no_disponible("postgres"))
     }
 
