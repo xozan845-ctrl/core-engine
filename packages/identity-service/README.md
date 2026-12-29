@@ -217,6 +217,7 @@ resuelve el secreto por `kid` y rechaza los desconocidos.
 
 ### Empresa
 
+- `POST /api/v2/logistics/companies` crea una **empresa logística independiente** (vertical `flota`, pack `pack_flota`, marca `es_empresa_logistica`); devuelve el contexto `logistics_company_id` en `login`/`me`/JWT.
 - `POST /api/v2/empresas` crea la empresa y el negocio **`principal`** en la
   misma operación, con `vertical_id`, `pack_codigo`/`pack_version` y
   `region_tributaria` (si se omite, la predeterminada del pack).
