@@ -1,7 +1,7 @@
 //! Rutas públicas del dominio financiero: contabilidad, tributación,
 //! facturación, modelo (proyecciones/KPIs/tablero) y situación del vendedor.
 
-use crate::auth::{ROLES, ROLES_FINANZAS};
+use crate::auth::{ROLES, ROLES_FINANZAS, ROLES_FINANZAS_ADMIN};
 use crate::comercio::numero;
 use crate::contabilidad::{DetalleAsiento, ParametrosAsiento};
 use crate::errors::ApiError;
