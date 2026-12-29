@@ -328,6 +328,11 @@ pub const PARADA: &[ReglaCampo] = &[
     campo("notas", false, &[Regla::Texto]),
     campo("tipoCombustible", false, &[Regla::Texto]),
     campo("parteId", false, &[Regla::Uuid]),
+    campo("envioId", false, &[Regla::Uuid]),
+    campo("podReceptor", false, &[Regla::Texto]),
+    campo("podFotoObjetoId", false, &[Regla::Uuid]),
+    campo("podFirmaObjetoId", false, &[Regla::Uuid]),
+    campo("podNotas", false, &[Regla::Texto]),
 ];
 
 pub const ASIGNAR_RUTA: &[ReglaCampo] = &[

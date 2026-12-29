@@ -43,6 +43,12 @@ async fn preparar(url: &str) -> (Arc<Db>, PgPool) {
         .execute(&pool)
         .await
         .expect("migracion field");
+    sqlx::raw_sql(include_str!(
+        "../../../infra/db/init/99d_field_parada_envio.sql"
+    ))
+    .execute(&pool)
+    .await
+    .expect("migracion parada envio");
     // La migración 02 es anterior a `parte_id` (36_partes_compatibilidad.sql).
     // La FK a identity no aplica en esta prueba aislada, pero la columna sí.
     for tabla in ["clientes", "paradas", "pedidos", "visitas"] {
@@ -458,6 +464,102 @@ async fn debe_exportar_y_purgar_el_tenant() {
         field_service::lifecycle::purgar(db.as_ref(), &req)
             .await
             .expect("purgar");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn debe_emitir_evento_outbox_al_completar_parada_con_envio() {
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(url) = url() else {
+            eprintln!("TEST_DATABASE_URL no definida: se omite la integración");
+            return;
+        };
+        let (db, pool) = preparar(&url).await;
+        let field = servicio(Arc::clone(&db));
+        let tenant = Uuid::new_v4().to_string();
+        let envio_id = Uuid::new_v4().to_string();
+        let ruta = field
+            .crear_ruta(&tenant, &json!({"nombre": "Ruta integración"}))
+            .await
+            .expect("ruta");
+        let ruta_id = ruta["id"].as_str().expect("ruta id").to_string();
+        let parada = field
+            .agregar_parada(
+                &tenant,
+                &ruta_id,
+                &json!({
+                    "nombre": "Cliente Uno",
+                    "envioId": envio_id,
+                    "podReceptor": "Ana Pérez",
+                    "podNotas": "Recibido en portería"
+                }),
+            )
+            .await
+            .expect("parada");
+        assert_eq!(parada["envio_id"], envio_id);
+        let parada_id = parada["id"].as_str().expect("parada id").to_string();
+        let pendientes: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM field.outbox
+              WHERE estado = 'pendiente' AND payload->'data'->>'empresa_id' = $1",
+        )
+        .bind(&tenant)
+        .fetch_one(&pool)
+        .await
+        .expect("outbox inicial");
+        assert_eq!(pendientes, 0);
+
+        let actualizada = field
+            .actualizar_parada(&tenant, &ruta_id, &parada_id, &json!({"completada": true}))
+            .await
+            .expect("completar parada");
+        assert_eq!(actualizada["completada"], true);
+
+        let fila = sqlx::query(
+            "SELECT tipo, payload FROM field.outbox
+              WHERE estado = 'pendiente' AND payload->'data'->>'empresa_id' = $1
+              ORDER BY creado_en DESC LIMIT 1",
+        )
+        .bind(&tenant)
+        .fetch_one(&pool)
+        .await
+        .expect("evento outbox");
+        use sqlx::Row;
+        let tipo: String = fila.try_get("tipo").expect("tipo");
+        let payload: Value = fila.try_get("payload").expect("payload");
+        assert_eq!(tipo, "field.parada.completada");
+        assert_eq!(payload["data"]["empresa_id"], tenant);
+        assert_eq!(payload["data"]["envio_id"], envio_id);
+        assert_eq!(payload["data"]["parada_id"], parada_id);
+        assert_eq!(payload["data"]["receptor"], "Ana Pérez");
+        assert_eq!(payload["data"]["pod_notas"], "Recibido en portería");
+        assert!(payload["data"]["completada_en"]
+            .as_str()
+            .is_some_and(|v| v.ends_with('Z')));
+
+        // Repetir la misma actualización no duplica el evento.
+        field
+            .actualizar_parada(
+                &tenant,
+                &ruta_id,
+                &parada_id,
+                &json!({"completada": true, "notas": "sin cambio de estado"}),
+            )
+            .await
+            .expect("repetir parada");
+        let total: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM field.outbox
+              WHERE tipo = 'field.parada.completada'
+                AND payload->'data'->>'empresa_id' = $1",
+        )
+        .bind(&tenant)
+        .fetch_one(&pool)
+        .await
+        .expect("total eventos");
+        assert_eq!(total, 1);
+        db.cerrar().await;
+        pool.close().await;
     })
     .await
 }
