@@ -51,11 +51,13 @@ impl Envios {
 
         let mut __rls_tx_2 = self.db.transaccion().await.map_err(error_db)?;
 
-        let fila = sqlx::query(
+        let insertada = sqlx::query(
             "INSERT INTO logistics.envios
                 (id, guia, order_id, empresa_id, negocio_id, parte_id, proveedor_tipo,
                  proveedor_tenant_id, monto_cents, estado)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'en_preparacion') RETURNING *",
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'en_preparacion')
+             ON CONFLICT DO NOTHING
+             RETURNING *",
         )
         .bind(Uuid::new_v4())
         .bind(&guia)
@@ -74,8 +76,24 @@ impl Envios {
         .bind(monto_cents)
         .fetch_optional(&mut *__rls_tx_2)
         .await
-        .map_err(error_db)?
-        .ok_or_else(|| ApiError::dominio("ENVIO_FALLIDO", "No se pudo preparar el envio."))?;
+        .map_err(error_db)?;
+        // Otra entrega concurrente pudo insertar la guía entre el SELECT y el
+        // INSERT; se devuelve la fila ganadora (idempotencia por índices únicos).
+        let fila = match insertada {
+            Some(fila) => fila,
+            None => sqlx::query(
+                "SELECT * FROM logistics.envios
+                  WHERE order_id = $1 AND empresa_id = $2
+                    AND negocio_id IS NOT DISTINCT FROM $3",
+            )
+            .bind(order_uuid)
+            .bind(empresa_uuid)
+            .bind(negocio_uuid)
+            .fetch_optional(&mut *__rls_tx_2)
+            .await
+            .map_err(error_db)?
+            .ok_or_else(|| ApiError::dominio("ENVIO_FALLIDO", "No se pudo preparar el envio."))?,
+        };
         __rls_tx_2.commit().await.map_err(error_db)?;
 
         let envio = fila_envio(&fila)?;
