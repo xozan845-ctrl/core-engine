@@ -2,7 +2,8 @@
 //!
 //! - `payment.procesado` prepara la guía de despacho y emite `shipment.started`.
 //! - `order.status.updated` notifica; si `entregada` emite `order.completado`
-//!   (comisiones devengan) y si `devuelta` emite `devolucion.solicitada`.
+//!   (comisiones devengan). `devolucion.solicitada` pertenece a orders-service
+//!   (R-MS-14) y no se duplica aquí.
 //!
 //! Idempotencia por `event_id` en `logistics.eventos_procesados`.
 
@@ -10,7 +11,7 @@ use crate::db::Db;
 use crate::envios::{error_db, parsear_uuid, Envio, EnviosPort};
 use crate::errors::ApiError;
 use crate::logs::{ejecutar_con_contexto, ContextoCorrelacion};
-use crate::outbox::{Outbox, DEVOLUCION_SOLICITADA, ORDER_COMPLETADO, SHIPMENT_STARTED};
+use crate::outbox::{Outbox, ORDER_COMPLETADO, SHIPMENT_STARTED};
 use crate::rabbit::Rabbit;
 use serde_json::{json, Map, Value};
 use sqlx::{Postgres, Transaction};
@@ -61,14 +62,8 @@ impl LogisticsConsumer {
             .to_string();
 
         enum Accion {
-            Pago {
-                order_id: String,
-            },
-            Estado {
-                order_id: String,
-                estado: String,
-                motivo: Option<String>,
-            },
+            Pago { order_id: String },
+            Estado { order_id: String, estado: String },
         }
 
         let accion = if tipo == "payment.procesado" {
@@ -79,15 +74,7 @@ impl LogisticsConsumer {
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_string();
-            let motivo = data
-                .get("motivo")
-                .and_then(Value::as_str)
-                .map(str::to_string);
-            Accion::Estado {
-                order_id,
-                estado,
-                motivo,
-            }
+            Accion::Estado { order_id, estado }
         };
 
         let mut tx = self.db.transaccion_servicio().await.map_err(error_db)?;
@@ -112,11 +99,7 @@ impl LogisticsConsumer {
                         .await?;
                 }
             }
-            Accion::Estado {
-                order_id,
-                estado,
-                motivo,
-            } => {
+            Accion::Estado { order_id, estado } => {
                 if estado == "entregada" {
                     self.outbox
                         .insertar_en_transaccion(
@@ -125,32 +108,6 @@ impl LogisticsConsumer {
                             json!({
                                 "order_id": order_id,
                                 "entregado_en": crate::metrics::ahora_iso(),
-                            }),
-                        )
-                        .await?;
-                } else if estado == "devuelta" {
-                    let items = match self.envios.consultar_orden(order_id).await? {
-                        Some(orden) => orden
-                            .items
-                            .iter()
-                            .map(|item| {
-                                json!({
-                                    "empresa_id": item.empresa_id,
-                                    "sku": item.sku,
-                                    "cantidad": item.cantidad,
-                                })
-                            })
-                            .collect::<Vec<Value>>(),
-                        None => Vec::new(),
-                    };
-                    self.outbox
-                        .insertar_en_transaccion(
-                            &mut tx,
-                            DEVOLUCION_SOLICITADA,
-                            json!({
-                                "order_id": order_id,
-                                "motivo": motivo.clone().unwrap_or_else(|| "devolucion aprobada".to_string()),
-                                "items": items,
                             }),
                         )
                         .await?;
@@ -182,14 +139,6 @@ impl LogisticsConsumer {
                         "envios",
                         crate::campos! {
                             "msg": "Orden completada: comision listo para devengar",
-                            "order_id": order_id,
-                        },
-                    );
-                } else if estado == "devuelta" {
-                    crate::logs::info(
-                        "envios",
-                        crate::campos! {
-                            "msg": "Devolucion solicitada: stock y comision se revertiran",
                             "order_id": order_id,
                         },
                     );

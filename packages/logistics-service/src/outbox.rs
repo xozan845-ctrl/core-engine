@@ -14,7 +14,6 @@ use uuid::Uuid;
 
 pub const SHIPMENT_STARTED: &str = "shipment.started";
 pub const ORDER_COMPLETADO: &str = "order.completado";
-pub const DEVOLUCION_SOLICITADA: &str = "devolucion.solicitada";
 
 pub const METRICAS_OUTBOX: [&str; 4] = [
     "core_engine_outbox_pending_events",
@@ -160,6 +159,5 @@ mod tests {
     fn debe_nombrar_los_eventos_igual_que_el_contrato() {
         assert_eq!(SHIPMENT_STARTED, "shipment.started");
         assert_eq!(ORDER_COMPLETADO, "order.completado");
-        assert_eq!(DEVOLUCION_SOLICITADA, "devolucion.solicitada");
     }
 }
