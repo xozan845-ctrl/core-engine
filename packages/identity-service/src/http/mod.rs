@@ -10,6 +10,7 @@ pub mod auth;
 pub mod capacidades;
 pub mod configuracion_sitio;
 pub mod empresas;
+pub mod empresas_logistica;
 pub mod envelope;
 pub mod extensiones;
 pub mod internal;
@@ -123,6 +124,10 @@ pub fn build_router(state: AppState) -> Router {
             patch(usuarios::actualizar_avatar),
         )
         .route("/api/v2/empresas", post(empresas::crear))
+        .route(
+            "/api/v2/logistics/companies",
+            post(empresas_logistica::crear),
+        )
         .route("/api/v2/empresas/{id}", get(empresas::obtener))
         .route(
             "/api/v2/empresas/{id}/perfil",
