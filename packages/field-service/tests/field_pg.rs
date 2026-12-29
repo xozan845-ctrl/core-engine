@@ -6,6 +6,9 @@ use async_trait::async_trait;
 use field_service::clients::{Partes, PartesNoDisponible};
 use field_service::db::Db;
 use field_service::field::FieldService;
+use field_service::metrics::Metrics;
+use field_service::outbox::Outbox;
+use field_service::rabbit::Rabbit;
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use std::sync::{Arc, OnceLock};
@@ -537,6 +540,24 @@ async fn debe_emitir_evento_outbox_al_completar_parada_con_envio() {
         assert!(payload["data"]["completada_en"]
             .as_str()
             .is_some_and(|v| v.ends_with('Z')));
+
+        // El publicador con un broker inalcanzable conserva el evento pendiente.
+        let outbox = Outbox::nueva("field.outbox");
+        let metrics = Metrics::nueva("field-service");
+        let rabbit = Rabbit::nueva("amqp://127.0.0.1:1/%2f");
+        outbox
+            .publicar_pendientes(&db, &rabbit, &metrics)
+            .await
+            .expect("publicador sin broker");
+        let siguen_pendientes: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM field.outbox
+              WHERE estado = 'pendiente' AND payload->'data'->>'empresa_id' = $1",
+        )
+        .bind(&tenant)
+        .fetch_one(&pool)
+        .await
+        .expect("pendientes tras fallo");
+        assert_eq!(siguen_pendientes, 1);
 
         // Repetir la misma actualización no duplica el evento.
         field
