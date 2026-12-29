@@ -67,7 +67,27 @@ impl Personal {
                 {"campo": "canal", "restricciones": ["isIn"]}
             ])));
         }
+        if let Some(objeto) = metadata.as_object_mut() {
+            objeto.insert("canal".into(), json!(canal));
+        }
         let mut tx = self.db.transaccion().await.map_err(interno)?;
+        let cuenta: Option<Option<Uuid>> = sqlx::query_scalar(
+            "SELECT tenant_id FROM identity.usuarios WHERE LOWER(correo) = LOWER($1)",
+        )
+        .bind(&correo)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(interno)?;
+        if let Some(Some(tenant)) = cuenta {
+            if tenant.to_string() != empresa_id {
+                return Err(ApiError::nueva(
+                    "CUENTA_EN_OTRA_EMPRESA",
+                    "El correo pertenece a una cuenta de otra empresa.",
+                    StatusCode::CONFLICT,
+                ));
+            }
+        }
+        marcar_invitaciones_expiradas(&mut tx, empresa_id).await?;
         let fila = sqlx::query(
             "WITH creada AS (
                INSERT INTO identity.invitaciones_personal
@@ -108,7 +128,7 @@ impl Personal {
         .bind(&actor.user_id)
         .fetch_optional(&mut *tx)
         .await
-        .map_err(interno)?;
+        .map_err(conflicto_invitacion)?;
         auditoria::registrar(
             &mut tx,
             &actor.user_id,
@@ -129,13 +149,16 @@ impl Personal {
         let fila = fila
             .ok_or_else(|| ApiError::conflicto("No se pudo generar el enlace de incorporación."))?;
         let datos_invitacion: Value = fila.try_get("datos").map_err(interno)?;
-        let mut datos_invitacion = datos_invitacion;
+        let mut datos_invitacion = con_canal_invitacion(datos_invitacion);
         let url = format!("{}/incorporacion/{token}", self.frontend_url);
-        if canal == "email" {
-            self.enviar_invitacion(&datos_invitacion, &url).await;
-        }
+        let correo_enviado = if canal == "email" {
+            self.enviar_invitacion(&datos_invitacion, &url).await
+        } else {
+            false
+        };
         if let Some(objeto) = datos_invitacion.as_object_mut() {
             objeto.insert("url_invitacion".into(), json!(url));
+            objeto.insert("correo_enviado".into(), json!(correo_enviado));
         }
         Ok(normalizar_fechas(datos_invitacion, &["expira_en"]))
     }
@@ -150,6 +173,7 @@ impl Personal {
         let empresa_global = contexto.empresa_global;
         let negocio_id = contexto.negocio_id.clone();
         let mut tx = self.db.transaccion().await.map_err(interno)?;
+        marcar_invitaciones_expiradas(&mut tx, empresa_id).await?;
         let filas = sqlx::query(
             "SELECT to_jsonb(i) || jsonb_build_object('rol_nombre', r.nombre) AS datos
                FROM identity.invitaciones_personal i
@@ -171,6 +195,7 @@ impl Personal {
             .iter()
             .map(|fila| {
                 let datos: Value = fila.try_get("datos").map_err(interno)?;
+                let datos = con_canal_invitacion(datos);
                 Ok(normalizar_fechas(datos, &["expira_en", "creada_en"]))
             })
             .collect()
@@ -184,6 +209,7 @@ impl Personal {
     ) -> Result<Value, ApiError> {
         let contexto = self.contexto(actor, empresa_id).await?;
         let mut tx = self.db.transaccion().await.map_err(interno)?;
+        marcar_invitaciones_expiradas(&mut tx, empresa_id).await?;
         let invitacion = sqlx::query(
             "SELECT negocio_id FROM identity.invitaciones_personal
               WHERE id = $1::uuid AND empresa_id = $2::uuid AND estado = 'pendiente'",
@@ -224,6 +250,95 @@ impl Personal {
         Ok(json!({ "ok": true }))
     }
 
+    pub async fn reenviar_invitacion(
+        &self,
+        actor: &UsuarioContexto,
+        empresa_id: &str,
+        invitacion_id: &str,
+    ) -> Result<Value, ApiError> {
+        let contexto = self.contexto(actor, empresa_id).await?;
+        let mut tx = self.db.transaccion().await.map_err(interno)?;
+        marcar_invitaciones_expiradas(&mut tx, empresa_id).await?;
+        let actual = sqlx::query(
+            "SELECT i.negocio_id, i.estado, r.nombre AS rol_nombre,
+                    e.nombre AS empresa_nombre
+               FROM identity.invitaciones_personal i
+               JOIN identity.roles_empresa r ON r.id = i.rol_empresa_id
+               JOIN identity.empresas e ON e.id = i.empresa_id
+              WHERE i.id = $1::uuid AND i.empresa_id = $2::uuid
+              FOR UPDATE OF i",
+        )
+        .bind(invitacion_id)
+        .bind(empresa_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(interno)?
+        .ok_or_else(|| ApiError::no_encontrado("Invitación", invitacion_id))?;
+        let negocio_id: Option<Uuid> = actual.try_get("negocio_id").map_err(interno)?;
+        let negocio_texto = negocio_id.map(|id| id.to_string());
+        Self::exigir_gestion(&contexto, negocio_texto.as_deref())?;
+        let estado: String = actual.try_get("estado").map_err(interno)?;
+        if estado != "pendiente" && estado != "expirada" {
+            return Err(ApiError::nueva(
+                "INVITACION_NO_REENVIABLE",
+                "Solo se puede reenviar una invitación pendiente o expirada.",
+                StatusCode::CONFLICT,
+            ));
+        }
+        let rol_nombre: String = actual.try_get("rol_nombre").map_err(interno)?;
+        let empresa_nombre: String = actual.try_get("empresa_nombre").map_err(interno)?;
+        let token = token_aleatorio();
+        let expira = Utc::now() + Duration::hours(TOKEN_TTL_HORAS);
+        let fila = sqlx::query(
+            "UPDATE identity.invitaciones_personal
+                SET estado = 'pendiente', token_hash = $3, expira_en = $4,
+                    revocada_en = NULL
+              WHERE id = $1::uuid AND empresa_id = $2::uuid
+              RETURNING to_jsonb(invitaciones_personal) ||
+                jsonb_build_object('rol_nombre', $5, 'empresa_nombre', $6) AS datos",
+        )
+        .bind(invitacion_id)
+        .bind(empresa_id)
+        .bind(hash_token(&token))
+        .bind(expira)
+        .bind(&rol_nombre)
+        .bind(&empresa_nombre)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(conflicto_invitacion)?
+        .ok_or_else(|| ApiError::no_encontrado("Invitación", invitacion_id))?;
+        auditoria::registrar(
+            &mut tx,
+            &actor.user_id,
+            empresa_id,
+            negocio_texto.as_deref(),
+            "invitacion.reenviada",
+            "invitacion_personal",
+            Some(invitacion_id),
+            json!({ "estado_anterior": estado }),
+        )
+        .await?;
+        tx.commit().await.map_err(interno)?;
+        let datos: Value = fila.try_get("datos").map_err(interno)?;
+        let mut datos = con_canal_invitacion(datos);
+        let canal = datos
+            .get("canal")
+            .and_then(Value::as_str)
+            .unwrap_or("email")
+            .to_string();
+        let url = format!("{}/incorporacion/{token}", self.frontend_url);
+        let correo_enviado = if canal == "email" {
+            self.enviar_invitacion(&datos, &url).await
+        } else {
+            false
+        };
+        if let Some(objeto) = datos.as_object_mut() {
+            objeto.insert("url_invitacion".into(), json!(url));
+            objeto.insert("correo_enviado".into(), json!(correo_enviado));
+        }
+        Ok(normalizar_fechas(datos, &["expira_en", "creada_en"]))
+    }
+
     pub async fn actualizar_invitacion(
         &self,
         actor: &UsuarioContexto,
@@ -233,6 +348,7 @@ impl Personal {
     ) -> Result<Value, ApiError> {
         let contexto = self.contexto(actor, empresa_id).await?;
         let mut tx = self.db.transaccion().await.map_err(interno)?;
+        marcar_invitaciones_expiradas(&mut tx, empresa_id).await?;
         let actual = sqlx::query(
             "SELECT i.correo, i.nombre, i.tipo, i.rol_empresa_id, i.tienda_id,
                     i.puesto_id, i.negocio_id, i.metadata, i.estado,
@@ -413,6 +529,7 @@ impl Personal {
         .await?;
         tx.commit().await.map_err(interno)?;
         let datos: Value = fila.try_get("datos").map_err(interno)?;
+        let datos = con_canal_invitacion(datos);
         Ok(normalizar_fechas(datos, &["expira_en", "creada_en"]))
     }
 
@@ -424,6 +541,7 @@ impl Personal {
     ) -> Result<Value, ApiError> {
         let contexto = self.contexto(actor, empresa_id).await?;
         let mut tx = self.db.transaccion().await.map_err(interno)?;
+        marcar_invitaciones_expiradas(&mut tx, empresa_id).await?;
         let actual = sqlx::query(
             "SELECT correo, estado, negocio_id
                FROM identity.invitaciones_personal
@@ -640,7 +758,127 @@ impl Personal {
         Ok(salida)
     }
 
-    async fn enviar_invitacion(&self, datos: &Value, url: &str) {
+    /// Acepta una invitación vigente con una cuenta ya autenticada.
+    ///
+    /// Solo usa el enlace quien controla el correo invitado (la sesión debe
+    /// corresponder a ese correo) y la cuenta no puede pertenecer a otro tenant.
+    pub async fn aceptar_invitacion_existente(
+        &self,
+        actor: &UsuarioContexto,
+        token: &str,
+    ) -> Result<Value, ApiError> {
+        let mut tx = self.db.transaccion().await.map_err(interno)?;
+        let invitacion = self.buscar_vigente(&mut tx, token, true).await?;
+        let empresa_id = texto(&invitacion, "empresa_id");
+        let correo_invitacion = texto(&invitacion, "correo");
+        let usuario = sqlx::query(
+            "SELECT correo, tenant_id
+               FROM identity.usuarios
+              WHERE id = $1::uuid
+              FOR UPDATE",
+        )
+        .bind(&actor.user_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(interno)?
+        .ok_or_else(|| ApiError::no_encontrado("Usuario", &actor.user_id))?;
+        let correo_usuario: String = usuario.try_get("correo").map_err(interno)?;
+        if !correo_usuario.eq_ignore_ascii_case(&correo_invitacion) {
+            return Err(ApiError::acceso_denegado(
+                "La invitación pertenece a otro correo electrónico.",
+            ));
+        }
+        let tenant_actual: Option<Uuid> = usuario.try_get("tenant_id").map_err(interno)?;
+        if let Some(tenant) = tenant_actual {
+            if tenant.to_string() != empresa_id {
+                return Err(ApiError::nueva(
+                    "CUENTA_EN_OTRA_EMPRESA",
+                    "La cuenta pertenece a otra empresa; no se puede incorporar a esta.",
+                    StatusCode::CONFLICT,
+                ));
+            }
+        } else {
+            sqlx::query(
+                "UPDATE identity.usuarios
+                    SET tenant_id = $1::uuid, actualizado_en = NOW()
+                  WHERE id = $2::uuid",
+            )
+            .bind(&empresa_id)
+            .bind(&actor.user_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(interno)?;
+        }
+        let rol_empresa_id = texto(&invitacion, "rol_empresa_id");
+        let tienda_id = invitacion
+            .get("tienda_id")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        let puesto_id = invitacion
+            .get("puesto_id")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        let negocio_id = invitacion
+            .get("negocio_id")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        let metadata = invitacion
+            .get("metadata")
+            .cloned()
+            .unwrap_or_else(|| json!({}));
+        sqlx::query(
+            "INSERT INTO identity.asignaciones_personal AS a
+               (empresa_id, usuario_id, rol_empresa_id, tienda_id, puesto_id,
+                negocio_id, metadata, creado_por)
+             VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid,
+                     COALESCE($7::jsonb, '{}'::jsonb), $2::uuid)",
+        )
+        .bind(&empresa_id)
+        .bind(&actor.user_id)
+        .bind(&rol_empresa_id)
+        .bind(tienda_id.as_deref())
+        .bind(puesto_id.as_deref())
+        .bind(negocio_id.as_deref())
+        .bind(metadata)
+        .execute(&mut *tx)
+        .await
+        .map_err(interno)?;
+        sqlx::query(
+            "UPDATE identity.invitaciones_personal
+                SET estado = 'aceptada', aceptada_en = NOW(),
+                    aceptada_por_usuario_id = $1::uuid
+              WHERE id = $2::uuid",
+        )
+        .bind(&actor.user_id)
+        .bind(texto(&invitacion, "id"))
+        .execute(&mut *tx)
+        .await
+        .map_err(interno)?;
+        auditoria::registrar(
+            &mut tx,
+            &actor.user_id,
+            &empresa_id,
+            negocio_id.as_deref(),
+            "invitacion.aceptada",
+            "invitacion_personal",
+            Some(&texto(&invitacion, "id")),
+            json!({ "correo": correo_invitacion, "cuenta_existente": true }),
+        )
+        .await?;
+        tx.commit().await.map_err(interno)?;
+
+        self.auth.marcar_correo_verificado(&actor.user_id).await?;
+        let sesion = self.auth.crear_sesion_para(&actor.user_id).await?;
+        let mut salida = serde_json::to_value(&sesion).map_err(|_| ApiError::interno())?;
+        if let Some(usuario_salida) = salida.get_mut("usuario").and_then(Value::as_object_mut) {
+            usuario_salida.insert("rol_empresa_id".into(), json!(rol_empresa_id));
+            usuario_salida.insert("tienda_id".into(), json!(tienda_id));
+            usuario_salida.insert("puesto_id".into(), json!(puesto_id));
+        }
+        Ok(salida)
+    }
+
+    async fn enviar_invitacion(&self, datos: &Value, url: &str) -> bool {
         let nombre = datos
             .get("nombre")
             .and_then(Value::as_str)
@@ -663,12 +901,14 @@ impl Personal {
         };
         let email = Arc::clone(&self.email);
         let envio = tokio::task::spawn_blocking(move || email.enviar(&mensaje)).await;
-        if !matches!(envio, Ok(Ok(()))) {
+        let enviado = matches!(envio, Ok(Ok(())));
+        if !enviado {
             crate::logs::error(
                 "identity.personal",
                 crate::campos! { "msg": "email_invitacion_fallido" },
             );
         }
+        enviado
     }
 
     async fn buscar_vigente(
