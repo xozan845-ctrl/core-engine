@@ -26,7 +26,7 @@ servicio; se regenera con `npm run architecture:report`.
 | `stock.updated` | inventory-service | market-intelligence-service, stores-service |
 | `storage.objeto.eliminado` | storage-service | — |
 | `storage.objeto.subido` | storage-service | — |
-| `venta.directa.acreditada` | commissions-service | finance-service |
+| `venta.directa.acreditada` | commissions-service | analytics-service, finance-service |
 | `venta.geolocalizada` | sistema externo | market-intelligence-service |
 
 > Un evento sin publisher local puede ser externo (`venta.geolocalizada`) o
