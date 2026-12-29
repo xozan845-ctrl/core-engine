@@ -155,6 +155,7 @@ impl Pagos {
     /// confirmados; los manuales quedan pendientes hasta la confirmación. Si
     /// el método declara `cargo_externo` (o es `simulado`), se crea el cargo en
     /// la pasarela antes de persistir la referencia.
+    #[allow(clippy::too_many_arguments)]
     pub async fn registrar(
         &self,
         order_id: &str,
@@ -163,6 +164,7 @@ impl Pagos {
         metodo: &MetodoPago,
         monto_cents: i64,
         moneda: &str,
+        confirmar_inmediato: bool,
     ) -> Result<Option<String>, ApiError> {
         let cargo_externo = metodo
             .config
@@ -193,7 +195,9 @@ impl Pagos {
         }
         // Una pasarela real nunca nace confirmada: el dinero todavía no se ha
         // cobrado. Solo el simulado puede dar por pagada la orden al instante.
-        let estado = if metodo.requiere_confirmacion
+        let estado = if confirmar_inmediato && !cargo_externo {
+            "confirmado"
+        } else if metodo.requiere_confirmacion
             || (cargo_externo && proveedor.nombre() != "simulado")
         {
             "pendiente"

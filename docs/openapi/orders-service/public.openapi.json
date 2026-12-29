@@ -515,11 +515,23 @@
               "type": "string",
               "format": "date"
             }
+          },
+          {
+            "name": "formato",
+            "required": false,
+            "in": "query",
+            "description": "Con `inicio` devuelve el resumen global de la empresa para el dashboard (objeto en vez de arreglo)",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "inicio"
+              ]
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Resumen de ventas por negocio",
+            "description": "Resumen de ventas por negocio (o resumen global de inicio con formato=inicio)",
             "content": {
               "application/json": {
                 "schema": {
