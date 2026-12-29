@@ -72,6 +72,7 @@ este índice evita mezclar las decisiones nuevas con las ADR históricas.
 | [0062](./0062-roles-postgresql-por-servicio.md) | Aceptado (implementado) | Un rol PostgreSQL por microservicio con DML solo en su esquema, lecturas cruzadas mínimas, RLS vía `authenticated` y `DATABASE_URL_<DESTINO>` por servicio |
 | [0063](./0063-claves-internas-por-destino.md) | Aceptado (implementado) | Claves `INTERNAL_API_KEY_<DESTINO>` por servicio destino, allowlist de emisores y `INTERNAL_API_KEY` reservada al diagnóstico del gateway |
 | [0064](./0064-platform-admin-rls-fail-closed.md) | Aceptado (implementado) | RLS fail-closed sin `super_admin` por defecto, guard de `.pool()`, endurecimiento reaplicado, `platform_admin` separado de `admin` y contabilidad aislada por tenant |
+| [0065](./0065-dlq-parking-durable-y-replay.md) | Aceptado (implementado) | Parking durable `dead_letters`, replay interno idempotente, timeouts de publicación/confirmación, backoff no bloqueante y métricas/alertas de DLQ |
 
 ## Convención
 
