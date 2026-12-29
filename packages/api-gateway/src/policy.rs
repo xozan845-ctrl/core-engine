@@ -128,9 +128,10 @@ pub fn politicas() -> &'static [Politica] {
             // La autorización fina de roles, puestos e invitaciones vive en
             // identity-service: un rol de negocio puede administrar su negocio
             // aunque su rol global no sea `empresario`.
-            p(r"^/api/v2/empresas/[^/]+/(roles|puestos|asignaciones-personal|invitaciones/personal)(/|$)", &["GET", "POST", "PATCH"], Some(todos.clone())),
+            p(r"^/api/v2/empresas/[^/]+/(roles|puestos|permisos|asignaciones-personal|invitaciones/personal)(/|$)", &["GET", "POST", "PATCH", "DELETE"], Some(todos.clone())),
             p(r"^/api/v2/incorporaciones/[^/]+$", &["GET"], None),
             p(r"^/api/v2/incorporaciones/[^/]+/aceptar$", &["POST"], None),
+            p(r"^/api/v2/incorporaciones/[^/]+/aceptar-existente$", &["POST"], Some(todos.clone())),
             p(r"^/api/v2/tienda/items/[^/]+/resenas$", &["GET"], None),
             p(r"^/api/v2/comprador/(resenas|favoritos)(/|$)", &["GET", "POST", "PATCH", "DELETE"], Some(vec![COMPRADOR])),
             p(r"^/api/v2/admin/resenas/", &["PATCH"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN])),
@@ -519,5 +520,43 @@ mod tests {
         let tienda_publica =
             encontrar_politica("/api/v2/tiendas/t-1", "GET").expect("tienda pública");
         assert!(tienda_publica.roles.is_none());
+    }
+
+    #[test]
+    fn debe_permitir_operar_personal_delegado_y_aceptar_existente() {
+        for ruta in [
+            "/api/v2/empresas/e-1/roles/r-1",
+            "/api/v2/empresas/e-1/puestos/p-1",
+            "/api/v2/empresas/e-1/asignaciones-personal/a-1",
+            "/api/v2/empresas/e-1/invitaciones/personal/i-1",
+        ] {
+            let delete = encontrar_politica(ruta, "DELETE").expect("delete personal");
+            assert_eq!(
+                delete.roles.as_ref().map(Vec::len),
+                Some(ROLES.len()),
+                "DELETE {ruta} debe habilitar todos los roles y validar en identity"
+            );
+            assert!(delete.roles.as_ref().expect("roles").contains(&OPERATIVO));
+        }
+        let permisos = encontrar_politica("/api/v2/empresas/e-1/permisos", "GET")
+            .expect("catálogo de permisos");
+        assert!(permisos.roles.as_ref().expect("roles").contains(&OPERATIVO));
+        let reenviar = encontrar_politica(
+            "/api/v2/empresas/e-1/invitaciones/personal/i-1/reenviar",
+            "POST",
+        )
+        .expect("reenviar invitación");
+        assert!(reenviar.roles.as_ref().expect("roles").contains(&OPERATIVO));
+        let existente =
+            encontrar_politica("/api/v2/incorporaciones/token/aceptar-existente", "POST")
+                .expect("aceptar existente");
+        assert!(existente
+            .roles
+            .as_ref()
+            .expect("roles")
+            .contains(&OPERATIVO));
+        let publica = encontrar_politica("/api/v2/incorporaciones/token/aceptar", "POST")
+            .expect("aceptar público");
+        assert!(publica.roles.is_none());
     }
 }
