@@ -2164,3 +2164,67 @@ where
 {
     finance_service::logs::ejecutar_con_contexto(__core_engine_contexto_pruebas(), futuro).await
 }
+
+#[tokio::test]
+async fn no_debe_duplicar_asientos_con_entregas_concurrentes_del_mismo_evento() {
+    __core_engine_en_contexto(async {
+        let Some(url) = url() else { return };
+        let _guard = DB_LOCK.lock().await;
+        provisionar(&url).await;
+        let db = Arc::new(Db::conectar(&url).await.expect("db"));
+        let contabilidad = Arc::new(Contabilidad::nueva(
+            Arc::clone(&db),
+            Outbox::nueva("finance.outbox"),
+        ));
+        let consumidor = Arc::new(Consumidor::nuevo(
+            Arc::clone(&db),
+            Arc::clone(&contabilidad),
+            Arc::new(OrdenesFijas),
+            0.12,
+        ));
+        let evento = json!({
+            "event_id": "99999999-9999-4999-8999-999999999999",
+            "tipo": "payment.procesado",
+            "ocurrido_en": "2026-11-13T10:00:00.000Z",
+            "data": {
+                "order_id": "22222222-2222-4222-8222-222222222222",
+                "monto_cents": 115000,
+                "estado": "procesado",
+                "metodo": "simulado"
+            }
+        });
+        let mut bloqueo = db.pool().begin().await.expect("bloqueo");
+        sqlx::query("LOCK TABLE finance.metricas_mensuales IN ACCESS EXCLUSIVE MODE")
+            .execute(&mut *bloqueo)
+            .await
+            .expect("lock metricas");
+        let c1 = Arc::clone(&consumidor);
+        let c2 = Arc::clone(&consumidor);
+        let e1 = evento.clone();
+        let e2 = evento;
+        let t1 = tokio::spawn(async move { c1.manejar(&e1).await });
+        let t2 = tokio::spawn(async move { c2.manejar(&e2).await });
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        bloqueo.rollback().await.expect("liberar lock");
+        t1.await.expect("join 1").expect("primera entrega");
+        t2.await
+            .expect("join 2")
+            .expect("segunda entrega idempotente");
+        let asientos: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM finance.asientos")
+            .fetch_one(db.pool())
+            .await
+            .expect("asientos");
+        assert_eq!(
+            asientos, 1,
+            "el asiento contable debe registrarse una sola vez"
+        );
+        let gmv: i32 = sqlx::query_scalar(
+            "SELECT monto_cents FROM finance.metricas_mensuales WHERE tipo = 'gmv'",
+        )
+        .fetch_one(db.pool())
+        .await
+        .expect("gmv");
+        assert_eq!(gmv, 115_000);
+    })
+    .await
+}
