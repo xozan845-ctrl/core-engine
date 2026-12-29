@@ -7,7 +7,7 @@ use crate::clients::Catalogo;
 use crate::db::{fila_a_json, Db};
 use crate::errors::ApiError;
 use serde_json::{json, Map, Value};
-use sqlx::Row;
+use sqlx::{Postgres, Row, Transaction};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -704,6 +704,21 @@ impl Ofertas {
         stock_nuevo: i64,
     ) -> Result<(), ApiError> {
         let mut tx = self.db.transaccion().await.map_err(crate::db::interno)?;
+        self.sincronizar_stock_de_oferta_en_tx(&mut tx, empresa_id, sku, stock_nuevo)
+            .await?;
+        tx.commit().await.map_err(crate::db::interno)?;
+        Ok(())
+    }
+
+    /// Variante transaccional para consumidores: actualiza el stock dentro de
+    /// la misma transacción que registra la idempotencia (R-DI-4).
+    pub(crate) async fn sincronizar_stock_de_oferta_en_tx(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        empresa_id: &str,
+        sku: &str,
+        stock_nuevo: i64,
+    ) -> Result<(), ApiError> {
         sqlx::query(
             "UPDATE stores.ofertas o
                 SET stock = $3::int, estado = CASE WHEN $3 > 0 THEN 'activa' ELSE 'agotada' END
@@ -716,10 +731,9 @@ impl Ofertas {
         .bind(empresa_id)
         .bind(sku)
         .bind(stock_nuevo.max(0))
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(crate::db::interno)?;
-        tx.commit().await.map_err(crate::db::interno)?;
         Ok(())
     }
 }
