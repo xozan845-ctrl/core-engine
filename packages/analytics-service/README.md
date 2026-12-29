@@ -23,11 +23,11 @@ siendo el límite de datos; el negocio es la unidad de comparación.
 | Esquema | `analytics` (lee `identity.empresas`/`negocios`) |
 | Outbox | No publica; `analytics.eventos_procesados` para idempotencia |
 | Capacidad | `analitica_negocios` (activa por defecto en verticales/packs/empresas) |
-| Consume | `order.completado` (cola `analytics.orders`), `comision.acreditada` (cola `analytics.comisiones`) |
+| Consume | `order.completado`, `devolucion.recibida`, `devolucion.solicitada` (cola `analytics.orders`), `comision.acreditada` y `venta.directa.acreditada` (cola `analytics.comisiones`) |
 | Dependencias | `orders` (detalle de la orden), `identity` (capacidades) |
 | Worker | reportes vencidos cada 5 minutos |
 | Entornos | dev, stage, producción |
-| Expuesto al host | No (el gateway aún no tiene destino `/api/v2/analytics/**`) |
+| Expuesto al host | No; el gateway enruta `/api/v2/analytics/**` al servicio |
 
 ### Variables de entorno
 
@@ -43,10 +43,11 @@ siendo el límite de datos; el negocio es la unidad de comparación.
 | `OUTBOX_TABLA` | No | `outbox` | No usado para publicar |
 | `INTERNAL_REQUEST_TIMEOUT_MS` | No | `3000` | Timeout interno |
 
-> **Importante:** el API Gateway actual **no enruta** `/api/v2/analytics/**`.
-> El servicio funciona y consume eventos, pero esa superficie no es alcanzable
-> desde el borde hasta que se añada un `Destino` en `proxy.rs`. Es una deuda
-> documentada.
+> El resumen de inicio de empresa está en
+> `GET /api/v2/analytics/empresa/inicio` (ADR-0066): ámbito empresa por
+> defecto, `comercial` + `clientes`/retención, con `evolucion_total` agregada
+> y `totales.clientes_unicos` a nivel empresa. `venta.directa.acreditada` se
+> registra con comisión de plataforma 0 para no mezclarla con comisiones.
 
 ---
 
