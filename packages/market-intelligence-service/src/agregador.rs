@@ -8,6 +8,8 @@ use crate::logs;
 use async_trait::async_trait;
 use chrono::{Datelike, Utc};
 use serde_json::json;
+use sqlx::{Postgres, Transaction};
+use uuid::Uuid;
 
 #[async_trait]
 pub trait AgregadorPort: Send + Sync {
@@ -25,6 +27,30 @@ pub trait AgregadorPort: Send + Sync {
 
     async fn procesar_stock_actualizado(
         &self,
+        empresa_id: &str,
+        sku: &str,
+        stock_restante: i32,
+        nombre: Option<&str>,
+    ) -> Result<(), ApiError>;
+
+    /// Variantes transaccionales para el consumidor: la marca de idempotencia
+    /// y el efecto comparten la transacción del llamador (R-DI-4).
+    async fn procesar_venta_geolocalizada_en_tx(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        data: &VentaGeolocalizada,
+    ) -> Result<(), ApiError>;
+
+    async fn procesar_orden_completada_en_tx(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        order_id: &str,
+        vendedor_id: &str,
+    ) -> Result<(), ApiError>;
+
+    async fn procesar_stock_actualizado_en_tx(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
         empresa_id: &str,
         sku: &str,
         stock_restante: i32,
@@ -81,6 +107,41 @@ impl Inteligencia {
             return Ok(());
         }
 
+        Self::agregar_venta_en_tx(&mut tx, data, order_uuid, vendedor_uuid, empresa_mercado)
+            .await?;
+        tx.commit().await.map_err(error_db)?;
+
+        log_venta_agregada(data);
+        Ok(())
+    }
+
+    /// Agrega la venta usando la transacción del consumidor, que ya reclamó el
+    /// `event_id` al inicio de la misma transacción.
+    pub async fn procesar_venta_geolocalizada_en_tx(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        data: &VentaGeolocalizada,
+    ) -> Result<(), ApiError> {
+        if data.skus.is_empty() {
+            return Err(ApiError::nueva(
+                "VENTA_SIN_SKUS",
+                "La venta no tiene SKUs.",
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            ));
+        }
+        let order_uuid = parsear_uuid(&data.order_id)?;
+        let vendedor_uuid = parsear_uuid(&data.vendedor_id)?;
+        let empresa_mercado = parsear_uuid(EMPRESA_MERCADO_ID)?;
+        Self::agregar_venta_en_tx(tx, data, order_uuid, vendedor_uuid, empresa_mercado).await
+    }
+
+    async fn agregar_venta_en_tx(
+        tx: &mut Transaction<'_, Postgres>,
+        data: &VentaGeolocalizada,
+        order_uuid: Uuid,
+        vendedor_uuid: Uuid,
+        empresa_mercado: Uuid,
+    ) -> Result<(), ApiError> {
         let cantidad_skus = data.skus.len() as i64;
         let monto_por_sku = data.monto_cents / cantidad_skus;
         let ocurrido_en = Utc::now();
@@ -112,7 +173,7 @@ impl Inteligencia {
             .bind(data.rango_edad.as_deref())
             .bind(data.genero.as_deref())
             .bind(ocurrido_en)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(error_db)?;
         }
@@ -128,7 +189,7 @@ impl Inteligencia {
             .bind(lng)
             .bind(1_i32)
             .bind(vendedor_uuid)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(error_db)?;
         }
@@ -147,7 +208,7 @@ impl Inteligencia {
         )
         .bind(vendedor_uuid)
         .bind(data.monto_cents)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(error_db)?;
 
@@ -167,7 +228,7 @@ impl Inteligencia {
             .bind(lat_cell)
             .bind(lng_cell)
             .bind(data.monto_cents)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(error_db)?;
         }
@@ -187,7 +248,7 @@ impl Inteligencia {
             .bind(empresa_mercado)
             .bind(sku)
             .bind(monto_por_sku)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(error_db)?;
         }
@@ -209,28 +270,11 @@ impl Inteligencia {
             .bind(vendedor_uuid)
             .bind(monto_por_sku)
             .bind(dia_semana)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(error_db)?;
         }
 
-        tx.commit().await.map_err(error_db)?;
-
-        let geo = match (data.lat, data.lng) {
-            (Some(lat), Some(lng)) => json!({ "lat": lat, "lng": lng }),
-            _ => serde_json::Value::Null,
-        };
-        logs::info(
-            "inteligencia.agregador",
-            crate::campos! {
-                "msg": "Venta geolocalizada agregada",
-                "order_id": data.order_id,
-                "vendedor_id": data.vendedor_id,
-                "skus_count": data.skus.len(),
-                "monto_cents": data.monto_cents,
-                "geo": geo,
-            },
-        );
         Ok(())
     }
 
@@ -239,8 +283,23 @@ impl Inteligencia {
         order_id: &str,
         vendedor_id: &str,
     ) -> Result<(), ApiError> {
-        let mut __rls_tx_1 = self.db.transaccion().await.map_err(error_db)?;
+        let mut tx = self.db.transaccion().await.map_err(error_db)?;
+        self.procesar_orden_completada_en_tx(&mut tx, order_id, vendedor_id)
+            .await?;
+        tx.commit().await.map_err(error_db)?;
+        logs::info(
+            "inteligencia.agregador",
+            crate::campos! { "msg": "Orden completada registrada", "order_id": order_id },
+        );
+        Ok(())
+    }
 
+    pub async fn procesar_orden_completada_en_tx(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        _order_id: &str,
+        vendedor_id: &str,
+    ) -> Result<(), ApiError> {
         sqlx::query(
             "UPDATE intelligence.rendimiento_vendedor
              SET pedidos_entregados = pedidos_entregados + 1,
@@ -253,14 +312,9 @@ impl Inteligencia {
              WHERE vendedor_id = $1::uuid",
         )
         .bind(parsear_uuid(vendedor_id)?)
-        .execute(&mut *__rls_tx_1)
+        .execute(&mut **tx)
         .await
         .map_err(error_db)?;
-        __rls_tx_1.commit().await.map_err(error_db)?;
-        logs::info(
-            "inteligencia.agregador",
-            crate::campos! { "msg": "Orden completada registrada", "order_id": order_id },
-        );
         Ok(())
     }
 
@@ -271,8 +325,21 @@ impl Inteligencia {
         stock_restante: i32,
         nombre: Option<&str>,
     ) -> Result<(), ApiError> {
-        let mut __rls_tx_2 = self.db.transaccion().await.map_err(error_db)?;
+        let mut tx = self.db.transaccion().await.map_err(error_db)?;
+        self.procesar_stock_actualizado_en_tx(&mut tx, empresa_id, sku, stock_restante, nombre)
+            .await?;
+        tx.commit().await.map_err(error_db)?;
+        Ok(())
+    }
 
+    pub async fn procesar_stock_actualizado_en_tx(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        empresa_id: &str,
+        sku: &str,
+        stock_restante: i32,
+        nombre: Option<&str>,
+    ) -> Result<(), ApiError> {
         sqlx::query(
             "INSERT INTO intelligence.metricas_producto
                (empresa_id, sku, nombre, stock_actual, actualizado_en)
@@ -286,12 +353,29 @@ impl Inteligencia {
         .bind(sku)
         .bind(nombre.unwrap_or(""))
         .bind(stock_restante)
-        .execute(&mut *__rls_tx_2)
+        .execute(&mut **tx)
         .await
         .map_err(error_db)?;
-        __rls_tx_2.commit().await.map_err(error_db)?;
         Ok(())
     }
+}
+
+fn log_venta_agregada(data: &VentaGeolocalizada) {
+    let geo = match (data.lat, data.lng) {
+        (Some(lat), Some(lng)) => json!({ "lat": lat, "lng": lng }),
+        _ => serde_json::Value::Null,
+    };
+    logs::info(
+        "inteligencia.agregador",
+        crate::campos! {
+            "msg": "Venta geolocalizada agregada",
+            "order_id": data.order_id,
+            "vendedor_id": data.vendedor_id,
+            "skus_count": data.skus.len(),
+            "monto_cents": data.monto_cents,
+            "geo": geo,
+        },
+    );
 }
 
 #[async_trait]
@@ -322,6 +406,42 @@ impl AgregadorPort for Inteligencia {
         Inteligencia::procesar_stock_actualizado(self, empresa_id, sku, stock_restante, nombre)
             .await
     }
+
+    async fn procesar_venta_geolocalizada_en_tx(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        data: &VentaGeolocalizada,
+    ) -> Result<(), ApiError> {
+        Inteligencia::procesar_venta_geolocalizada_en_tx(self, tx, data).await
+    }
+
+    async fn procesar_orden_completada_en_tx(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        order_id: &str,
+        vendedor_id: &str,
+    ) -> Result<(), ApiError> {
+        Inteligencia::procesar_orden_completada_en_tx(self, tx, order_id, vendedor_id).await
+    }
+
+    async fn procesar_stock_actualizado_en_tx(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        empresa_id: &str,
+        sku: &str,
+        stock_restante: i32,
+        nombre: Option<&str>,
+    ) -> Result<(), ApiError> {
+        Inteligencia::procesar_stock_actualizado_en_tx(
+            self,
+            tx,
+            empresa_id,
+            sku,
+            stock_restante,
+            nombre,
+        )
+        .await
+    }
 }
 
 pub struct AgregadorNoDisponible;
@@ -342,6 +462,34 @@ impl AgregadorPort for AgregadorNoDisponible {
 
     async fn procesar_stock_actualizado(
         &self,
+        _: &str,
+        _: &str,
+        _: i32,
+        _: Option<&str>,
+    ) -> Result<(), ApiError> {
+        Err(ApiError::servicio_no_disponible("postgres"))
+    }
+
+    async fn procesar_venta_geolocalizada_en_tx(
+        &self,
+        _: &mut Transaction<'_, Postgres>,
+        _: &VentaGeolocalizada,
+    ) -> Result<(), ApiError> {
+        Err(ApiError::servicio_no_disponible("postgres"))
+    }
+
+    async fn procesar_orden_completada_en_tx(
+        &self,
+        _: &mut Transaction<'_, Postgres>,
+        _: &str,
+        _: &str,
+    ) -> Result<(), ApiError> {
+        Err(ApiError::servicio_no_disponible("postgres"))
+    }
+
+    async fn procesar_stock_actualizado_en_tx(
+        &self,
+        _: &mut Transaction<'_, Postgres>,
         _: &str,
         _: &str,
         _: i32,
