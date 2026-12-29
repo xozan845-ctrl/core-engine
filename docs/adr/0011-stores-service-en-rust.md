@@ -5,6 +5,9 @@
   en la primera promoción de la imagen
 - **Ámbito**: `stores-service` (HTTP público e interno, PostgreSQL/RLS,
   RabbitMQ, herencia de tema y validación contra `storage`/`catalog`)
+- **Nota (ADR-0069):** la exigencia de `participacion_porcentaje` al vendedor
+  fue retirada; la oferta guarda un override opcional de participación
+  empresarial (7–35 %).
 - **Referencias**: [ADR-0002](./0002-envelope-y-desacoplamiento.md),
   [ADR-0004](./0004-scheduling-service-en-rust.md),
   [ADR-0006](./0006-notifications-service-en-rust.md),
