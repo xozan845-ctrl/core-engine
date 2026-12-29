@@ -336,8 +336,13 @@ impl Envios {
         Ok(orden)
     }
 
-    /// Consulta una orden; `None` si orders no responde o responde error.
+    /// Consulta una orden; `Ok(None)` solo si orders responde 404. Si el
+    /// servicio no está disponible devuelve 503 para no disfrazar el fallo de
+    /// una orden inexistente (R-AR-5).
     pub async fn consultar_orden(&self, order_id: &str) -> Result<Option<OrdenExterna>, ApiError> {
-        Ok(self.orders.consultar(order_id).await.unwrap_or(None))
+        match self.orders.consultar(order_id).await {
+            Ok(orden) => Ok(orden),
+            Err(()) => Err(ApiError::servicio_no_disponible("orders-service")),
+        }
     }
 }
