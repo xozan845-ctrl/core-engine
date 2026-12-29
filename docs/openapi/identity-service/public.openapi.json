@@ -4700,6 +4700,57 @@
         "description": "Rechaza con VERTICAL_NO_SOPORTADA (400) verticales fuera de {retail, flota} y con PACK_INVALIDO / PACK_VERTICAL_INCOMPATIBLE packs inválidos o incompatibles."
       }
     },
+    "/api/v2/empresas/{empresaId}/permisos": {
+      "get": {
+        "operationId": "PersonalController_listarPermisos",
+        "parameters": [
+          {
+            "name": "empresaId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Catálogo de permisos activos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/MetaRespuesta"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Listar el catálogo de permisos de personal",
+        "tags": [
+          "Personal"
+        ]
+      }
+    },
     "/api/v2/empresas/{empresaId}/roles": {
       "post": {
         "operationId": "PersonalController_crearRol",
@@ -5297,6 +5348,65 @@
         ]
       }
     },
+    "/api/v2/empresas/{empresaId}/invitaciones/personal/{invitacionId}/reenviar": {
+      "post": {
+        "operationId": "PersonalController_reenviarInvitacion",
+        "parameters": [
+          {
+            "name": "empresaId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "invitacionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Invitación reenviada con enlace renovado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/MetaRespuesta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "La invitación ya fue aceptada, revocada o no es reenviable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reenviar una invitación pendiente o expirada con enlace nuevo",
+        "tags": [
+          "Personal"
+        ]
+      }
+    },
     "/api/v2/incorporaciones/{token}": {
       "get": {
         "operationId": "PersonalPublicController_consultar",
@@ -5388,6 +5498,60 @@
           }
         },
         "summary": "Aceptar una invitación o contratación y crear la cuenta",
+        "tags": [
+          "Personal"
+        ]
+      }
+    },
+    "/api/v2/incorporaciones/{token}/aceptar-existente": {
+      "post": {
+        "operationId": "PersonalPublicController_aceptarExistente",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Invitación aceptada con la cuenta existente",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/MetaRespuesta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "La sesión no corresponde al correo invitado"
+          },
+          "409": {
+            "description": "La cuenta pertenece a otra empresa"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Aceptar una invitación con una cuenta ya autenticada",
         "tags": [
           "Personal"
         ]

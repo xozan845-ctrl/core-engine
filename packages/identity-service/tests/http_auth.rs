@@ -3426,6 +3426,409 @@ async fn debe_gestionar_personal_e_incorporaciones() {
 }
 
 #[tokio::test]
+async fn debe_expirar_reenviar_invitaciones_y_listar_permisos() {
+    __core_engine_en_contexto(async {
+        let Some(ctx) = preparar().await else {
+            return;
+        };
+        let empresario = ctx
+            .usuarios
+            .crear(CrearUsuario {
+                nombre: "Empresario".into(),
+                correo: correo(),
+                contrasena: "ClaveSegura2026!".into(),
+                rol: "empresario".into(),
+                tenant_id: None,
+                personal_id: None,
+            })
+            .await
+            .expect("empresario");
+        let actor = autorizacion(&empresario.id, "empresario");
+        let slug = format!("empresa-{}", &Uuid::new_v4().simple().to_string()[..8]);
+        let (status, creada) = enviar(
+            &ctx.app,
+            "POST",
+            "/api/v2/empresas",
+            json!({
+                "nombre": "Empresa renovación",
+                "slug": slug,
+                "vertical_id": "retail",
+                "pack_codigo": "pack_retail"
+            }),
+            &headers(&actor),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        let empresa_id = creada["data"]["id"].as_str().expect("empresa").to_string();
+        let mut actor_pares = actor.clone();
+        actor_pares.push(("x-tenant", empresa_id.clone()));
+        let actor_headers = headers(&actor_pares);
+
+        let (status, catalogo) = enviar(
+            &ctx.app,
+            "GET",
+            &format!("/api/v2/empresas/{empresa_id}/permisos"),
+            Value::Null,
+            &actor_headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let codigos: Vec<&str> = catalogo["data"]
+            .as_array()
+            .expect("permisos")
+            .iter()
+            .filter_map(|permiso| permiso["codigo"].as_str())
+            .collect();
+        for esperado in [
+            "personal.gestionar",
+            "auditoria.leer",
+            "facturacion.comprobantes.emitir",
+        ] {
+            assert!(codigos.contains(&esperado), "falta permiso {esperado}");
+        }
+
+        let (status, rol) = enviar(
+            &ctx.app,
+            "POST",
+            &format!("/api/v2/empresas/{empresa_id}/roles"),
+            json!({
+                "codigo": "recepcion",
+                "nombre": "Recepción",
+                "permisos": { "acciones": ["catalogo.leer", "personal.leer"] }
+            }),
+            &actor_headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        let rol_id = rol["data"]["id"].as_str().expect("rol").to_string();
+
+        let correo_invitado = correo();
+        let (status, invitacion) = enviar(
+            &ctx.app,
+            "POST",
+            &format!("/api/v2/empresas/{empresa_id}/invitaciones/personal"),
+            json!({
+                "correo": correo_invitado,
+                "rol_empresa_id": rol_id,
+                "canal": "whatsapp"
+            }),
+            &actor_headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(invitacion["data"]["canal"], "whatsapp");
+        assert_eq!(invitacion["data"]["correo_enviado"], false);
+        let invitacion_id = invitacion["data"]["id"]
+            .as_str()
+            .expect("invitación")
+            .to_string();
+        let url_inicial = invitacion["data"]["url_invitacion"]
+            .as_str()
+            .expect("url inicial");
+        let token_inicial = url_inicial.rsplit('/').next().expect("token").to_string();
+
+        let (status, duplicada) = enviar(
+            &ctx.app,
+            "POST",
+            &format!("/api/v2/empresas/{empresa_id}/invitaciones/personal"),
+            json!({
+                "correo": correo_invitado,
+                "rol_empresa_id": rol_id,
+                "canal": "whatsapp"
+            }),
+            &actor_headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(duplicada["codigo"], "INVITACION_DUPLICADA");
+
+        sqlx::query(
+            "UPDATE identity.invitaciones_personal
+                SET expira_en = NOW() - INTERVAL '1 hour'
+              WHERE id = $1::uuid",
+        )
+        .bind(&invitacion_id)
+        .execute(ctx.db.pool())
+        .await
+        .expect("expirar invitación");
+        let (status, lista) = enviar(
+            &ctx.app,
+            "GET",
+            &format!("/api/v2/empresas/{empresa_id}/invitaciones/personal"),
+            Value::Null,
+            &actor_headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let expirada = lista["data"]
+            .as_array()
+            .expect("lista")
+            .iter()
+            .find(|item| item["id"] == invitacion_id)
+            .expect("invitación expirada");
+        assert_eq!(expirada["estado"], "expirada");
+        assert_eq!(expirada["canal"], "whatsapp");
+        let (status, _) = enviar(
+            &ctx.app,
+            "GET",
+            &format!("/api/v2/incorporaciones/{token_inicial}"),
+            Value::Null,
+            &[],
+        )
+        .await;
+        assert_eq!(status, StatusCode::GONE);
+
+        let (status, reenviada) = enviar(
+            &ctx.app,
+            "POST",
+            &format!(
+                "/api/v2/empresas/{empresa_id}/invitaciones/personal/{invitacion_id}/reenviar"
+            ),
+            Value::Null,
+            &actor_headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(reenviada["data"]["estado"], "pendiente");
+        assert_eq!(reenviada["data"]["canal"], "whatsapp");
+        let url_nueva = reenviada["data"]["url_invitacion"]
+            .as_str()
+            .expect("url nueva");
+        assert_ne!(url_nueva, url_inicial);
+        let token_nuevo = url_nueva.rsplit('/').next().expect("token nuevo");
+        let (status, _) = enviar(
+            &ctx.app,
+            "GET",
+            &format!("/api/v2/incorporaciones/{token_nuevo}"),
+            Value::Null,
+            &[],
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _) = enviar(
+            &ctx.app,
+            "GET",
+            &format!("/api/v2/incorporaciones/{token_inicial}"),
+            Value::Null,
+            &[],
+        )
+        .await;
+        assert_eq!(status, StatusCode::GONE);
+
+        sqlx::query(
+            "UPDATE identity.invitaciones_personal
+                SET expira_en = NOW() - INTERVAL '1 hour'
+              WHERE id = $1::uuid",
+        )
+        .bind(&invitacion_id)
+        .execute(ctx.db.pool())
+        .await
+        .expect("expirar de nuevo");
+        let (status, nueva) = enviar(
+            &ctx.app,
+            "POST",
+            &format!("/api/v2/empresas/{empresa_id}/invitaciones/personal"),
+            json!({
+                "correo": correo_invitado,
+                "rol_empresa_id": rol_id,
+                "canal": "email"
+            }),
+            &actor_headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(nueva["data"]["canal"], "email");
+        assert_eq!(nueva["data"]["correo_enviado"], true);
+
+        let (status, conflicto) = enviar(
+            &ctx.app,
+            "POST",
+            &format!(
+                "/api/v2/empresas/{empresa_id}/invitaciones/personal/{invitacion_id}/reenviar"
+            ),
+            Value::Null,
+            &actor_headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(conflicto["codigo"], "INVITACION_DUPLICADA");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn debe_aceptar_invitacion_con_cuenta_existente() {
+    __core_engine_en_contexto(async {
+        let Some(ctx) = preparar().await else {
+            return;
+        };
+        let empresario = ctx
+            .usuarios
+            .crear(CrearUsuario {
+                nombre: "Empresario".into(),
+                correo: correo(),
+                contrasena: "ClaveSegura2026!".into(),
+                rol: "empresario".into(),
+                tenant_id: None,
+                personal_id: None,
+            })
+            .await
+            .expect("empresario");
+        let actor = autorizacion(&empresario.id, "empresario");
+        let slug = format!("empresa-{}", &Uuid::new_v4().simple().to_string()[..8]);
+        let (status, creada) = enviar(
+            &ctx.app,
+            "POST",
+            "/api/v2/empresas",
+            json!({
+                "nombre": "Empresa existente",
+                "slug": slug,
+                "vertical_id": "retail",
+                "pack_codigo": "pack_retail"
+            }),
+            &headers(&actor),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        let empresa_id = creada["data"]["id"].as_str().expect("empresa").to_string();
+        let mut actor_pares = actor.clone();
+        actor_pares.push(("x-tenant", empresa_id.clone()));
+        let actor_headers = headers(&actor_pares);
+
+        let (status, rol) = enviar(
+            &ctx.app,
+            "POST",
+            &format!("/api/v2/empresas/{empresa_id}/roles"),
+            json!({
+                "codigo": "asesor",
+                "nombre": "Asesor",
+                "permisos": { "acciones": ["catalogo.leer", "personal.leer"] }
+            }),
+            &actor_headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        let rol_id = rol["data"]["id"].as_str().expect("rol").to_string();
+
+        let correo_existente = correo();
+        let existente = ctx
+            .usuarios
+            .crear(CrearUsuario {
+                nombre: "Cuenta existente".into(),
+                correo: correo_existente.clone(),
+                contrasena: "ClaveSegura2026!".into(),
+                rol: "comprador".into(),
+                tenant_id: None,
+                personal_id: None,
+            })
+            .await
+            .expect("usuario existente");
+        let (status, invitacion) = enviar(
+            &ctx.app,
+            "POST",
+            &format!("/api/v2/empresas/{empresa_id}/invitaciones/personal"),
+            json!({
+                "correo": correo_existente,
+                "rol_empresa_id": rol_id,
+                "canal": "email"
+            }),
+            &actor_headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        let token = invitacion["data"]["url_invitacion"]
+            .as_str()
+            .expect("url")
+            .rsplit('/')
+            .next()
+            .expect("token")
+            .to_string();
+        let headers_existente = autorizacion(&existente.id, "comprador");
+        let (status, sesion) = enviar(
+            &ctx.app,
+            "POST",
+            &format!("/api/v2/incorporaciones/{token}/aceptar-existente"),
+            Value::Null,
+            &headers(&headers_existente),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(sesion["data"]["usuario"]["tenant_id"], empresa_id);
+        assert_eq!(sesion["data"]["usuario"]["rol_empresa_id"], rol_id);
+        assert!(sesion["data"]["access_token"].is_string());
+        let permisos = sesion["data"]["usuario"]["permisos"]
+            .as_array()
+            .expect("permisos");
+        assert!(permisos.iter().any(|item| item == "personal.leer"));
+        let asignacion: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM identity.asignaciones_personal
+              WHERE empresa_id = $1::uuid AND usuario_id = $2::uuid AND estado = 'activa'",
+        )
+        .bind(&empresa_id)
+        .bind(&existente.id)
+        .fetch_one(ctx.db.pool())
+        .await
+        .expect("asignación");
+        assert_eq!(asignacion, 1);
+        let (status, _) = enviar(
+            &ctx.app,
+            "POST",
+            &format!("/api/v2/incorporaciones/{token}/aceptar-existente"),
+            Value::Null,
+            &headers(&headers_existente),
+        )
+        .await;
+        assert_eq!(status, StatusCode::GONE);
+
+        let otro_correo = correo();
+        let otro = ctx
+            .usuarios
+            .crear(CrearUsuario {
+                nombre: "Otra cuenta".into(),
+                correo: otro_correo.clone(),
+                contrasena: "ClaveSegura2026!".into(),
+                rol: "comprador".into(),
+                tenant_id: None,
+                personal_id: None,
+            })
+            .await
+            .expect("otro usuario");
+        let (status, invitacion_ajena) = enviar(
+            &ctx.app,
+            "POST",
+            &format!("/api/v2/empresas/{empresa_id}/invitaciones/personal"),
+            json!({
+                "correo": otro_correo,
+                "rol_empresa_id": rol_id,
+                "canal": "whatsapp"
+            }),
+            &actor_headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        let token_ajeno = invitacion_ajena["data"]["url_invitacion"]
+            .as_str()
+            .expect("url ajena")
+            .rsplit('/')
+            .next()
+            .expect("token ajeno")
+            .to_string();
+        let (status, error) = enviar(
+            &ctx.app,
+            "POST",
+            &format!("/api/v2/incorporaciones/{token_ajeno}/aceptar-existente"),
+            Value::Null,
+            &headers(&headers_existente),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(error["codigo"], "ACCESO_DENEGADO");
+        let _ = otro;
+    })
+    .await
+}
+
+#[tokio::test]
 async fn debe_actualizar_y_eliminar_personal_con_protecciones() {
     __core_engine_en_contexto(async {
         let Some(ctx) = preparar().await else {

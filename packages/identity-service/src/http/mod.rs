@@ -305,6 +305,10 @@ pub fn build_router(state: AppState) -> Router {
             post(auditoria::purgar_retencion),
         )
         .route(
+            "/api/v2/empresas/{empresa_id}/permisos",
+            get(personal::listar_permisos),
+        )
+        .route(
             "/api/v2/empresas/{empresa_id}/roles",
             get(personal::listar_roles).post(personal::crear_rol),
         )
@@ -341,12 +345,20 @@ pub fn build_router(state: AppState) -> Router {
             post(personal::revocar_invitacion),
         )
         .route(
+            "/api/v2/empresas/{empresa_id}/invitaciones/personal/{invitacion_id}/reenviar",
+            post(personal::reenviar_invitacion),
+        )
+        .route(
             "/api/v2/incorporaciones/{token}",
             get(personal::consultar_invitacion),
         )
         .route(
             "/api/v2/incorporaciones/{token}/aceptar",
             post(personal::aceptar_invitacion),
+        )
+        .route(
+            "/api/v2/incorporaciones/{token}/aceptar-existente",
+            post(personal::aceptar_invitacion_existente),
         )
         .route("/api/v2/regiones-tributarias", get(regiones::listar))
         .route(

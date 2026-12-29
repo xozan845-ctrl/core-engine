@@ -152,6 +152,21 @@ fn actor(headers: &HeaderMap) -> Result<UsuarioContexto, ApiError> {
     UsuarioContexto::desde_headers_o_error(headers)
 }
 
+/// GET /api/v2/empresas/:empresa_id/permisos
+pub async fn listar_permisos(
+    State(state): State<AppState>,
+    Path(empresa_id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let actor = actor(&headers)?;
+    let permisos = state
+        .servicios()?
+        .personal
+        .listar_permisos(&actor, &empresa_id)
+        .await?;
+    ok(Value::Array(permisos))
+}
+
 pub async fn crear_rol(
     State(state): State<AppState>,
     Path(empresa_id): Path<String>,
@@ -527,6 +542,20 @@ pub async fn revocar_invitacion(
     ok(respuesta)
 }
 
+pub async fn reenviar_invitacion(
+    State(state): State<AppState>,
+    Path((empresa_id, invitacion_id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let actor = actor(&headers)?;
+    let invitacion = state
+        .servicios()?
+        .personal
+        .reenviar_invitacion(&actor, &empresa_id, &invitacion_id)
+        .await?;
+    ok(invitacion)
+}
+
 pub async fn actualizar_invitacion(
     State(state): State<AppState>,
     Path((empresa_id, invitacion_id)): Path<(String, String)>,
@@ -599,6 +628,21 @@ pub async fn aceptar_invitacion(
                 contrasena: texto(&dto, "contrasena"),
             },
         )
+        .await?;
+    created(sesion)
+}
+
+/// POST /api/v2/incorporaciones/:token/aceptar-existente
+pub async fn aceptar_invitacion_existente(
+    State(state): State<AppState>,
+    Path(token): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let actor = actor(&headers)?;
+    let sesion = state
+        .servicios()?
+        .personal
+        .aceptar_invitacion_existente(&actor, &token)
         .await?;
     created(sesion)
 }

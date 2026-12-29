@@ -59,6 +59,48 @@ pub(super) fn con_participacion_invitacion(mut datos: Value) -> Value {
     datos
 }
 
+pub(super) fn con_canal_invitacion(mut datos: Value) -> Value {
+    let canal = datos
+        .get("metadata")
+        .and_then(|metadata| metadata.get("canal"))
+        .and_then(Value::as_str)
+        .unwrap_or("email")
+        .to_string();
+    if let Some(objeto) = datos.as_object_mut() {
+        objeto.insert("canal".into(), json!(canal));
+    }
+    datos
+}
+
+pub(super) async fn marcar_invitaciones_expiradas(
+    tx: &mut Transaction<'_, Postgres>,
+    empresa_id: &str,
+) -> Result<(), ApiError> {
+    sqlx::query(
+        "UPDATE identity.invitaciones_personal
+            SET estado = 'expirada'
+          WHERE empresa_id = $1::uuid
+            AND estado = 'pendiente'
+            AND expira_en <= NOW()",
+    )
+    .bind(empresa_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(interno)?;
+    Ok(())
+}
+
+pub(super) fn conflicto_invitacion(error: sqlx::Error) -> ApiError {
+    if matches!(&error, sqlx::Error::Database(db) if db.code().as_deref() == Some("23505")) {
+        return ApiError::nueva(
+            "INVITACION_DUPLICADA",
+            "Ya existe una invitación pendiente para ese correo y alcance. Revócala o reenvíala.",
+            StatusCode::CONFLICT,
+        );
+    }
+    interno(error)
+}
+
 pub(super) fn validar_objeto(valor: Option<&Value>, campo: &str) -> Result<(), ApiError> {
     if let Some(valor) = valor {
         if !valor.is_object() {

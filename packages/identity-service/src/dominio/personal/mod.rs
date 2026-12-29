@@ -241,8 +241,8 @@ impl Personal {
 #[cfg(test)]
 mod tests {
     use super::comunes::{
-        hash_token, token_aleatorio, validar_codigo, validar_correo_invitacion, validar_permisos,
-        validar_vigente,
+        con_canal_invitacion, hash_token, token_aleatorio, validar_codigo,
+        validar_correo_invitacion, validar_permisos, validar_vigente,
     };
     use serde_json::json;
 
@@ -277,6 +277,14 @@ mod tests {
             "estilista"
         );
         assert!(validar_codigo("1malo", "codigo").is_err());
+    }
+
+    #[test]
+    fn debe_normalizar_el_canal_de_la_invitacion() {
+        let por_defecto = con_canal_invitacion(json!({ "metadata": {} }));
+        assert_eq!(por_defecto["canal"], "email");
+        let whatsapp = con_canal_invitacion(json!({ "metadata": { "canal": "whatsapp" } }));
+        assert_eq!(whatsapp["canal"], "whatsapp");
     }
 
     #[test]
