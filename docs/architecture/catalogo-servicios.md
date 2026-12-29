@@ -6,7 +6,7 @@ regenera con `npm run architecture:report`; CI falla si está desactualizado.
 
 | Servicio | Bounded context | Perfil | Puerto | Esquema | Capacidades | Entornos | Publica | Consume | Owner | Lifecycle |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [analytics-service](../../packages/analytics-service/README.md) | analytics | olap | 3016 | analytics | analitica_negocios | dev, stage, prod | 0 | 4 | core-platform | production |
+| [analytics-service](../../packages/analytics-service/README.md) | analytics | olap | 3016 | analytics | analitica_negocios | dev, stage, prod | 0 | 5 | core-platform | production |
 | [api-gateway](../../packages/api-gateway/README.md) | gateway | edge | 8080 | — | — | dev, stage, prod | 0 | 0 | core-platform | production |
 | [commissions-service](../../packages/commissions-service/README.md) | commissions | transactional | 3006 | commissions | comisiones, liquidaciones | dev, stage, prod | 2 | 4 | core-platform | production |
 | [field-service](../../packages/field-service/README.md) | field | core | 3008 | field | operacion_campo | dev, stage, prod | 0 | 0 | core-platform | production |

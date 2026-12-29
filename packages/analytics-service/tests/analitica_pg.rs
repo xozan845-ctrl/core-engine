@@ -283,6 +283,113 @@ async fn debe_proyectar_eventos_de_orden_y_comision_una_sola_vez() {
 }
 
 #[tokio::test]
+async fn debe_resumir_inicio_con_clientes_unicos_y_venta_directa_idempotente() {
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some((db, pool)) = preparar().await else {
+            return;
+        };
+        let empresa = Uuid::new_v4();
+        let negocio = Uuid::new_v4();
+        let comprador = Uuid::new_v4();
+        let order_a = Uuid::new_v4();
+        let order_b = Uuid::new_v4();
+        sqlx::query("INSERT INTO identity.empresas (id, nombre) VALUES ($1, 'Centro')")
+            .bind(empresa)
+            .execute(&pool)
+            .await
+            .expect("empresa");
+        sqlx::query("INSERT INTO identity.negocios (id, nombre) VALUES ($1, 'Centro')")
+            .bind(negocio)
+            .execute(&pool)
+            .await
+            .expect("negocio");
+        for (order_id, date, amount) in [
+            (order_a, "2026-05-10T10:00:00Z", 1_000_i64),
+            (order_b, "2026-06-10T10:00:00Z", 2_000_i64),
+        ] {
+            sqlx::query(
+                "INSERT INTO analytics.hechos_venta
+                   (order_id, linea_clave, empresa_id, negocio_id, tienda_id, vendedor_id,
+                    comprador_id, cantidad, precio_unitario_cents, venta_cents, orden_creada_en)
+                 VALUES ($1::uuid, 'of-1', $2::uuid, $3::uuid, $4::uuid, NULL,
+                         $5::uuid, 1, $6, $6, $7::timestamptz)",
+            )
+            .bind(order_id)
+            .bind(empresa)
+            .bind(negocio)
+            .bind(Uuid::new_v4())
+            .bind(comprador)
+            .bind(amount)
+            .bind(date)
+            .execute(&pool)
+            .await
+            .expect("hecho");
+        }
+
+        let consumidor = AnalyticsConsumer::nuevo(
+            Arc::clone(&db),
+            Arc::new(OrdenFija {
+                orden: OrdenInterna {
+                    comprador_id: Some(comprador.to_string()),
+                    creado_en: Some("2026-06-10T10:00:00Z".to_string()),
+                    items: vec![item(empresa, negocio, Uuid::new_v4(), "of-2", 1)],
+                },
+            }),
+        );
+        let directa = json!({
+            "event_id": Uuid::new_v4().to_string(),
+            "tipo": "venta.directa.acreditada",
+            "data": {
+                "order_id": Uuid::new_v4().to_string(),
+                "linea_clave": "of-directa",
+                "empresa_id": empresa.to_string(),
+                "negocio_id": negocio.to_string(),
+                "base_cents": 500,
+                "impuesto_cents": 75,
+                "participacion_empresa_cents": 35
+            }
+        });
+        consumidor.manejar(directa.clone()).await.expect("directa");
+        consumidor
+            .manejar(directa)
+            .await
+            .expect("directa idempotente");
+        let (comision, empresario): (i64, i64) = sqlx::query_as(
+            "SELECT comision_cents, monto_empresario_cents
+               FROM analytics.comisiones
+              WHERE empresa_id = $1::uuid AND linea_clave = 'of-directa'",
+        )
+        .bind(empresa)
+        .fetch_one(&pool)
+        .await
+        .expect("comision directa");
+        assert_eq!(comision, 0);
+        assert_eq!(empresario, 500);
+
+        let resumen = analytics_service::analitica::resumen_empresa_inicio(
+            &db,
+            &empresa.to_string(),
+            None,
+            Some("2026-01-01"),
+            Some("2026-12-31"),
+        )
+        .await
+        .expect("resumen inicio");
+        assert_eq!(resumen["comercial"]["totales"]["ordenes"], 2);
+        assert_eq!(resumen["comercial"]["totales"]["clientes_unicos"], 1);
+        assert_eq!(resumen["comercial"]["totales"]["ventas_cents"], 3_000);
+        assert_eq!(resumen["comercial"]["totales"]["comisiones_cents"], 0);
+        assert_eq!(
+            resumen["comercial"]["evolucion"].as_array().map(Vec::len),
+            Some(2)
+        );
+        assert!(resumen["actualizado_en"].as_str().is_some());
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn debe_guardar_y_ejecutar_reportes() {
     __core_engine_en_contexto(async {
         use chrono::{Duration, Utc};
