@@ -7,13 +7,15 @@
 //! Idempotencia por `event_id` en `logistics.eventos_procesados`.
 
 use crate::db::Db;
-use crate::envios::{Envio, EnviosPort};
+use crate::envios::{error_db, parsear_uuid, Envio, EnviosPort};
 use crate::errors::ApiError;
 use crate::logs::{ejecutar_con_contexto, ContextoCorrelacion};
 use crate::outbox::{Outbox, DEVOLUCION_SOLICITADA, ORDER_COMPLETADO, SHIPMENT_STARTED};
 use crate::rabbit::Rabbit;
 use serde_json::{json, Map, Value};
+use sqlx::{Postgres, Transaction};
 use std::sync::Arc;
+use uuid::Uuid;
 
 const USUARIO_SERVICIO: &str = "00000000-0000-0000-0000-000000000000";
 
@@ -50,141 +52,149 @@ impl LogisticsConsumer {
             .filter(|valor| !valor.is_empty())
             .ok_or_else(|| ApiError::dominio("EVENTO_INVALIDO", "El evento no tiene event_id."))?
             .to_string();
+        let data = evento.get("data").cloned().unwrap_or(Value::Null);
+        let order_id = data
+            .get("order_id")
+            .and_then(Value::as_str)
+            .filter(|valor| !valor.is_empty())
+            .ok_or_else(|| ApiError::dominio("EVENTO_INVALIDO", "El evento no tiene order_id."))?
+            .to_string();
 
-        if self.ya_procesado(&event_id).await? {
+        enum Accion {
+            Pago {
+                order_id: String,
+            },
+            Estado {
+                order_id: String,
+                estado: String,
+                motivo: Option<String>,
+            },
+        }
+
+        let accion = if tipo == "payment.procesado" {
+            Accion::Pago { order_id }
+        } else {
+            let estado = data
+                .get("estado")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let motivo = data
+                .get("motivo")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            Accion::Estado {
+                order_id,
+                estado,
+                motivo,
+            }
+        };
+
+        let mut tx = self.db.transaccion_servicio().await.map_err(error_db)?;
+        if !reclamar_evento_en_tx(&mut tx, &event_id, tipo).await? {
+            tx.commit().await.map_err(error_db)?;
             return Ok(());
         }
 
-        if tipo == "payment.procesado" {
-            self.pago_procesado(&evento).await?;
-        } else {
-            self.estado_actualizado(&evento).await?;
+        match &accion {
+            Accion::Pago { order_id } => {
+                let envios = self
+                    .envios
+                    .preparar_envios_de_orden_en_tx(&mut tx, order_id)
+                    .await?;
+                for envio in &envios {
+                    self.outbox
+                        .insertar_en_transaccion(
+                            &mut tx,
+                            SHIPMENT_STARTED,
+                            payload_shipment(order_id, envio),
+                        )
+                        .await?;
+                }
+            }
+            Accion::Estado {
+                order_id,
+                estado,
+                motivo,
+            } => {
+                if estado == "entregada" {
+                    self.outbox
+                        .insertar_en_transaccion(
+                            &mut tx,
+                            ORDER_COMPLETADO,
+                            json!({
+                                "order_id": order_id,
+                                "entregado_en": crate::metrics::ahora_iso(),
+                            }),
+                        )
+                        .await?;
+                } else if estado == "devuelta" {
+                    let items = match self.envios.consultar_orden(order_id).await? {
+                        Some(orden) => orden
+                            .items
+                            .iter()
+                            .map(|item| {
+                                json!({
+                                    "empresa_id": item.empresa_id,
+                                    "sku": item.sku,
+                                    "cantidad": item.cantidad,
+                                })
+                            })
+                            .collect::<Vec<Value>>(),
+                        None => Vec::new(),
+                    };
+                    self.outbox
+                        .insertar_en_transaccion(
+                            &mut tx,
+                            DEVOLUCION_SOLICITADA,
+                            json!({
+                                "order_id": order_id,
+                                "motivo": motivo.clone().unwrap_or_else(|| "devolucion aprobada".to_string()),
+                                "items": items,
+                            }),
+                        )
+                        .await?;
+                }
+            }
         }
-        self.marcar_procesado(&event_id, tipo).await
-    }
+        tx.commit().await.map_err(error_db)?;
 
-    async fn pago_procesado(&self, evento: &Value) -> Result<(), ApiError> {
-        let data = evento.get("data").cloned().unwrap_or(Value::Null);
-        let order_id = data
-            .get("order_id")
-            .and_then(Value::as_str)
-            .filter(|valor| !valor.is_empty())
-            .ok_or_else(|| ApiError::dominio("EVENTO_INVALIDO", "El evento no tiene order_id."))?
-            .to_string();
-
-        let envios = self.envios.preparar_envios_de_orden(&order_id).await?;
-        let mut tx = self
-            .db
-            .transaccion()
-            .await
-            .map_err(crate::envios::error_db)?;
-        for envio in &envios {
-            self.outbox
-                .insertar_en_transaccion(
-                    &mut tx,
-                    SHIPMENT_STARTED,
-                    payload_shipment(&order_id, envio),
-                )
-                .await?;
-        }
-        tx.commit().await.map_err(crate::envios::error_db)?;
-        self.notificar(
-            "email",
-            &order_id,
-            "La bodega alista tu pedido",
-            json!({"comprador": true, "vendedor": true}),
-        );
-        Ok(())
-    }
-
-    async fn estado_actualizado(&self, evento: &Value) -> Result<(), ApiError> {
-        let data = evento.get("data").cloned().unwrap_or(Value::Null);
-        let order_id = data
-            .get("order_id")
-            .and_then(Value::as_str)
-            .filter(|valor| !valor.is_empty())
-            .ok_or_else(|| ApiError::dominio("EVENTO_INVALIDO", "El evento no tiene order_id."))?
-            .to_string();
-        let estado = data
-            .get("estado")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string();
-        let motivo = data
-            .get("motivo")
-            .and_then(Value::as_str)
-            .map(str::to_string);
-
-        self.notificar(
-            "email",
-            &order_id,
-            &format!("Tu pedido paso a estado \"{estado}\""),
-            json!({"comprador": true, "vendedor": true}),
-        );
-
-        if estado == "entregada" {
-            let mut tx = self
-                .db
-                .transaccion()
-                .await
-                .map_err(crate::envios::error_db)?;
-            self.outbox
-                .insertar_en_transaccion(
-                    &mut tx,
-                    ORDER_COMPLETADO,
-                    json!({
-                        "order_id": order_id,
-                        "entregado_en": crate::metrics::ahora_iso(),
-                    }),
-                )
-                .await?;
-            tx.commit().await.map_err(crate::envios::error_db)?;
-            crate::logs::info(
-                "envios",
-                crate::campos! {
-                    "msg": "Orden completada: comision listo para devengar",
-                    "order_id": order_id,
-                },
-            );
-        } else if estado == "devuelta" {
-            let items = match self.envios.consultar_orden(&order_id).await? {
-                Some(orden) => orden
-                    .items
-                    .iter()
-                    .map(|item| {
-                        json!({
-                            "empresa_id": item.empresa_id,
-                            "sku": item.sku,
-                            "cantidad": item.cantidad,
-                        })
-                    })
-                    .collect::<Vec<Value>>(),
-                None => Vec::new(),
-            };
-            let mut tx = self
-                .db
-                .transaccion()
-                .await
-                .map_err(crate::envios::error_db)?;
-            self.outbox
-                .insertar_en_transaccion(
-                    &mut tx,
-                    DEVOLUCION_SOLICITADA,
-                    json!({
-                        "order_id": order_id,
-                        "motivo": motivo.unwrap_or_else(|| "devolucion aprobada".to_string()),
-                        "items": items,
-                    }),
-                )
-                .await?;
-            tx.commit().await.map_err(crate::envios::error_db)?;
-            crate::logs::info(
-                "envios",
-                crate::campos! {
-                    "msg": "Devolucion solicitada: stock y comision se revertiran",
-                    "order_id": order_id,
-                },
-            );
+        match accion {
+            Accion::Pago { order_id } => {
+                self.notificar(
+                    "email",
+                    &order_id,
+                    "La bodega alista tu pedido",
+                    json!({"comprador": true, "vendedor": true}),
+                );
+            }
+            Accion::Estado {
+                order_id, estado, ..
+            } => {
+                self.notificar(
+                    "email",
+                    &order_id,
+                    &format!("Tu pedido paso a estado \"{estado}\""),
+                    json!({"comprador": true, "vendedor": true}),
+                );
+                if estado == "entregada" {
+                    crate::logs::info(
+                        "envios",
+                        crate::campos! {
+                            "msg": "Orden completada: comision listo para devengar",
+                            "order_id": order_id,
+                        },
+                    );
+                } else if estado == "devuelta" {
+                    crate::logs::info(
+                        "envios",
+                        crate::campos! {
+                            "msg": "Devolucion solicitada: stock y comision se revertiran",
+                            "order_id": order_id,
+                        },
+                    );
+                }
+            }
         }
         Ok(())
     }
@@ -202,44 +212,26 @@ impl LogisticsConsumer {
             },
         );
     }
+}
 
-    async fn ya_procesado(&self, event_id: &str) -> Result<bool, ApiError> {
-        let id = crate::envios::parsear_uuid(event_id)?;
-        let mut __rls_tx_1 = self
-            .db
-            .transaccion()
-            .await
-            .map_err(crate::envios::error_db)?;
-
-        let fila = sqlx::query("SELECT 1 FROM logistics.eventos_procesados WHERE event_id = $1")
-            .bind(id)
-            .fetch_optional(&mut *__rls_tx_1)
-            .await
-            .map_err(crate::envios::error_db)?;
-        __rls_tx_1.commit().await.map_err(crate::envios::error_db)?;
-        Ok(fila.is_some())
-    }
-
-    async fn marcar_procesado(&self, event_id: &str, tipo: &str) -> Result<(), ApiError> {
-        let id = crate::envios::parsear_uuid(event_id)?;
-        let mut __rls_tx_2 = self
-            .db
-            .transaccion()
-            .await
-            .map_err(crate::envios::error_db)?;
-
-        sqlx::query(
-            "INSERT INTO logistics.eventos_procesados (event_id, tipo, procesado_en)
-             VALUES ($1, $2, NOW()) ON CONFLICT (event_id) DO NOTHING",
-        )
-        .bind(id)
-        .bind(tipo)
-        .execute(&mut *__rls_tx_2)
-        .await
-        .map_err(crate::envios::error_db)?;
-        __rls_tx_2.commit().await.map_err(crate::envios::error_db)?;
-        Ok(())
-    }
+/// Reclama el `event_id` en la transacción del efecto (R-DI-4).
+async fn reclamar_evento_en_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    event_id: &str,
+    tipo: &str,
+) -> Result<bool, ApiError> {
+    let insertado: Option<Uuid> = sqlx::query_scalar(
+        "INSERT INTO logistics.eventos_procesados (event_id, tipo, procesado_en)
+         VALUES ($1, $2, NOW())
+         ON CONFLICT (event_id) DO NOTHING
+         RETURNING event_id",
+    )
+    .bind(parsear_uuid(event_id)?)
+    .bind(tipo)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(error_db)?;
+    Ok(insertado.is_some())
 }
 
 /// Payload de `shipment.started` con el mismo shape y orden que el TypeScript.

@@ -15,7 +15,7 @@ use async_trait::async_trait;
 use chrono::Utc;
 use serde::Serialize;
 use serde_json::{json, Value};
-use sqlx::Row;
+use sqlx::{Postgres, Row, Transaction};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -124,6 +124,14 @@ pub trait EnviosPort: Send + Sync {
 
     async fn preparar_envios_de_orden(&self, order_id: &str) -> Result<Vec<Envio>, ApiError>;
 
+    /// Variante transaccional para el consumidor (R-DI-4): crea envíos y
+    /// asignaciones dentro de la transacción que reclama el `event_id`.
+    async fn preparar_envios_de_orden_en_tx(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        order_id: &str,
+    ) -> Result<Vec<Envio>, ApiError>;
+
     async fn asignar_proveedor(
         &self,
         envio_id: &str,
@@ -193,6 +201,14 @@ impl EnviosPort for Envios {
 
     async fn preparar_envios_de_orden(&self, order_id: &str) -> Result<Vec<Envio>, ApiError> {
         Envios::preparar_envios_de_orden(self, order_id).await
+    }
+
+    async fn preparar_envios_de_orden_en_tx(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        order_id: &str,
+    ) -> Result<Vec<Envio>, ApiError> {
+        Envios::preparar_envios_de_orden_en_tx(self, tx, order_id).await
     }
 
     async fn asignar_proveedor(
@@ -298,6 +314,14 @@ impl EnviosPort for EnviosNoDisponible {
     }
 
     async fn preparar_envios_de_orden(&self, _: &str) -> Result<Vec<Envio>, ApiError> {
+        Err(ApiError::servicio_no_disponible("postgres"))
+    }
+
+    async fn preparar_envios_de_orden_en_tx(
+        &self,
+        _: &mut Transaction<'_, Postgres>,
+        _: &str,
+    ) -> Result<Vec<Envio>, ApiError> {
         Err(ApiError::servicio_no_disponible("postgres"))
     }
 

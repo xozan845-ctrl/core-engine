@@ -580,3 +580,83 @@ where
 {
     logistics_service::logs::ejecutar_con_contexto(__core_engine_contexto_pruebas(), futuro).await
 }
+
+#[tokio::test]
+async fn no_debe_crear_envio_ni_outbox_si_falla_el_registro_de_idempotencia() {
+    __core_engine_en_contexto(async {
+        let Some(url) = url() else {
+            eprintln!("TEST_DATABASE_URL no definida: se omite la integración");
+            return;
+        };
+        let _guard = DB_LOCK.lock().await;
+        provisionar(&url).await;
+        let db = Arc::new(Db::conectar(&url).await.expect("postgres"));
+        let empresa = Uuid::new_v4().to_string();
+        let order_id = Uuid::new_v4().to_string();
+        let event_id = Uuid::new_v4().to_string();
+        let orders = Arc::new(OrdersFake::default());
+        *orders.orden.lock().await = Some(orden(&order_id, &[&empresa]));
+        let envios = Arc::new(Envios::nueva(
+            db.clone(),
+            orders,
+            capacidades(&empresa, true, false),
+            "00000000-0000-0000-0000-000000000001",
+            "logistics.outbox",
+        ));
+        let consumidor =
+            LogisticsConsumer::nuevo(db.clone(), envios, Outbox::nueva("logistics.outbox"));
+        let trigger = format!(
+            "CREATE OR REPLACE FUNCTION logistics.fn_test_fallar_evento_procesado()
+             RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN
+               IF NEW.event_id = '{event_id}'::uuid THEN
+                 RAISE EXCEPTION 'fallo simulado al registrar event_id';
+               END IF;
+               RETURN NEW;
+             END;
+             $$;
+             DROP TRIGGER IF EXISTS fail_evento_procesado ON logistics.eventos_procesados;
+             CREATE TRIGGER fail_evento_procesado
+               BEFORE INSERT ON logistics.eventos_procesados
+               FOR EACH ROW EXECUTE FUNCTION logistics.fn_test_fallar_evento_procesado();"
+        );
+        sqlx::raw_sql(&trigger)
+            .execute(db.pool())
+            .await
+            .expect("trigger de fallo");
+        let evento = json!({
+            "event_id": event_id,
+            "tipo": "payment.procesado",
+            "ocurrido_en": "2026-11-13T00:00:00.000Z",
+            "data": {"order_id": order_id, "monto_cents": 1500, "estado": "procesado", "metodo": "simulado"}
+        });
+        let _error = consumidor
+            .manejar(evento.clone())
+            .await
+            .expect_err("el claim debe fallar");
+        let envios_creados: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM logistics.envios")
+            .fetch_one(db.pool())
+            .await
+            .expect("envios");
+        let outbox: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM logistics.outbox")
+            .fetch_one(db.pool())
+            .await
+            .expect("outbox");
+        assert_eq!(envios_creados, 0, "no debe crearse envio si falla el claim");
+        assert_eq!(outbox, 0, "no debe emitirse shipment.started si falla el claim");
+        sqlx::raw_sql(
+            "DROP TRIGGER fail_evento_procesado ON logistics.eventos_procesados;
+             DROP FUNCTION logistics.fn_test_fallar_evento_procesado();",
+        )
+        .execute(db.pool())
+        .await
+        .expect("limpiar trigger");
+        consumidor.manejar(evento).await.expect("reintento tras limpiar fallo");
+        let outbox: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM logistics.outbox")
+            .fetch_one(db.pool())
+            .await
+            .expect("outbox final");
+        assert_eq!(outbox, 1);
+    })
+    .await
+}
