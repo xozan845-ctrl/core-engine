@@ -645,3 +645,83 @@ where
 {
     analytics_service::logs::ejecutar_con_contexto(__core_engine_contexto_pruebas(), futuro).await
 }
+
+#[tokio::test]
+async fn no_debe_proyectar_venta_si_falla_el_registro_de_idempotencia() {
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some((db, pool)) = preparar().await else {
+            return;
+        };
+        let event_id = Uuid::new_v4();
+        let order_id = Uuid::new_v4();
+        let orden = OrdenInterna {
+            comprador_id: Some(Uuid::new_v4().to_string()),
+            creado_en: Some("2026-06-01T10:00:00Z".to_string()),
+            items: vec![item(
+                Uuid::new_v4(),
+                Uuid::new_v4(),
+                Uuid::new_v4(),
+                &Uuid::new_v4().to_string(),
+                1,
+            )],
+        };
+        let consumidor = AnalyticsConsumer::nuevo(Arc::clone(&db), Arc::new(OrdenFija { orden }));
+        let trigger = format!(
+            "CREATE OR REPLACE FUNCTION analytics.fn_test_fallar_evento_procesado()
+             RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN
+               IF NEW.event_id = '{event_id}'::uuid THEN
+                 RAISE EXCEPTION 'fallo simulado al registrar event_id';
+               END IF;
+               RETURN NEW;
+             END;
+             $$;
+             DROP TRIGGER IF EXISTS fail_evento_procesado ON analytics.eventos_procesados;
+             CREATE TRIGGER fail_evento_procesado
+               BEFORE INSERT ON analytics.eventos_procesados
+               FOR EACH ROW EXECUTE FUNCTION analytics.fn_test_fallar_evento_procesado();"
+        );
+        sqlx::raw_sql(&trigger)
+            .execute(&pool)
+            .await
+            .expect("trigger de fallo");
+        let evento = json!({
+            "event_id": event_id.to_string(),
+            "tipo": "order.completado",
+            "data": { "order_id": order_id.to_string() }
+        });
+        let _error = consumidor
+            .manejar(evento.clone())
+            .await
+            .expect_err("el claim debe fallar");
+        let hechos: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*)::bigint FROM analytics.hechos_venta WHERE order_id = $1",
+        )
+        .bind(order_id)
+        .fetch_one(&pool)
+        .await
+        .expect("hechos");
+        assert_eq!(hechos, 0);
+        sqlx::raw_sql(
+            "DROP TRIGGER fail_evento_procesado ON analytics.eventos_procesados;
+             DROP FUNCTION analytics.fn_test_fallar_evento_procesado();",
+        )
+        .execute(&pool)
+        .await
+        .expect("limpiar trigger");
+        consumidor
+            .manejar(evento)
+            .await
+            .expect("reintento tras limpiar fallo");
+        let hechos: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*)::bigint FROM analytics.hechos_venta WHERE order_id = $1",
+        )
+        .bind(order_id)
+        .fetch_one(&pool)
+        .await
+        .expect("hechos finales");
+        assert_eq!(hechos, 1);
+    })
+    .await
+}
