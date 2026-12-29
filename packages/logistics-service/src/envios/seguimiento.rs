@@ -42,7 +42,39 @@ impl Envios {
         }
         let foto = foto_objeto_id.map(parsear_uuid).transpose()?;
         let firma = firma_objeto_id.map(parsear_uuid).transpose()?;
-        let mut __rls_tx_2 = self.db.transaccion().await.map_err(error_db)?;
+        let envio_uuid = parsear_uuid(envio_id)?;
+        let tenant_uuid = parsear_uuid(proveedor_tenant_id)?;
+        let mut tx = self.db.transaccion().await.map_err(error_db)?;
+
+        let actual = sqlx::query(
+            "SELECT * FROM logistics.envios
+              WHERE id = $1 AND proveedor_tenant_id = $2
+              FOR UPDATE",
+        )
+        .bind(envio_uuid)
+        .bind(tenant_uuid)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(error_db)?
+        .ok_or_else(|| {
+            ApiError::dominio(
+                "ENVIO_NO_ENCONTRADO",
+                "El envío no pertenece a la flota activa.",
+            )
+        })?;
+        let actual = fila_envio(&actual)?;
+        if actual.estado == "entregada" || actual.estado == "cancelada" {
+            return Err(ApiError::dominio(
+                "ENVIO_FINALIZADO",
+                "No se puede registrar POD de un envio finalizado.",
+            ));
+        }
+        if actual.pod_capturado_en.is_some() {
+            return Err(ApiError::dominio(
+                "POD_YA_REGISTRADO",
+                "La prueba de entrega del envio ya fue registrada.",
+            ));
+        }
 
         let fila = sqlx::query(
             "UPDATE logistics.envios
@@ -58,9 +90,9 @@ impl Envios {
         .bind(notas.unwrap_or(""))
         .bind(foto)
         .bind(firma)
-        .bind(parsear_uuid(envio_id)?)
-        .bind(parsear_uuid(proveedor_tenant_id)?)
-        .fetch_optional(&mut *__rls_tx_2)
+        .bind(envio_uuid)
+        .bind(tenant_uuid)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(error_db)?
         .ok_or_else(|| {
@@ -69,7 +101,7 @@ impl Envios {
                 "El envío no pertenece a la flota activa.",
             )
         })?;
-        __rls_tx_2.commit().await.map_err(error_db)?;
+        tx.commit().await.map_err(error_db)?;
         fila_envio(&fila)
     }
 
