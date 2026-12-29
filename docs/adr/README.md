@@ -74,6 +74,7 @@ este índice evita mezclar las decisiones nuevas con las ADR históricas.
 | [0064](./0064-platform-admin-rls-fail-closed.md) | Aceptado (implementado) | RLS fail-closed sin `super_admin` por defecto, guard de `.pool()`, endurecimiento reaplicado, `platform_admin` separado de `admin` y contabilidad aislada por tenant |
 | [0065](./0065-dlq-parking-durable-y-replay.md) | Aceptado (implementado) | Parking durable `dead_letters`, replay interno idempotente, timeouts de publicación/confirmación, backoff no bloqueante y métricas/alertas de DLQ |
 | [0066](./0066-transacciones-sin-conexiones-anidadas.md) | Aceptado (implementado) | Transiciones de orders-service en una sola conexión, guard CI de transacciones anidadas y prueba de concurrencia con pool=4 |
+| [0067](./0067-inicio-empresa-resumen-metricas.md) | Aceptado (implementación inicial) | Resumen de inicio de empresa, venta directa con cobro inmediato, agregados multi-negocio y métricas globales fuera del tenant |
 
 ## Convención
 

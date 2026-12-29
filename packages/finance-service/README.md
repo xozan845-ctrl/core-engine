@@ -11,7 +11,7 @@
 5. **Planeación**: proyecciones, punto de equilibrio, KPIs, tablero de alertas
    y estudios de sensibilidad. Los KPIs, el tablero y las proyecciones usan
    métricas agregadas de plataforma: están reservados a
-   `super_admin`/`platform_admin` (ADR-0066).
+   `super_admin`/`platform_admin` (ADR-0067).
 
 - [ADR-0014 · finance-service en Rust](../../docs/adr/0014-finance-service-en-rust.md)
 - Contrato: [`docs/openapi/finance-service/`](../../docs/openapi/finance-service/)
