@@ -40,11 +40,13 @@ impl StockConsumer {
         };
         let consumer = self;
         ejecutar_con_contexto(contexto, async move {
-            if consumer
-                .ya_procesado(&event_id)
+            let mut tx = consumer
+                .db
+                .transaccion_servicio()
                 .await
-                .map_err(|e| e.to_string())?
-            {
+                .map_err(|e| e.to_string())?;
+            if !reclamar_evento_en_tx(&mut tx, &event_id, "stock.updated").await? {
+                tx.commit().await.map_err(|e| e.to_string())?;
                 return Ok(());
             }
             let items = evento
@@ -65,45 +67,36 @@ impl StockConsumer {
                     .unwrap_or(0);
                 consumer
                     .ofertas
-                    .sincronizar_stock_de_oferta(empresa_id, sku, stock)
+                    .sincronizar_stock_de_oferta_en_tx(&mut tx, empresa_id, sku, stock)
                     .await
                     .map_err(|e| e.mensaje)?;
             }
-            consumer
-                .marcar_procesado(
-                    &event_id,
-                    evento.get("tipo").and_then(Value::as_str).unwrap_or(""),
-                )
-                .await
-                .map_err(|e| e.to_string())?;
+            tx.commit().await.map_err(|e| e.to_string())?;
             Ok(())
         })
         .await
     }
+}
 
-    async fn ya_procesado(&self, event_id: &str) -> Result<bool, sqlx::Error> {
-        let mut tx = self.db.transaccion().await?;
-        let fila = sqlx::query("SELECT 1 FROM stores.eventos_procesados WHERE event_id = $1::uuid")
-            .bind(event_id)
-            .fetch_optional(&mut *tx)
-            .await?;
-        tx.commit().await?;
-        Ok(fila.is_some())
-    }
-
-    async fn marcar_procesado(&self, event_id: &str, tipo: &str) -> Result<(), sqlx::Error> {
-        let mut tx = self.db.transaccion().await?;
-        sqlx::query(
-            "INSERT INTO stores.eventos_procesados (event_id, tipo, procesado_en)
-             VALUES ($1::uuid, $2, NOW()) ON CONFLICT (event_id) DO NOTHING",
-        )
-        .bind(event_id)
-        .bind(tipo)
-        .execute(&mut *tx)
-        .await?;
-        tx.commit().await?;
-        Ok(())
-    }
+/// Reclama el evento en la transacción del efecto (R-DI-4).
+async fn reclamar_evento_en_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    event_id: &str,
+    tipo: &str,
+) -> Result<bool, String> {
+    let id = uuid::Uuid::parse_str(event_id).map_err(|_| "event_id invalido".to_string())?;
+    let insertado: Option<uuid::Uuid> = sqlx::query_scalar(
+        "INSERT INTO stores.eventos_procesados (event_id, tipo, procesado_en)
+         VALUES ($1, $2, NOW())
+         ON CONFLICT (event_id) DO NOTHING
+         RETURNING event_id",
+    )
+    .bind(id)
+    .bind(tipo)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(insertado.is_some())
 }
 
 /// Handler compatible con el cliente RabbitMQ.
