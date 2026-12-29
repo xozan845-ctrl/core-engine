@@ -568,7 +568,8 @@ Toda ruta pública empieza por `/api/v2/` y toda ruta interna por `/internal/`
 | Área | Rutas principales |
 |---|---|
 | auth | `/auth/{registro,login,refresh,logout,me,token}` |
-| tenancy | `/empresas/**` (alta con `vertical_id` + `pack_codigo`, perfil, slug, roles, puestos, personal, partes, registros, extensiones y capacidades) |
+| tenancy | `/empresas/**` (alta con `vertical_id` + `pack_codigo`, perfil, slug, roles, puestos, permisos, personal, invitaciones, partes, registros, extensiones y capacidades) |
+| incorporaciones | `/incorporaciones/{token}` (`GET`), `/incorporaciones/{token}/{aceptar,aceptar-existente}` (`POST`) |
 | packs | `/packs` (GET/POST), `GET /packs/verticales` (solo retail/flota), `/packs/modelos-operacion`, `/packs/{codigo}/{version}` |
 | catálogo | `/catalog/items/**` (productos, servicios, alquileres, variantes, imágenes, componentes, series), `/catalog/combos`, `/catalog/importar`, `/catalog/escanear` |
 | precios | `/catalog/listas-precio/**`, `/catalog/items/{id}/{precio,escalas,tarifas,cotizacion}`, `/catalog/promociones` |
