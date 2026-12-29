@@ -1397,6 +1397,95 @@ async fn debe_crear_una_orden_de_venta_directa_sin_vendedor_ni_comision() {
 }
 
 #[tokio::test]
+async fn debe_confirmar_pago_inmediato_de_venta_directa_al_reservar_stock() {
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra_directo(Arc::clone(&db), 10);
+        let mut comando = compra_con_metodo(1, "efectivo");
+        comando.pago_inmediato = true;
+        let orden = checkout
+            .ejecutar(&comando, COMPRADOR)
+            .await
+            .expect("venta directa con cobro inmediato");
+        let estado_pago: String = sqlx::query_scalar(
+            "SELECT estado FROM orders.pagos WHERE order_id = $1::uuid ORDER BY creado_en DESC LIMIT 1",
+        )
+        .bind(Uuid::parse_str(&orden.id).expect("uuid"))
+        .fetch_one(db.pool())
+        .await
+        .expect("pago");
+        assert_eq!(estado_pago, "confirmado");
+
+        let consumer = PedidosConsumer::nuevo(Arc::clone(&db), Arc::clone(&checkout));
+        consumer
+            .manejar(json!({
+                "event_id": Uuid::new_v4().to_string(),
+                "tipo": STOCK_RESERVADO,
+                "data": {"order_id": orden.id}
+            }))
+            .await
+            .expect("consumir reserva");
+        let vista = OrderViewRepository
+            .encontrar(&db, &orden.id)
+            .await
+            .expect("vista")
+            .expect("existe");
+        assert_eq!(vista.estado, "pagada");
+        let pagos: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM orders.outbox WHERE tipo = 'payment.procesado'",
+        )
+        .fetch_one(db.pool())
+        .await
+        .expect("pagos");
+        assert_eq!(pagos, 1);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn debe_resumir_el_inicio_de_empresa_por_http() {
+    __core_engine_en_contexto(async {
+        use axum::body::Body;
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra(Arc::clone(&db), 10);
+        let orden = checkout
+            .ejecutar(&compra(2), COMPRADOR)
+            .await
+            .expect("orden");
+        let router = router_completo(Arc::clone(&db), 10).await;
+        let mut request = Request::get("/api/v2/orders/empresa/resumen?formato=inicio");
+        for (clave, valor) in headers_empresario() {
+            request = request.header(clave, valor);
+        }
+        let response = router
+            .oneshot(request.body(Body::empty()).expect("request"))
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let valor = json_de(response).await;
+        assert_eq!(valor["data"]["totales"]["pedidos"], 1);
+        assert_eq!(valor["data"]["totales"]["clientes_unicos"], 1);
+        assert_eq!(
+            valor["data"]["por_estado"].as_array().map(Vec::len),
+            Some(1)
+        );
+        assert_eq!(
+            valor["data"]["serie_diaria"].as_array().map(Vec::len),
+            Some(1)
+        );
+        assert_eq!(
+            valor["data"]["totales"]["ventas_creadas_cents"],
+            orden.total_cents
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn debe_aplicar_la_promocion_al_total_de_la_orden() {
     __core_engine_en_contexto(async {
         let _guard = DB_LOCK.lock().await;
@@ -3401,6 +3490,7 @@ async fn debe_configurar_el_proveedor_de_pago_por_empresa() {
                 &metodo,
                 1_000,
                 "NIO",
+                false,
             )
             .await
             .expect_err("manual no crea cargos");
@@ -3418,6 +3508,7 @@ async fn debe_configurar_el_proveedor_de_pago_por_empresa() {
                 &metodo,
                 1_000,
                 "NIO",
+                false,
             )
             .await
             .expect("simulado registra");
