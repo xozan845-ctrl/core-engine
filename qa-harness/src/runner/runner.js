@@ -146,7 +146,6 @@ export class Runner {
       nombre: 'Vendedor QA',
       correo: 'vendedor.qa@test.com',
       contrasena: 'Fuego-Laguna-2026!',
-      participacion_porcentaje: 10,
     };
     const auth = { authorization: `Bearer ${this.empresarioToken}` };
     await this.client.post(`/api/v2/empresas/${this.empresaId}/vendedores`, datos, auth);
@@ -180,7 +179,7 @@ export class Runner {
       this.adminToken = adminLogin.body.access_token;
     }
 
-    // Empresa + vendedor con tenant y participación (ADR-25/27)
+    // Empresa + vendedor con tenant (ADR-25/27; participación del vendedor retirada en ADR-0069)
     await this.asegurarEmpresa();
     await this.asegurarVendedor();
 

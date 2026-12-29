@@ -243,7 +243,6 @@ async fn debe_recorrer_el_flujo_de_tienda_y_oferta_por_http() {
             ("x-user-id", USUARIO),
             ("x-user-rol", "vendedor"),
             ("x-tenant", EMPRESA),
-            ("x-user-participacion", "10"),
         ];
 
         let (status, valor, _) = enviar(
@@ -353,7 +352,7 @@ async fn debe_recorrer_el_flujo_de_tienda_y_oferta_por_http() {
             "POST",
             &format!("/internal/tiendas/{libre_id}/asignar-vendedor"),
             &[("x-internal-key", "secreta")],
-            Some(json!({"usuario_id": OTRO_USUARIO, "participacion": 50})),
+            Some(json!({"usuario_id": OTRO_USUARIO})),
         )
         .await;
         assert_eq!(status, StatusCode::CREATED);
@@ -373,7 +372,6 @@ async fn debe_actualizar_datos_y_contacto_publico_de_la_tienda() {
             ("x-user-id", USUARIO),
             ("x-user-rol", "vendedor"),
             ("x-tenant", EMPRESA),
-            ("x-user-participacion", "10"),
         ];
 
         let (status, creada, _) = enviar(
@@ -776,7 +774,6 @@ async fn debe_publicar_urls_del_fondo_movil_y_css_sin_envelope() {
             ("x-user-id", USUARIO),
             ("x-user-rol", "vendedor"),
             ("x-tenant", EMPRESA),
-            ("x-user-participacion", "10"),
         ];
 
         let (status, valor, _) = enviar(

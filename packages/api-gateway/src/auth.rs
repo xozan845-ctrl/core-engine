@@ -10,7 +10,6 @@ use std::collections::HashMap;
 
 pub const TENANT_HEADER: &str = "x-tenant";
 pub const PERSONAL_HEADER: &str = "x-user-personal";
-pub const PARTICIPACION_HEADER: &str = "x-user-participacion";
 pub const ROL_EMPRESA_HEADER: &str = "x-user-rol-empresa";
 pub const NEGOCIO_HEADER: &str = "x-negocio";
 pub const TIENDA_HEADER: &str = "x-user-tienda";
@@ -25,7 +24,6 @@ pub struct TokenPayload {
     pub nombre: Option<String>,
     pub tenant_id: Option<String>,
     pub personal_id: Option<String>,
-    pub participacion_porcentaje: Option<i64>,
     pub rol_empresa_id: Option<String>,
     pub negocio_id: Option<String>,
     #[serde(default)]
@@ -95,9 +93,6 @@ pub fn aplicar_auth(
     }
     if let Some(personal) = payload.personal_id {
         salida.insert(PERSONAL_HEADER.to_string(), personal);
-    }
-    if let Some(participacion) = payload.participacion_porcentaje {
-        salida.insert(PARTICIPACION_HEADER.to_string(), participacion.to_string());
     }
     if let Some(rol_empresa) = payload.rol_empresa_id {
         salida.insert(ROL_EMPRESA_HEADER.to_string(), rol_empresa);

@@ -30,8 +30,8 @@ pub struct ItemOrden {
     pub producto_nombre: String,
     pub cantidad: i64,
     pub precio_unitario_cents: i64,
-    /// Precio base del principal, solo disponible durante el checkout.
-    #[serde(default, skip_serializing)]
+    /// Precio base del principal; se conserva en la orden para el reparto de comisiones.
+    #[serde(default)]
     pub precio_base_unitario_cents: i64,
     #[serde(default)]
     pub descuento_cents: i64,
@@ -58,8 +58,8 @@ pub struct ItemOrden {
     pub empresa_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub negocio_id: Option<String>,
-    pub participacion_porcentaje: Option<i64>,
-    /// Tasa de participación del principal sobre el margen neto, en puntos base.
+    /// Participación efectiva del principal sobre el margen neto, en puntos base
+    /// (700–3500 = 7–35 %). Se congela en la línea al crear la orden.
     #[serde(default)]
     pub participacion_empresa_bps: i64,
     /// Monto de la participación del principal, después de descuentos y antes de impuestos.

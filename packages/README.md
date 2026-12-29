@@ -103,7 +103,6 @@ cliente):
 | `x-tenant` | `tenant_id` |
 | `x-negocio` | `negocio_id` |
 | `x-user-personal` | `personal_id` |
-| `x-user-participacion` | `participacion_porcentaje` |
 | `x-user-rol-empresa` | `rol_empresa_id` |
 | `x-user-permisos` | `permisos` (CSV) |
 | `x-request-id` | Entrante o UUID v4 |

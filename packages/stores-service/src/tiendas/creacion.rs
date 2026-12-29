@@ -7,7 +7,6 @@ impl Tiendas {
         empresa_id: &str,
         negocio_id: Option<&str>,
         propietario_id: &str,
-        participacion: Option<i64>,
         nombre: &str,
         descripcion: Option<&str>,
         slug_solicitado: Option<&str>,
@@ -64,8 +63,8 @@ impl Tiendas {
             let mut tx = self.db.transaccion().await.map_err(crate::db::interno)?;
             let resultado = sqlx::query(&format!(
                 "INSERT INTO stores.tiendas
-                   (id, empresa_id, negocio_id, propietario_usuario_id, vendedor_id, participacion_porcentaje, nombre, descripcion, slug)
-                 VALUES ($1, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::int, $7, $8, $9)
+                   (id, empresa_id, negocio_id, propietario_usuario_id, vendedor_id, nombre, descripcion, slug)
+                 VALUES ($1, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6, $7, $8)
                  RETURNING {CAMPOS_TIENDA}"
             ))
             .bind(Uuid::new_v4())
@@ -73,7 +72,6 @@ impl Tiendas {
             .bind(negocio_id.as_deref())
             .bind(propietario_id)
             .bind(vendedor_id)
-            .bind(participacion)
             .bind(nombre_final)
             .bind(descripcion_final)
             .bind(&slug)

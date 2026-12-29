@@ -175,7 +175,6 @@ impl Checkout {
                 tienda_id: oferta.tienda_id.clone(),
                 empresa_id: oferta.empresa_id.clone(),
                 negocio_id: oferta.negocio_id.clone(),
-                participacion_porcentaje: oferta.participacion_porcentaje,
                 participacion_empresa_bps: 0,
                 participacion_empresa_cents: 0,
                 comision: true,
@@ -186,6 +185,9 @@ impl Checkout {
                 fulfillment_config: linea.fulfillment_config.clone(),
             });
         }
+
+        self.asignar_participacion_empresa(&mut items, &por_id)
+            .await;
 
         if metodo_pago == "credito" {
             let empresas: HashSet<&str> = items.iter().map(|i| i.empresa_id.as_str()).collect();
@@ -383,30 +385,29 @@ impl Checkout {
             }
             monto
         };
-        let base_comision_bruta: i64 = if es_cotizacion {
+        let comision = if es_cotizacion {
             0
         } else {
-            items
-                .iter()
-                .filter(|item| item.comision && item.vendedor_id.is_some())
-                .map(|item| {
-                    item.precio_unitario_cents
-                        .saturating_mul(item.cantidad)
-                        .saturating_sub(item.descuento_cents)
-                })
-                .sum()
-        };
-        let proporcion_comision = if total_bruto > 0 {
-            base_comision_bruta as f64 / total_bruto as f64
-        } else {
-            0.0
-        };
-        let cupon_comision = (descuento_cupon as f64 * proporcion_comision).round() as i64;
-        let base_comision = (base_comision_bruta - cupon_comision).max(0);
-        let comision = if base_comision == 0 {
-            0
-        } else {
-            money::comision(base_comision, self.tasa_comision)?
+            let mut total_comision = 0i64;
+            for item in &items {
+                if !item.comision || item.vendedor_id.is_none() {
+                    continue;
+                }
+                let neto = item
+                    .precio_unitario_cents
+                    .saturating_mul(item.cantidad)
+                    .saturating_sub(item.descuento_cents)
+                    .saturating_sub(item.descuento_cupon_cents)
+                    .max(0);
+                let base = item
+                    .precio_base_unitario_cents
+                    .saturating_mul(item.cantidad)
+                    .max(0);
+                let margen = neto.saturating_sub(base).max(0);
+                total_comision =
+                    total_comision.saturating_add(money::comision(margen, self.tasa_comision)?);
+            }
+            total_comision
         };
         let resumen = resumen_fulfillment(&items);
         let evento_payload = json!({

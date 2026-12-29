@@ -7954,12 +7954,6 @@
           "metadata": {
             "type": "object",
             "additionalProperties": true
-          },
-          "participacion_porcentaje": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 100,
-            "description": "Porcentaje de participación sobre ventas; aplica a roles de vendedor"
           }
         },
         "required": [
@@ -8520,12 +8514,6 @@
           "metadata": {
             "type": "object",
             "additionalProperties": true
-          },
-          "participacion_porcentaje": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 100,
-            "description": "Porcentaje de participación sobre ventas que recibirá la persona al aceptar"
           }
         },
         "required": [
@@ -8944,18 +8932,12 @@
           "contrasena": {
             "type": "string",
             "minLength": 8
-          },
-          "participacion_porcentaje": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 100
           }
         },
         "required": [
           "nombre",
           "correo",
-          "contrasena",
-          "participacion_porcentaje"
+          "contrasena"
         ]
       },
       "DireccionResponseDto": {
@@ -10938,19 +10920,13 @@
             "enum": [
               "vendedor"
             ]
-          },
-          "participacion_porcentaje": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 100
           }
         },
         "required": [
           "id",
           "nombre",
           "correo",
-          "rol",
-          "participacion_porcentaje"
+          "rol"
         ]
       },
       "VerticalOperacionResponseDto": {
@@ -11224,12 +11200,6 @@
             "format": "uuid",
             "nullable": true
           },
-          "participacion_porcentaje": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 100,
-            "nullable": true
-          },
           "estado": {
             "type": "string",
             "enum": [
@@ -11268,12 +11238,6 @@
           "puesto_id": {
             "type": "string",
             "format": "uuid",
-            "nullable": true
-          },
-          "participacion_porcentaje": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 100,
             "nullable": true
           }
         }
