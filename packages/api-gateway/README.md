@@ -192,7 +192,6 @@ Microservicio destino
 | `nombre` | string? | `x-user-nombre` |
 | `tenant_id` | UUID? | `x-tenant` |
 | `personal_id` | UUID? | `x-user-personal` |
-| `participacion_porcentaje` | entero? | `x-user-participacion` |
 | `rol_empresa_id` | UUID? | `x-user-rol-empresa` |
 | `negocio_id` | UUID? | `x-negocio` |
 | `permisos` | string[] | `x-user-permisos` (separados por coma) |

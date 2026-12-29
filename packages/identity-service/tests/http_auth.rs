@@ -2485,15 +2485,13 @@ async fn debe_crear_gestionar_y_resolver_empresas() {
             json!({
                 "nombre": "Vendedor de prueba",
                 "correo": correo(),
-                "contrasena": "ClaveSegura2026!",
-                "participacion_porcentaje": 35
+                "contrasena": "ClaveSegura2026!"
             }),
             &headers(&actor),
         )
         .await;
         assert_eq!(status, StatusCode::CREATED);
         assert_eq!(vendedor["data"]["rol"], "vendedor");
-        assert_eq!(vendedor["data"]["participacion_porcentaje"], 35);
 
         sqlx::query(
             "INSERT INTO identity.packs (codigo, version, vertical_codigo, nombre)
@@ -3252,8 +3250,7 @@ async fn debe_gestionar_personal_e_incorporaciones() {
             json!({
                 "nombre": "Vendedor",
                 "correo": correo(),
-                "contrasena": "ClaveSegura2026!",
-                "participacion_porcentaje": 20
+                "contrasena": "ClaveSegura2026!"
             }),
             &actor_headers,
         )
@@ -3546,7 +3543,7 @@ async fn debe_actualizar_y_eliminar_personal_con_protecciones() {
             &ctx.app,
             "PATCH",
             &format!("/api/v2/empresas/{empresa_id}/asignaciones-personal/{asignacion_owner_id}"),
-            json!({ "participacion_porcentaje": 10 }),
+            json!({ "estado": "suspendida" }),
             &actor_headers,
         )
         .await;
@@ -3717,14 +3714,12 @@ async fn debe_actualizar_y_eliminar_personal_con_protecciones() {
                 "nombre": "Nuevo",
                 "rol_empresa_id": rol_id,
                 "puesto_id": puesto_id,
-                "participacion_porcentaje": 25,
                 "canal": "whatsapp"
             }),
             &actor_headers,
         )
         .await;
         assert_eq!(status, StatusCode::CREATED);
-        assert_eq!(invitacion["data"]["participacion_porcentaje"], 25);
         let invitacion_id = invitacion["data"]["id"]
             .as_str()
             .expect("invitación id")
@@ -3759,7 +3754,6 @@ async fn debe_actualizar_y_eliminar_personal_con_protecciones() {
             json!({
                 "nombre": "Nombre corregido",
                 "tipo": "contratacion",
-                "participacion_porcentaje": 30,
                 "puesto_id": null
             }),
             &actor_headers,
@@ -3768,7 +3762,6 @@ async fn debe_actualizar_y_eliminar_personal_con_protecciones() {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(actualizada["data"]["nombre"], "Nombre corregido");
         assert_eq!(actualizada["data"]["tipo"], "contratacion");
-        assert_eq!(actualizada["data"]["participacion_porcentaje"], 30);
         assert_eq!(actualizada["data"]["puesto_id"], Value::Null);
 
         let (status, error) = enviar(
@@ -3811,7 +3804,6 @@ async fn debe_actualizar_y_eliminar_personal_con_protecciones() {
                 "correo": correo_aceptar,
                 "rol_empresa_id": rol_id,
                 "puesto_id": puesto_id,
-                "participacion_porcentaje": 35,
                 "canal": "whatsapp"
             }),
             &actor_headers,
@@ -3831,7 +3823,6 @@ async fn debe_actualizar_y_eliminar_personal_con_protecciones() {
         )
         .await;
         assert_eq!(status, StatusCode::CREATED);
-        assert_eq!(sesion["data"]["usuario"]["participacion_porcentaje"], 35);
         let usuario_id = sesion["data"]["usuario"]["id"]
             .as_str()
             .expect("usuario aceptado")
@@ -3852,7 +3843,6 @@ async fn debe_actualizar_y_eliminar_personal_con_protecciones() {
             .iter()
             .find(|asignacion| asignacion["usuario_id"] == usuario_id)
             .expect("asignación invitada");
-        assert_eq!(asignacion["participacion_porcentaje"], 35);
         let asignacion_id = asignacion["id"]
             .as_str()
             .expect("asignación id")
@@ -3863,23 +3853,13 @@ async fn debe_actualizar_y_eliminar_personal_con_protecciones() {
             "PATCH",
             &format!("/api/v2/empresas/{empresa_id}/asignaciones-personal/{asignacion_id}"),
             json!({
-                "participacion_porcentaje": 40,
                 "estado": "suspendida"
             }),
             &actor_headers,
         )
         .await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(actualizada["data"]["participacion_porcentaje"], 40);
         assert_eq!(actualizada["data"]["estado"], "suspendida");
-        let participacion_usuario: Option<i32> = sqlx::query_scalar(
-            "SELECT participacion_porcentaje FROM identity.usuarios WHERE id = $1::uuid",
-        )
-        .bind(&usuario_id)
-        .fetch_one(ctx.db.pool())
-        .await
-        .expect("participación usuario");
-        assert_eq!(participacion_usuario, Some(40));
 
         let (status, finalizada) = enviar(
             &ctx.app,
@@ -5214,8 +5194,7 @@ async fn debe_crear_negocios_y_acotar_roles_e_invitaciones() {
             json!({
                 "nombre": "Encargado",
                 "correo": correo(),
-                "contrasena": "ClaveSegura2026!",
-                "participacion_porcentaje": 10
+                "contrasena": "ClaveSegura2026!"
             }),
             &actor_headers,
         )

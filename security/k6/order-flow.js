@@ -144,7 +144,6 @@ export function setup() {
         nombre: 'Carga Vendedor',
         correo: correoVendedor,
         contrasena: PASSWORD,
-        participacion_porcentaje: 100,
       },
       empresarioActivo.access_token,
     ),

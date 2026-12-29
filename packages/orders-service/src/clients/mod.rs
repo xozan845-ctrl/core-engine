@@ -86,8 +86,10 @@ pub struct OfertaExterna {
     pub empresa_id: String,
     #[serde(default)]
     pub negocio_id: Option<String>,
+    /// Override manual del porcentaje de participación empresarial (7–35 %);
+    /// `None` deja que checkout lo calcule dinámicamente según la rotación.
     #[serde(default)]
-    pub participacion_porcentaje: Option<i64>,
+    pub participacion_empresa_porcentaje: Option<i64>,
     pub item_type: String,
     pub item_id: String,
     pub sku: String,

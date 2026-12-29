@@ -245,7 +245,6 @@ mod tests {
             tienda_id: "t-1".into(),
             empresa_id: empresa.into(),
             negocio_id: None,
-            participacion_porcentaje: Some(10),
             participacion_empresa_bps: 0,
             participacion_empresa_cents: 0,
             comision: true,

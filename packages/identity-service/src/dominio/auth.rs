@@ -323,7 +323,6 @@ fn a_token(usuario: &Usuario) -> UsuarioToken {
         nombre: usuario.nombre.clone(),
         tenant_id: usuario.tenant_id.clone(),
         personal_id: usuario.personal_id.clone(),
-        participacion_porcentaje: usuario.participacion_porcentaje,
         rol_empresa_id: usuario.rol_empresa_id.clone(),
         negocio_id: usuario.negocio_id.clone(),
         tienda_id: usuario.tienda_id.clone(),
@@ -345,7 +344,6 @@ mod tests {
             rol: "empresario".into(),
             tenant_id: Some("t-1".into()),
             personal_id: None,
-            participacion_porcentaje: Some(50),
             rol_empresa_id: None,
             negocio_id: Some("n-1".into()),
             tienda_id: Some("s-1".into()),
@@ -358,6 +356,5 @@ mod tests {
         assert_eq!(token.id, "u-1");
         assert_eq!(token.tenant_id.as_deref(), Some("t-1"));
         assert_eq!(token.tienda_id.as_deref(), Some("s-1"));
-        assert_eq!(token.participacion_porcentaje, Some(50));
     }
 }

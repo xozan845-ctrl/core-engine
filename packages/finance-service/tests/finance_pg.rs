@@ -1609,8 +1609,7 @@ async fn debe_procesar_eventos_financieros_una_sola_vez() {
                 "participacion_empresa_cents": 1050,
                 "vendedor_id": "11111111-1111-4111-8111-111111111111",
                 "empresa_id": "44444444-4444-4444-8444-444444444444",
-                "tienda_id": "88888888-8888-4888-8888-888888888888",
-                "participacion_porcentaje": 10
+                "tienda_id": "88888888-8888-4888-8888-888888888888"
             }
         });
         consumidor.manejar(&comision).await.expect("comision");

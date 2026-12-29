@@ -43,7 +43,6 @@ pub struct UsuarioContexto {
     pub nombre: Option<String>,
     pub tenant_id: Option<String>,
     pub personal_id: Option<String>,
-    pub participacion_porcentaje: Option<i64>,
     pub rol_empresa_id: Option<String>,
     pub negocio_id: Option<String>,
     pub permisos: Vec<String>,
@@ -72,8 +71,6 @@ impl UsuarioContexto {
             nombre: leer("x-user-nombre"),
             tenant_id: leer(TENANT_HEADER),
             personal_id: leer("x-user-personal"),
-            participacion_porcentaje: leer("x-user-participacion")
-                .and_then(|valor| valor.parse().ok()),
             rol_empresa_id: leer("x-user-rol-empresa"),
             negocio_id: leer("x-negocio"),
             permisos: leer("x-user-permisos")

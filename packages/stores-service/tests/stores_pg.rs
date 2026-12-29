@@ -61,7 +61,6 @@ async fn crear_tienda(tiendas: &Tiendas, nombre: &str, slug: Option<&str>) -> se
             EMPRESA,
             None,
             USUARIO,
-            Some(10),
             nombre,
             Some("descripcion"),
             slug,
@@ -77,7 +76,6 @@ async fn debe_crear_resolver_y_redirigir_el_slug_anterior() {
         let (_guard, _db, tiendas, _ofertas) = preparar().await;
         let tienda = crear_tienda(&tiendas, "Mi Tienda", Some("mi-tienda")).await;
         assert_eq!(tienda["slug"], "mi-tienda");
-        assert_eq!(tienda["participacion_porcentaje"], 10);
         assert_eq!(tienda["vendedor_id"], USUARIO);
         assert_eq!(tienda["background_overlay"], 35);
         assert_eq!(tienda["tema"]["color_primario"], "#111111");
@@ -130,7 +128,6 @@ async fn debe_resolver_colisiones_de_slug_y_rechazar_duplicados() {
                 EMPRESA,
                 None,
                 USUARIO,
-                Some(10),
                 "Otra Tienda",
                 None,
                 Some("mi-tienda"),
@@ -145,7 +142,6 @@ async fn debe_resolver_colisiones_de_slug_y_rechazar_duplicados() {
                 EMPRESA,
                 None,
                 USUARIO,
-                Some(10),
                 "Mi Tienda",
                 None,
                 None,
@@ -254,7 +250,7 @@ async fn debe_publicar_oferta_cambiar_precio_y_sincronizar_stock() {
         let tienda_id = tienda["id"].as_str().expect("id");
 
         let oferta = ofertas
-            .publicar_item(USUARIO, tienda_id, ITEM, Some("1200.00"), "nio")
+            .publicar_item(USUARIO, tienda_id, ITEM, Some("1200.00"), "nio", None)
             .await
             .expect("oferta");
         assert_eq!(oferta["precio_base"], "1000.00");
@@ -264,7 +260,7 @@ async fn debe_publicar_oferta_cambiar_precio_y_sincronizar_stock() {
         assert_eq!(oferta["atributos"]["talla"], "M");
 
         let duplicada = ofertas
-            .publicar_item(USUARIO, tienda_id, ITEM, Some("1150.00"), "NIO")
+            .publicar_item(USUARIO, tienda_id, ITEM, Some("1150.00"), "NIO", None)
             .await
             .expect_err("duplicada");
         assert_eq!(duplicada.status, axum::http::StatusCode::CONFLICT);
@@ -283,13 +279,13 @@ async fn debe_publicar_oferta_cambiar_precio_y_sincronizar_stock() {
             .is_none());
 
         let error = ofertas
-            .cambiar_precio(oferta_id, USUARIO, "1149.99")
+            .cambiar_precio(oferta_id, USUARIO, "1149.99", None)
             .await
             .expect_err("no permitir precio bajo el mínimo");
         assert_eq!(error.codigo, "PRECIO_REVENTA_INFERIOR_AL_MINIMO");
 
         let actualizada = ofertas
-            .cambiar_precio(oferta_id, USUARIO, "1300.00")
+            .cambiar_precio(oferta_id, USUARIO, "1300.00", None)
             .await
             .expect("margen");
         assert_eq!(actualizada["precio_venta"], "1300.00");
@@ -353,7 +349,6 @@ async fn debe_gestionar_ofertas_del_empresario_propietario_de_la_tienda() {
                 EMPRESA,
                 None,
                 USUARIO,
-                None,
                 "Tienda Empresario",
                 None,
                 Some("tienda-empresario"),
@@ -364,18 +359,18 @@ async fn debe_gestionar_ofertas_del_empresario_propietario_de_la_tienda() {
         let tienda_id = tienda["id"].as_str().expect("id");
 
         let oferta = ofertas
-            .publicar_item(USUARIO, tienda_id, ITEM, Some("1200.00"), "NIO")
+            .publicar_item(USUARIO, tienda_id, ITEM, Some("1200.00"), "NIO", None)
             .await
             .expect("oferta");
         let oferta_id = oferta["id"].as_str().expect("oferta id");
         let error = ofertas
-            .cambiar_precio(oferta_id, USUARIO, "1149.99")
+            .cambiar_precio(oferta_id, USUARIO, "1149.99", None)
             .await
             .expect_err("no permitir precio bajo el mínimo");
         assert_eq!(error.codigo, "PRECIO_REVENTA_INFERIOR_AL_MINIMO");
 
         let actualizada = ofertas
-            .cambiar_precio(oferta_id, USUARIO, "1300.00")
+            .cambiar_precio(oferta_id, USUARIO, "1300.00", None)
             .await
             .expect("margen propietario");
         assert_eq!(actualizada["precio_venta"], "1300.00");
@@ -399,7 +394,6 @@ async fn debe_asegurar_oferta_empresa_sin_publicacion_previa() {
                 EMPRESA,
                 None,
                 USUARIO,
-                None,
                 "Tienda Auto",
                 None,
                 Some("tienda-auto"),
@@ -427,6 +421,41 @@ async fn debe_asegurar_oferta_empresa_sin_publicacion_previa() {
 }
 
 #[tokio::test]
+async fn debe_personalizar_participacion_empresarial_en_oferta() {
+    __core_engine_en_contexto(async {
+        let (_guard, _db, tiendas, ofertas) = preparar().await;
+        let tienda = crear_tienda(&tiendas, "Mi Tienda", Some("mi-tienda")).await;
+        let tienda_id = tienda["id"].as_str().expect("id");
+
+        let oferta = ofertas
+            .publicar_item(USUARIO, tienda_id, ITEM, Some("1200.00"), "NIO", Some(22))
+            .await
+            .expect("oferta con participación");
+        assert_eq!(oferta["participacion_empresa_porcentaje"], 22);
+        let oferta_id = oferta["id"].as_str().expect("oferta id");
+
+        let actualizada = ofertas
+            .cambiar_precio(oferta_id, USUARIO, "1200.00", Some(Some(14)))
+            .await
+            .expect("participación manual");
+        assert_eq!(actualizada["participacion_empresa_porcentaje"], 14);
+
+        let automatica = ofertas
+            .cambiar_precio(oferta_id, USUARIO, "1200.00", Some(None))
+            .await
+            .expect("participación automática");
+        assert!(automatica["participacion_empresa_porcentaje"].is_null());
+
+        let invalida = ofertas
+            .cambiar_precio(oferta_id, USUARIO, "1200.00", Some(Some(36)))
+            .await
+            .expect_err("participación fuera de rango");
+        assert_eq!(invalida.codigo, "PARTICIPACION_EMPRESA_INVALIDA");
+    })
+    .await
+}
+
+#[tokio::test]
 async fn debe_consumir_stock_updated_una_sola_vez() {
     __core_engine_en_contexto(async {
         let (_guard, db, tiendas, ofertas) = preparar().await;
@@ -438,6 +467,7 @@ async fn debe_consumir_stock_updated_una_sola_vez() {
                 ITEM,
                 Some("1200.00"),
                 "NIO",
+                None,
             )
             .await
             .expect("oferta");
@@ -496,7 +526,6 @@ async fn debe_asignar_y_desasignar_vendedor_y_listar_por_ids() {
                 EMPRESA,
                 None,
                 USUARIO,
-                None,
                 "Tienda Libre",
                 None,
                 Some("libre"),
@@ -508,13 +537,16 @@ async fn debe_asignar_y_desasignar_vendedor_y_listar_por_ids() {
         assert!(tienda["vendedor_id"].is_null());
 
         tiendas
-            .asignar_vendedor(id, EMPRESA, OTRO_USUARIO, 50)
+            .asignar_vendedor(id, EMPRESA, OTRO_USUARIO)
             .await
             .expect("asignar");
         let asignada = tiendas.de_vendedor(OTRO_USUARIO).await.expect("vendedor");
-        assert_eq!(asignada.expect("tienda")["participacion_porcentaje"], 50);
+        assert_eq!(
+            asignada.expect("tienda")["vendedor_id"],
+            serde_json::json!(OTRO_USUARIO)
+        );
         let error = tiendas
-            .asignar_vendedor(id, EMPRESA, USUARIO, 10)
+            .asignar_vendedor(id, EMPRESA, USUARIO)
             .await
             .expect_err("ya asignada");
         assert_eq!(error.codigo, "TIENDA_YA_ASIGNADA");
@@ -587,6 +619,7 @@ async fn no_debe_actualizar_stock_si_falla_el_registro_de_idempotencia() {
                 ITEM,
                 Some("1200.00"),
                 "NIO",
+                None,
             )
             .await
             .expect("oferta");
