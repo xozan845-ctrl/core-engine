@@ -6,7 +6,7 @@ use logistics_service::auth::{CapacidadActiva, Capacidades};
 use logistics_service::clients::{OrdenExterna, OrdenItemExterna, Orders, Storage};
 use logistics_service::consumidor::LogisticsConsumer;
 use logistics_service::db::Db;
-use logistics_service::envios::{Envios, FiltroEnvios};
+use logistics_service::envios::{CambioZona, Envios, FiltroEnvios, NuevaZona};
 use logistics_service::errors::ApiError;
 use logistics_service::outbox::Outbox;
 use serde_json::json;
@@ -132,6 +132,21 @@ async fn provisionar(url: &str) {
           creado_en timestamptz NOT NULL DEFAULT NOW(),
           publicado_en timestamptz
         );
+        CREATE TABLE logistics.zonas (
+          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          empresa_id uuid NOT NULL,
+          negocio_id uuid,
+          nombre text NOT NULL,
+          codigo text NOT NULL,
+          color text,
+          activo boolean NOT NULL DEFAULT true,
+          eliminado_en timestamptz,
+          creado_en timestamptz NOT NULL DEFAULT NOW(),
+          actualizado_en timestamptz NOT NULL DEFAULT NOW()
+        );
+        CREATE UNIQUE INDEX idx_zonas_empresa_codigo
+          ON logistics.zonas (empresa_id, lower(codigo))
+          WHERE eliminado_en IS NULL;
         CREATE TABLE logistics.dead_letters (
           id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
           cola text NOT NULL,
@@ -921,6 +936,111 @@ async fn debe_calcular_el_resumen_de_envios_por_empresa() {
         assert_eq!(global.entregada, 2);
         assert_eq!(global.monto_total, "80.00");
         assert_eq!(global.monto_entregado, "65.00");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn debe_gestionar_zonas_con_aislamiento_por_empresa() {
+    __core_engine_en_contexto(async {
+        let Some(url) = url() else {
+            eprintln!("TEST_DATABASE_URL no definida: se omite la integración");
+            return;
+        };
+        let _guard = DB_LOCK.lock().await;
+        provisionar(&url).await;
+
+        let db = Arc::new(Db::conectar(&url).await.expect("postgres"));
+        let empresa = Uuid::new_v4().to_string();
+        let otra = Uuid::new_v4().to_string();
+        let envios = Envios::nueva(
+            db.clone(),
+            Arc::new(OrdersFake::default()),
+            capacidades(&empresa, true, true),
+            "00000000-0000-0000-0000-000000000001",
+            "logistics.outbox",
+        );
+
+        let creada = envios
+            .crear_zona(&NuevaZona {
+                empresa_id: empresa.clone(),
+                negocio_id: None,
+                nombre: "Centro histórico".to_string(),
+                codigo: "centro-1".to_string(),
+                color: Some("#2563eb".to_string()),
+            })
+            .await
+            .expect("crear zona");
+        assert_eq!(creada.codigo, "centro-1");
+        assert!(creada.activo);
+
+        let duplicada = envios
+            .crear_zona(&NuevaZona {
+                empresa_id: empresa.clone(),
+                negocio_id: None,
+                nombre: "Otro centro".to_string(),
+                codigo: "CENTRO-1".to_string(),
+                color: None,
+            })
+            .await
+            .expect_err("codigo duplicado");
+        assert_eq!(duplicada.codigo, "CONFLICTO");
+
+        let propias = envios
+            .listar_zonas(Some(&empresa))
+            .await
+            .expect("listar propias");
+        assert_eq!(propias.len(), 1);
+        let ajenas = envios
+            .listar_zonas(Some(&otra))
+            .await
+            .expect("listar ajenas");
+        assert!(ajenas.is_empty());
+
+        let actualizada = envios
+            .actualizar_zona(
+                &creada.id,
+                Some(&empresa),
+                &CambioZona {
+                    nombre: Some("Centro".to_string()),
+                    codigo: None,
+                    color: None,
+                    activo: Some(false),
+                },
+            )
+            .await
+            .expect("actualizar");
+        assert_eq!(actualizada.nombre, "Centro");
+        assert!(!actualizada.activo);
+
+        let cruzar = envios
+            .actualizar_zona(
+                &creada.id,
+                Some(&otra),
+                &CambioZona {
+                    nombre: Some("Intrusión".to_string()),
+                    ..CambioZona::default()
+                },
+            )
+            .await
+            .expect_err("zona ajena");
+        assert_eq!(cruzar.codigo, "NO_ENCONTRADO");
+
+        envios
+            .eliminar_zona(&creada.id, Some(&empresa))
+            .await
+            .expect("eliminar");
+        let restantes = envios
+            .listar_zonas(Some(&empresa))
+            .await
+            .expect("listar tras borrar");
+        assert!(restantes.is_empty());
+
+        let no_existe = envios
+            .eliminar_zona(&creada.id, Some(&empresa))
+            .await
+            .expect_err("ya eliminada");
+        assert_eq!(no_existe.codigo, "NO_ENCONTRADO");
     })
     .await
 }
