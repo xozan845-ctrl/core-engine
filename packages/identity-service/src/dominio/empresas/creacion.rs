@@ -145,6 +145,17 @@ impl Empresas {
             };
             let datos: Value = fila.try_get("datos").map_err(interno)?;
             let empresa_id = texto(&datos, "id");
+            if input.es_empresa_logistica {
+                sqlx::query(
+                    "UPDATE identity.empresas
+                        SET es_empresa_logistica = true
+                      WHERE id = $1::uuid",
+                )
+                .bind(&empresa_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(interno)?;
+            }
             sqlx::query("SELECT set_config('request.jwt.claims', $1, true)")
                 .bind(
                     json!({
