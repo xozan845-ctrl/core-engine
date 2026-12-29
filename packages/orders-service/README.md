@@ -479,7 +479,7 @@ Idempotencia por `event_id` en `orders.eventos_procesados`.
 | `order.status.updated` | Toda transición |
 | `order.cancelled` | Cancelación (manual, TTL o rechazo de pago); inventario libera stock |
 | `payment.procesado` | Pago confirmado (automático, manual o webhook) |
-| `devolucion.solicitada` | Devolución/cancelación de una orden ya pagada |
+| `devolucion.solicitada` | Devolución/cancelación de una orden ya pagada o transición a `devuelta` (dueño único, R-MS-14) |
 | `devolucion.recibida` | RMA recibida con líneas y cantidades devueltas |
 | `devolucion.reembolsada` | La pasarela confirmó un reembolso total o parcial |
 
