@@ -184,6 +184,10 @@ Idempotencia por `event_id` en `logistics.eventos_procesados`.
   activa (`ACCESO_DENEGADO` si no).
 - Las capacidades se consultan por empresa y negocio.
 - `x-internal-key` para llamadas a orders.
+- El ciclo de vida del tenant (`/internal/logistics/tenant/exportar` y
+  `/purgar`) incluye `envios`, `asignaciones_envio`, `outbox` y
+  `dead_letters` relacionadas con la empresa; no deja eventos con sus
+  identificadores tras la purga.
 
 ---
 
