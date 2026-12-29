@@ -65,7 +65,7 @@ este índice evita mezclar las decisiones nuevas con las ADR históricas.
 | [0055](./0055-rotacion-claves-jwt.md) | Aceptado (implementado) | Rotación de claves JWT con `kid`, mapa `JWT_KEYS` y compatibilidad con tokens sin `kid` |
 | [0056](./0056-resiliencia-proxy-gateway.md) | Aceptado (implementado) | Circuit breaker por destino, reintento idempotente y timeout por destino en el proxy |
 | [0057](./0057-packs-retail-especializados.md) | Aceptado (fase 1 implementada; rollout pendiente) | Packs especializados de Retail (`pack_retail_ecommerce`, `pack_retail_restaurante`), entitlements de add-ons y contexto de negocio |
-| [0058](./0058-precio-reventa-y-participacion-empresarial.md) | Aceptado | Precio mínimo de reventa, participación empresarial del 7 % y límite de dos almacenes en plan gratuito |
+| [0058](./0058-precio-reventa-y-participacion-empresarial.md) | Aceptado (reemplazado parcialmente por ADR-0069) | Precio mínimo de reventa, participación empresarial del 7 % y límite de dos almacenes en plan gratuito |
 | [0059](./0059-alcance-verticales-retail-flota.md) | Aceptado | Alcance exclusivo para `retail` y `flota`; retiro de la creación dinámica de verticales y política de datos para verticales retiradas |
 | [0060](./0060-retiro-scheduling-service-y-reserva.md) | Aceptado | Retiro de `scheduling-service`, del tipo de orden `reserva` y conservación histórica; `fulfillment='onsite'` se mantiene sin agenda |
 | [0061](./0061-limpieza-dura-catalogo-y-scheduling.md) | Aceptado | Limpieza dura del catálogo retirado, esquema `scheduling` y fila `reserva`; CHECK de allowlist; datos de prueba sin valor productivo |
@@ -76,6 +76,7 @@ este índice evita mezclar las decisiones nuevas con las ADR históricas.
 | [0066](./0066-transacciones-sin-conexiones-anidadas.md) | Aceptado (implementado) | Transiciones de orders-service en una sola conexión, guard CI de transacciones anidadas y prueba de concurrencia con pool=4 |
 | [0067](./0067-inicio-empresa-resumen-metricas.md) | Aceptado (implementación inicial) | Resumen de inicio de empresa, venta directa con cobro inmediato, agregados multi-negocio y métricas globales fuera del tenant |
 | [0068](./0068-idempotencia-consumidores-misma-transaccion.md) | Aceptado (implementado) | Consumidores Rabbit reclamando `event_id` con `ON CONFLICT DO NOTHING RETURNING` en la misma transacción del efecto, contexto de servicio explícito y guard CI R-DI-4 |
+| [0069](./0069-retiro-participacion-configurable-vendedor.md) | Aceptado | Retiro de `participacion_porcentaje`: comisión de plataforma sobre el margen y participación empresarial dinámica por oferta (7–35 % según rotación) |
 
 ## Convención
 
