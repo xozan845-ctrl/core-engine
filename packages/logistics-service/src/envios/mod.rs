@@ -5,7 +5,7 @@
 //! empresa_id)` y la flota se deriva de las capacidades activas de identity.
 
 use crate::auth::Capacidades;
-use crate::clients::{OrdenExterna, Orders};
+use crate::clients::{OrdenExterna, Orders, Storage, StorageNoValida};
 use crate::db::{timestamp, timestamp_opcional, uuid_opcional, uuid_texto, Db};
 use crate::errors::ApiError;
 use crate::logs;
@@ -96,6 +96,7 @@ pub struct Envios {
     db: Arc<Db>,
     orders: Arc<dyn Orders>,
     capacidades: Arc<dyn Capacidades>,
+    storage: Arc<dyn Storage>,
     tenant_plataforma: String,
     outbox: Outbox,
 }
@@ -115,9 +116,15 @@ impl Envios {
             db,
             orders,
             capacidades,
+            storage: Arc::new(StorageNoValida),
             tenant_plataforma: tenant_plataforma.into(),
             outbox: Outbox::nueva(outbox_tabla),
         }
+    }
+
+    pub fn con_storage(mut self, storage: Arc<dyn Storage>) -> Self {
+        self.storage = storage;
+        self
     }
 
     pub fn outbox(&self) -> &Outbox {
