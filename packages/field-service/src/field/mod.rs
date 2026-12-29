@@ -110,6 +110,11 @@ pub const MAP_PARADAS: &[Campo] = &[
     c("notas", "notas"),
     c("tipoCombustible", "tipo_combustible"),
     c("parteId", "parte_id"),
+    c("envioId", "envio_id"),
+    c("podReceptor", "pod_receptor"),
+    c("podFotoObjetoId", "pod_foto_objeto_id"),
+    c("podFirmaObjetoId", "pod_firma_objeto_id"),
+    c("podNotas", "pod_notas"),
 ];
 
 pub const MAP_PEDIDOS: &[Campo] = &[
@@ -305,11 +310,16 @@ impl Filtro {
 pub struct FieldService {
     db: Arc<Db>,
     partes: Arc<dyn Partes>,
+    outbox: crate::outbox::Outbox,
 }
 
 impl FieldService {
     pub fn nuevo(db: Arc<Db>, partes: Arc<dyn Partes>) -> Self {
-        Self { db, partes }
+        Self::con_outbox(db, partes, crate::outbox::Outbox::nueva("field.outbox"))
+    }
+
+    pub fn con_outbox(db: Arc<Db>, partes: Arc<dyn Partes>, outbox: crate::outbox::Outbox) -> Self {
+        Self { db, partes, outbox }
     }
 
     pub fn db(&self) -> &Arc<Db> {

@@ -15,7 +15,7 @@
     ]
   },
   "spec": {
-    "profile": "core",
+    "profile": "transactional",
     "runtime": "rust",
     "port": 3008,
     "schema": "field",
@@ -36,7 +36,9 @@
       ]
     },
     "events": {
-      "publishes": [],
+      "publishes": [
+        "field.parada.completada"
+      ],
       "consumes": []
     },
     "slo": {
