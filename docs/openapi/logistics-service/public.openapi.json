@@ -75,7 +75,65 @@
     "/api/v2/admin/envios": {
       "get": {
         "operationId": "EnviosAdminController_listar",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "empresa_id",
+            "required": false,
+            "in": "query",
+            "description": "Filtra por empresa",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "estado",
+            "required": false,
+            "in": "query",
+            "description": "Filtra por estado del envio",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en_preparacion",
+                "enviada",
+                "entregada",
+                "cancelada"
+              ]
+            }
+          },
+          {
+            "name": "negocio_id",
+            "required": false,
+            "in": "query",
+            "description": "Filtra por negocio",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "Cursor keyset: id del ultimo envio recibido",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limite",
+            "required": false,
+            "in": "query",
+            "description": "Cantidad maxima (1-200, por defecto 200)",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 200
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Guías de despacho con monto serializado",
@@ -117,7 +175,55 @@
     "/api/v2/empresarios/me/envios": {
       "get": {
         "operationId": "EnviosEmpresaController_listar",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "estado",
+            "required": false,
+            "in": "query",
+            "description": "Filtra por estado del envio",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en_preparacion",
+                "enviada",
+                "entregada",
+                "cancelada"
+              ]
+            }
+          },
+          {
+            "name": "negocio_id",
+            "required": false,
+            "in": "query",
+            "description": "Filtra por negocio",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "Cursor keyset: id del ultimo envio recibido",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limite",
+            "required": false,
+            "in": "query",
+            "description": "Cantidad maxima (1-200, por defecto 200)",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 200
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "",

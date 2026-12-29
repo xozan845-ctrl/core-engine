@@ -1,19 +1,57 @@
 use super::*;
 
 impl Envios {
-    pub async fn de_empresa(&self, empresa_id: &str) -> Result<Vec<Envio>, ApiError> {
-        let mut __rls_tx_1 = self.db.transaccion().await.map_err(error_db)?;
+    async fn listar_filas(
+        &self,
+        empresa_obligatoria: Option<&str>,
+        filtro: &FiltroEnvios,
+    ) -> Result<Vec<EnvioConMonto>, ApiError> {
+        let empresa = match empresa_obligatoria.or(filtro.empresa_id.as_deref()) {
+            Some(valor) => Some(parsear_uuid(valor)?),
+            None => None,
+        };
+        let negocio = filtro.negocio_id.as_deref().map(parsear_uuid).transpose()?;
+        let cursor = filtro.cursor.as_deref().map(parsear_uuid).transpose()?;
+        let limite = filtro.limite.clamp(1, 200);
 
+        let mut tx = self.db.transaccion().await.map_err(error_db)?;
         let filas = sqlx::query(
-            "SELECT * FROM logistics.envios WHERE empresa_id = $1
-             ORDER BY creado_en DESC LIMIT 200",
+            "SELECT * FROM logistics.envios
+              WHERE ($1::uuid IS NULL OR empresa_id = $1)
+                AND ($2::text IS NULL OR estado = $2)
+                AND ($3::uuid IS NULL OR negocio_id = $3)
+                AND ($4::uuid IS NULL OR (creado_en, id) < (
+                      SELECT creado_en, id FROM logistics.envios WHERE id = $4
+                    ))
+              ORDER BY creado_en DESC, id DESC
+              LIMIT $5",
         )
-        .bind(parsear_uuid(empresa_id)?)
-        .fetch_all(&mut *__rls_tx_1)
+        .bind(empresa)
+        .bind(filtro.estado.as_deref())
+        .bind(negocio)
+        .bind(cursor)
+        .bind(limite)
+        .fetch_all(&mut *tx)
         .await
         .map_err(error_db)?;
-        __rls_tx_1.commit().await.map_err(error_db)?;
-        filas.iter().map(fila_envio).collect()
+        tx.commit().await.map_err(error_db)?;
+        filas
+            .iter()
+            .map(|fila| fila_envio(fila).map(EnvioConMonto::from))
+            .collect()
+    }
+
+    pub async fn de_empresa(
+        &self,
+        empresa_id: &str,
+        filtro: &FiltroEnvios,
+    ) -> Result<Vec<Envio>, ApiError> {
+        Ok(self
+            .listar_filas(Some(empresa_id), filtro)
+            .await?
+            .into_iter()
+            .map(|con_monto| con_monto.envio)
+            .collect())
     }
 
     /// Avanza un envío de la flota y, si todos los envíos de la orden alcanzan
@@ -184,18 +222,8 @@ impl Envios {
         fila.as_ref().map(fila_envio).transpose()
     }
 
-    pub async fn listar(&self) -> Result<Vec<EnvioConMonto>, ApiError> {
-        let mut __rls_tx_7 = self.db.transaccion().await.map_err(error_db)?;
-
-        let filas = sqlx::query("SELECT * FROM logistics.envios ORDER BY creado_en DESC LIMIT 200")
-            .fetch_all(&mut *__rls_tx_7)
-            .await
-            .map_err(error_db)?;
-        __rls_tx_7.commit().await.map_err(error_db)?;
-        filas
-            .iter()
-            .map(|fila| fila_envio(fila).map(EnvioConMonto::from))
-            .collect()
+    pub async fn listar(&self, filtro: &FiltroEnvios) -> Result<Vec<EnvioConMonto>, ApiError> {
+        self.listar_filas(None, filtro).await
     }
 
     /// `PATCH /orders/:id/estado`: avanza el ciclo de vida en orders (Tabla 13).

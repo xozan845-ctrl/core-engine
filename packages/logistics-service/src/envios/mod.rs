@@ -70,6 +70,28 @@ struct Proveedor {
     tenant_id: Option<String>,
 }
 
+/// Filtros y paginación keyset de listados de envíos (R-DB-7, R-I-2).
+#[derive(Debug, Clone)]
+pub struct FiltroEnvios {
+    pub estado: Option<String>,
+    pub empresa_id: Option<String>,
+    pub negocio_id: Option<String>,
+    pub cursor: Option<String>,
+    pub limite: i64,
+}
+
+impl Default for FiltroEnvios {
+    fn default() -> Self {
+        Self {
+            estado: None,
+            empresa_id: None,
+            negocio_id: None,
+            cursor: None,
+            limite: 200,
+        }
+    }
+}
+
 pub struct Envios {
     db: Arc<Db>,
     orders: Arc<dyn Orders>,
@@ -132,7 +154,11 @@ pub trait EnviosPort: Send + Sync {
         actor_usuario_id: Option<&str>,
     ) -> Result<Envio, ApiError>;
 
-    async fn de_empresa(&self, empresa_id: &str) -> Result<Vec<Envio>, ApiError>;
+    async fn de_empresa(
+        &self,
+        empresa_id: &str,
+        filtro: &FiltroEnvios,
+    ) -> Result<Vec<Envio>, ApiError>;
 
     async fn avanzar_estado_envio(
         &self,
@@ -155,7 +181,7 @@ pub trait EnviosPort: Send + Sync {
 
     async fn de_orden(&self, order_id: &str) -> Result<Option<Envio>, ApiError>;
 
-    async fn listar(&self) -> Result<Vec<EnvioConMonto>, ApiError>;
+    async fn listar(&self, filtro: &FiltroEnvios) -> Result<Vec<EnvioConMonto>, ApiError>;
 
     async fn avanzar_estado_orden(
         &self,
@@ -205,8 +231,12 @@ impl EnviosPort for Envios {
         Envios::asignar_proveedor(self, envio_id, empresa_id, tipo, actor_usuario_id).await
     }
 
-    async fn de_empresa(&self, empresa_id: &str) -> Result<Vec<Envio>, ApiError> {
-        Envios::de_empresa(self, empresa_id).await
+    async fn de_empresa(
+        &self,
+        empresa_id: &str,
+        filtro: &FiltroEnvios,
+    ) -> Result<Vec<Envio>, ApiError> {
+        Envios::de_empresa(self, empresa_id, filtro).await
     }
 
     async fn avanzar_estado_envio(
@@ -253,8 +283,8 @@ impl EnviosPort for Envios {
         Envios::de_orden(self, order_id).await
     }
 
-    async fn listar(&self) -> Result<Vec<EnvioConMonto>, ApiError> {
-        Envios::listar(self).await
+    async fn listar(&self, filtro: &FiltroEnvios) -> Result<Vec<EnvioConMonto>, ApiError> {
+        Envios::listar(self, filtro).await
     }
 
     async fn avanzar_estado_orden(
@@ -311,7 +341,7 @@ impl EnviosPort for EnviosNoDisponible {
         Err(ApiError::servicio_no_disponible("postgres"))
     }
 
-    async fn de_empresa(&self, _: &str) -> Result<Vec<Envio>, ApiError> {
+    async fn de_empresa(&self, _: &str, _: &FiltroEnvios) -> Result<Vec<Envio>, ApiError> {
         Err(ApiError::servicio_no_disponible("postgres"))
     }
 
@@ -342,7 +372,7 @@ impl EnviosPort for EnviosNoDisponible {
         Err(ApiError::servicio_no_disponible("postgres"))
     }
 
-    async fn listar(&self) -> Result<Vec<EnvioConMonto>, ApiError> {
+    async fn listar(&self, _: &FiltroEnvios) -> Result<Vec<EnvioConMonto>, ApiError> {
         Err(ApiError::servicio_no_disponible("postgres"))
     }
 

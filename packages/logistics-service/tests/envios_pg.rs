@@ -6,7 +6,7 @@ use logistics_service::auth::{CapacidadActiva, Capacidades};
 use logistics_service::clients::{OrdenExterna, OrdenItemExterna, Orders};
 use logistics_service::consumidor::LogisticsConsumer;
 use logistics_service::db::Db;
-use logistics_service::envios::Envios;
+use logistics_service::envios::{Envios, FiltroEnvios};
 use logistics_service::errors::ApiError;
 use logistics_service::outbox::Outbox;
 use serde_json::json;
@@ -391,6 +391,130 @@ async fn debe_avanzar_la_orden_cuando_todos_los_envios_llegan_al_estado() {
         assert_eq!(avances[0].1, "entregada");
         assert_eq!(avances[0].2.as_deref(), Some("recibido"));
         assert_eq!(avances[0].3.as_deref(), Some("u-l"));
+    })
+    .await
+}
+
+#[tokio::test]
+async fn debe_filtrar_y_paginar_envios_por_cursor() {
+    __core_engine_en_contexto(async {
+        let Some(url) = url() else {
+            eprintln!("TEST_DATABASE_URL no definida: se omite la integración");
+            return;
+        };
+        let _guard = DB_LOCK.lock().await;
+        provisionar(&url).await;
+
+        let db = Arc::new(Db::conectar(&url).await.expect("postgres"));
+        let empresa_a = Uuid::new_v4();
+        let empresa_b = Uuid::new_v4();
+        let negocio = Uuid::new_v4();
+        let id_a = Uuid::new_v4();
+        let id_b = Uuid::new_v4();
+        let id_c = Uuid::new_v4();
+        for (id, guia, estado, creado, empresa, negocio_id) in [
+            (
+                id_a,
+                "G-A",
+                "enviada",
+                "2026-12-01T10:00:00Z",
+                empresa_a,
+                Some(negocio),
+            ),
+            (
+                id_b,
+                "G-B",
+                "entregada",
+                "2026-12-02T10:00:00Z",
+                empresa_a,
+                None,
+            ),
+            (
+                id_c,
+                "G-C",
+                "enviada",
+                "2026-12-03T10:00:00Z",
+                empresa_b,
+                None,
+            ),
+        ] {
+            sqlx::query(
+                "INSERT INTO logistics.envios
+                    (id, guia, order_id, monto_cents, estado, creado_en, empresa_id, negocio_id)
+                 VALUES ($1, $2, $3, 1000, $4, $5::timestamptz, $6, $7)",
+            )
+            .bind(id)
+            .bind(guia)
+            .bind(Uuid::new_v4())
+            .bind(estado)
+            .bind(creado)
+            .bind(empresa)
+            .bind(negocio_id)
+            .execute(db.pool())
+            .await
+            .expect("envio");
+        }
+        let envios = Envios::nueva(
+            db,
+            Arc::new(OrdersFake::default()),
+            capacidades(&empresa_a.to_string(), true, false),
+            "00000000-0000-0000-0000-000000000001",
+            "logistics.outbox",
+        );
+
+        let enviadas = envios
+            .listar(&FiltroEnvios {
+                estado: Some("enviada".into()),
+                ..FiltroEnvios::default()
+            })
+            .await
+            .expect("filtro estado");
+        assert_eq!(
+            enviadas
+                .iter()
+                .map(|e| e.envio.id.clone())
+                .collect::<Vec<_>>(),
+            vec![id_c.to_string(), id_a.to_string()]
+        );
+
+        let de_a = envios
+            .de_empresa(
+                &empresa_a.to_string(),
+                &FiltroEnvios {
+                    negocio_id: Some(negocio.to_string()),
+                    ..FiltroEnvios::default()
+                },
+            )
+            .await
+            .expect("filtro empresa/negocio");
+        assert_eq!(de_a.len(), 1);
+        assert_eq!(de_a[0].id, id_a.to_string());
+
+        let primera = envios
+            .listar(&FiltroEnvios {
+                limite: 1,
+                ..FiltroEnvios::default()
+            })
+            .await
+            .expect("primera pagina");
+        assert_eq!(primera.len(), 1);
+        assert_eq!(primera[0].envio.id, id_c.to_string());
+
+        let segunda = envios
+            .listar(&FiltroEnvios {
+                cursor: Some(id_c.to_string()),
+                limite: 2,
+                ..FiltroEnvios::default()
+            })
+            .await
+            .expect("segunda pagina");
+        assert_eq!(
+            segunda
+                .iter()
+                .map(|e| e.envio.id.clone())
+                .collect::<Vec<_>>(),
+            vec![id_b.to_string(), id_a.to_string()]
+        );
     })
     .await
 }
