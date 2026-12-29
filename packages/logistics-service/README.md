@@ -85,7 +85,9 @@ También expone las transiciones logísticas de la orden
 - Estados de envío: `en_preparacion` (inicial), `enviada`, `entregada`,
   `cancelada`.
 - La capacidad `logistica_pod` exige receptor y foto/firma antes de `entregada`.
-  `POST /api/v2/envios/{id}/prueba-entrega` guarda la evidencia.
+  `POST /api/v2/envios/{id}/prueba-entrega` guarda la evidencia una sola vez por
+  envío: un duplicado responde `POD_YA_REGISTRADO` y un envío en estado final
+  responde `ENVIO_FINALIZADO`.
 - Estados de orden que logística puede fijar: `en_preparacion`, `enviada`,
   `entregada`, `cancelada`, `devuelta`.
 
