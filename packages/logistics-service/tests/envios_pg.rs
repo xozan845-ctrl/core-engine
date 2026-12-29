@@ -119,6 +119,17 @@ async fn provisionar(url: &str) {
         );
         CREATE UNIQUE INDEX idx_asignacion_automatica_unica
           ON logistics.asignaciones_envio (envio_id) WHERE origen = 'automatica';
+        CREATE TABLE logistics.envio_eventos (
+          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          envio_id uuid NOT NULL REFERENCES logistics.envios(id) ON DELETE CASCADE,
+          estado_anterior text NOT NULL,
+          estado_nuevo text NOT NULL,
+          motivo text,
+          actor_usuario_id uuid,
+          creado_en timestamptz NOT NULL DEFAULT NOW()
+        );
+        CREATE INDEX idx_envio_eventos_envio
+          ON logistics.envio_eventos (envio_id, creado_en);
         CREATE TABLE logistics.eventos_procesados (
           event_id uuid PRIMARY KEY,
           tipo text NOT NULL,
@@ -539,6 +550,7 @@ async fn debe_avanzar_la_orden_cuando_todos_los_envios_llegan_al_estado() {
         let order_id = Uuid::new_v4().to_string();
         let empresa_a = Uuid::new_v4().to_string();
         let empresa_b = Uuid::new_v4().to_string();
+        let actor = Uuid::new_v4().to_string();
         let orders = Arc::new(OrdersFake::default());
         *orders.orden.lock().await = Some(orden(&order_id, &[&empresa_a, &empresa_b]));
         let envios = Envios::nueva(
@@ -567,33 +579,160 @@ async fn debe_avanzar_la_orden_cuando_todos_los_envios_llegan_al_estado() {
         .expect("flota");
 
         envios
+            .avanzar_estado_envio(&a.id, &empresa_a, "enviada", Some("despacho"), Some(&actor))
+            .await
+            .expect("enviar a");
+        envios
             .avanzar_estado_envio(
                 &a.id,
                 &empresa_a,
                 "entregada",
                 Some("recibido"),
-                Some("u-l"),
+                Some(&actor),
             )
             .await
-            .expect("avanzar a");
+            .expect("entregar a");
         assert!(orders.avances.lock().await.is_empty());
 
+        envios
+            .avanzar_estado_envio(&b.id, &empresa_a, "enviada", Some("despacho"), Some(&actor))
+            .await
+            .expect("enviar b");
         envios
             .avanzar_estado_envio(
                 &b.id,
                 &empresa_a,
                 "entregada",
                 Some("recibido"),
-                Some("u-l"),
+                Some(&actor),
             )
             .await
-            .expect("avanzar b");
+            .expect("entregar b");
         let avances = orders.avances.lock().await;
-        assert_eq!(avances.len(), 1);
-        assert_eq!(avances[0].0, order_id);
-        assert_eq!(avances[0].1, "entregada");
-        assert_eq!(avances[0].2.as_deref(), Some("recibido"));
-        assert_eq!(avances[0].3.as_deref(), Some("u-l"));
+        let ultimo = avances.last().expect("avance final");
+        assert_eq!(ultimo.0, order_id);
+        assert_eq!(ultimo.1, "entregada");
+        assert_eq!(ultimo.2.as_deref(), Some("recibido"));
+        assert_eq!(ultimo.3.as_deref(), Some(actor.as_str()));
+    })
+    .await
+}
+
+#[tokio::test]
+async fn debe_rechazar_transiciones_invalidas_y_registrar_historial() {
+    __core_engine_en_contexto(async {
+        let Some(url) = url() else {
+            eprintln!("TEST_DATABASE_URL no definida: se omite la integración");
+            return;
+        };
+        let _guard = DB_LOCK.lock().await;
+        provisionar(&url).await;
+
+        let db = Arc::new(Db::conectar(&url).await.expect("postgres"));
+        let empresa = Uuid::new_v4().to_string();
+        let order_id = "00000000-0000-4000-8000-000000000010";
+        let orders = Arc::new(OrdersFake::default());
+        *orders.orden.lock().await = Some(orden(order_id, &[&empresa]));
+        let envios = Envios::nueva(
+            db.clone(),
+            orders,
+            capacidades(&empresa, true, true),
+            "00000000-0000-0000-0000-000000000001",
+            "logistics.outbox",
+        );
+        let envio = envios
+            .preparar_envio(order_id, &empresa, None, 1_000, None)
+            .await
+            .expect("envio");
+        sqlx::query(
+            "UPDATE logistics.envios SET proveedor_tenant_id = $1, proveedor_tipo = 'empresa' WHERE id = $2",
+        )
+        .bind(Uuid::parse_str(&empresa).expect("uuid"))
+        .bind(Uuid::parse_str(&envio.id).expect("uuid"))
+        .execute(db.pool())
+        .await
+        .expect("flota");
+
+        let invalida = envios
+            .avanzar_estado_envio(&envio.id, &empresa, "entregada", None, None)
+            .await
+            .expect_err("salto invalido");
+        assert_eq!(invalida.codigo, "TRANSICION_INVALIDA");
+
+        let actor = Uuid::new_v4();
+        envios
+            .avanzar_estado_envio(
+                &envio.id,
+                &empresa,
+                "enviada",
+                Some("despacho"),
+                Some(&actor.to_string()),
+            )
+            .await
+            .expect("enviada");
+
+        let eventos: Vec<(String, String, Option<String>, Option<Uuid>)> = sqlx::query_as(
+            "SELECT estado_anterior, estado_nuevo, motivo, actor_usuario_id
+               FROM logistics.envio_eventos
+              WHERE envio_id = $1
+              ORDER BY creado_en",
+        )
+        .bind(Uuid::parse_str(&envio.id).expect("uuid"))
+        .fetch_all(db.pool())
+        .await
+        .expect("eventos");
+        assert_eq!(eventos.len(), 1);
+        assert_eq!(eventos[0].0, "en_preparacion");
+        assert_eq!(eventos[0].1, "enviada");
+        assert_eq!(eventos[0].2.as_deref(), Some("despacho"));
+        assert_eq!(eventos[0].3, Some(actor));
+
+        let terminal = envios
+            .avanzar_estado_envio(&envio.id, &empresa, "cancelada", None, None)
+            .await
+            .expect("cancelar");
+        assert_eq!(terminal.estado, "cancelada");
+        let invalida_final = envios
+            .avanzar_estado_envio(&envio.id, &empresa, "entregada", None, None)
+            .await
+            .expect_err("terminal");
+        assert_eq!(invalida_final.codigo, "TRANSICION_INVALIDA");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn debe_rechazar_entregar_una_orden_con_envios_pendientes() {
+    __core_engine_en_contexto(async {
+        let Some(url) = url() else {
+            eprintln!("TEST_DATABASE_URL no definida: se omite la integración");
+            return;
+        };
+        let _guard = DB_LOCK.lock().await;
+        provisionar(&url).await;
+
+        let db = Arc::new(Db::conectar(&url).await.expect("postgres"));
+        let order_id = Uuid::new_v4().to_string();
+        let empresa = Uuid::new_v4().to_string();
+        let orders = Arc::new(OrdersFake::default());
+        *orders.orden.lock().await = Some(orden(&order_id, &[&empresa]));
+        let envios = Envios::nueva(
+            db.clone(),
+            orders,
+            capacidades(&empresa, true, true),
+            "00000000-0000-0000-0000-000000000001",
+            "logistics.outbox",
+        );
+        envios
+            .preparar_envio(&order_id, &empresa, None, 1_500, None)
+            .await
+            .expect("envio");
+
+        let error = envios
+            .avanzar_estado_orden(&order_id, "entregada", None, None, None)
+            .await
+            .expect_err("envio pendiente");
+        assert_eq!(error.codigo, "ENVIOS_PENDIENTES");
     })
     .await
 }
@@ -894,8 +1033,13 @@ async fn debe_exigir_y_guardar_la_prueba_de_entrega() {
             .await
             .expect("flota");
 
+        let actor = Uuid::new_v4().to_string();
+        envios
+            .avanzar_estado_envio(&envio.id, &empresa, "enviada", None, Some(&actor))
+            .await
+            .expect("enviado");
         let error = envios
-            .avanzar_estado_envio(&envio.id, &empresa, "entregada", None, Some("u-l"))
+            .avanzar_estado_envio(&envio.id, &empresa, "entregada", None, Some(&actor))
             .await
             .expect_err("sin pod");
         assert_eq!(error.codigo, "POD_REQUERIDO");
@@ -929,7 +1073,7 @@ async fn debe_exigir_y_guardar_la_prueba_de_entrega() {
         assert_eq!(duplicado.codigo, "POD_YA_REGISTRADO");
 
         let entregado = envios
-            .avanzar_estado_envio(&envio.id, &empresa, "entregada", None, Some("u-l"))
+            .avanzar_estado_envio(&envio.id, &empresa, "entregada", None, Some(&actor))
             .await
             .expect("entregado");
         assert_eq!(entregado.estado, "entregada");
