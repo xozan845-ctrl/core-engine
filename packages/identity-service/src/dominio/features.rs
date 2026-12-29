@@ -116,6 +116,10 @@ pub const FEATURES_POR_CAPACIDAD: &[(&str, &[&str])] = &[
             "inteligencia.scores",
         ],
     ),
+    (
+        "analitica_negocios",
+        &["analitica.negocios", "analitica.cohortes"],
+    ),
 ];
 
 /// Features de una capacidad; vacío si la capacidad no está mapeada.
@@ -135,6 +139,7 @@ mod tests {
     fn debe_mapear_las_capacidades_conocidas() {
         assert!(features_de("catalogo_items").contains(&"catalogo.items"));
         assert!(features_de("inventario_lotes").contains(&"inventario.lotes"));
+        assert!(features_de("analitica_negocios").contains(&"analitica.negocios"));
         assert!(features_de("mesas").contains(&"ordenes.comandas"));
         assert!(features_de("agenda_recursos").is_empty());
         assert!(features_de("historia_clinica").is_empty());
