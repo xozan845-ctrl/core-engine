@@ -574,3 +574,92 @@ where
 {
     stores_service::logs::ejecutar_con_contexto(__core_engine_contexto_pruebas(), futuro).await
 }
+
+#[tokio::test]
+async fn no_debe_actualizar_stock_si_falla_el_registro_de_idempotencia() {
+    __core_engine_en_contexto(async {
+        let (_guard, db, tiendas, ofertas) = preparar().await;
+        let tienda = crear_tienda(&tiendas, "Mi Tienda Rollback", Some("mi-tienda-rollback")).await;
+        let oferta = ofertas
+            .publicar_item(
+                USUARIO,
+                tienda["id"].as_str().expect("id"),
+                ITEM,
+                Some("1200.00"),
+                "NIO",
+            )
+            .await
+            .expect("oferta");
+        let oferta_id = oferta["id"].as_str().expect("oferta id").to_string();
+        let stock_inicial = ofertas
+            .encontrar_por_id(&oferta_id)
+            .await
+            .expect("oferta")
+            .expect("existe")["stock"]
+            .as_i64()
+            .unwrap_or(0);
+        let event_id = "430c07c6-7e10-4f91-9c13-e17ca6be6eea";
+        let trigger = format!(
+            "CREATE OR REPLACE FUNCTION stores.fn_test_fallar_evento_procesado()
+             RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN
+               IF NEW.event_id = '{event_id}'::uuid THEN
+                 RAISE EXCEPTION 'fallo simulado al registrar event_id';
+               END IF;
+               RETURN NEW;
+             END;
+             $$;
+             DROP TRIGGER IF EXISTS fail_evento_procesado ON stores.eventos_procesados;
+             CREATE TRIGGER fail_evento_procesado
+               BEFORE INSERT ON stores.eventos_procesados
+               FOR EACH ROW EXECUTE FUNCTION stores.fn_test_fallar_evento_procesado();"
+        );
+        sqlx::raw_sql(&trigger)
+            .execute(db.pool())
+            .await
+            .expect("trigger de fallo");
+        let consumidor =
+            StockConsumer::nuevo(std::sync::Arc::clone(&db), std::sync::Arc::clone(&ofertas));
+        let evento = json!({
+            "event_id": event_id,
+            "tipo": "stock.updated",
+            "data": {"items": [{"empresa_id": EMPRESA, "sku": "SKU-1", "stock_restante": 3}]}
+        });
+        let error = consumidor
+            .manejar(evento.clone())
+            .await
+            .expect_err("el claim debe fallar");
+        assert!(
+            error.contains("fallo simulado"),
+            "error inesperado: {error}"
+        );
+        let tras_error = ofertas
+            .encontrar_por_id(&oferta_id)
+            .await
+            .expect("oferta")
+            .expect("existe");
+        assert_eq!(
+            tras_error["stock"].as_i64().unwrap_or(0),
+            stock_inicial,
+            "el stock no debe cambiar si falla la marca de idempotencia"
+        );
+        sqlx::raw_sql(
+            "DROP TRIGGER fail_evento_procesado ON stores.eventos_procesados;
+             DROP FUNCTION stores.fn_test_fallar_evento_procesado();",
+        )
+        .execute(db.pool())
+        .await
+        .expect("limpiar trigger");
+        consumidor
+            .manejar(evento)
+            .await
+            .expect("reintento tras limpiar fallo");
+        let tras_reintento = ofertas
+            .encontrar_por_id(&oferta_id)
+            .await
+            .expect("oferta")
+            .expect("existe");
+        assert_eq!(tras_reintento["stock"], 3);
+    })
+    .await
+}
