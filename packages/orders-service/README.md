@@ -556,3 +556,8 @@ cargo test
   - `POST /internal/orders/dead-letters/{id}/replay` (idempotente; una fila `reprocesado` no se publica de nuevo)
 - Métricas: `core_engine_dlq_messages_total`, `core_engine_dlq_dead_total`, `core_engine_dlq_replayed_total`, `core_engine_dlq_pending_messages`.
 - Métricas de outbox: `core_engine_outbox_pending_events`, `core_engine_outbox_published_events_total`, `core_engine_outbox_publish_failures_total` y `core_engine_outbox_publish_duration_seconds`.
+
+## Transacciones y pool
+
+- Las transiciones de estado leen la historia y validan la matriz de transiciones dentro de la misma `sqlx::Transaction` (`historia_de_en_tx`/`validar_en_tx`), sin pedir una segunda conexión del pool (R-DB-8, ADR-0066).
+- `tests/pedidos_pg.rs` cubre 4 transiciones simultáneas (pago, expiración, stock fallido y logística) con `DATABASE_POOL_MAX=4`.
