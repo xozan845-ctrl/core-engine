@@ -7,6 +7,7 @@ pub mod dead_letters;
 pub mod envelope;
 pub mod envios;
 pub mod interno;
+pub mod zonas;
 
 use crate::auth::UsuarioContexto;
 use crate::campos;
@@ -57,6 +58,14 @@ pub fn build_router(state: AppState) -> Router {
             patch(envios::avanzar_estado_orden),
         )
         .route("/api/v2/admin/envios", get(envios::listar_admin))
+        .route(
+            "/api/v2/logistica/zonas",
+            get(zonas::listar).post(zonas::crear),
+        )
+        .route(
+            "/api/v2/logistica/zonas/{id}",
+            patch(zonas::actualizar).delete(zonas::eliminar),
+        )
         .route("/api/v2/logistica/reportes", get(envios::reportes))
         .route("/api/v2/empresarios/me/envios", get(envios::listar_empresa))
         .route(
