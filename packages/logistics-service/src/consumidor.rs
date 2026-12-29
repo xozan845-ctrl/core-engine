@@ -2,7 +2,8 @@
 //!
 //! - `payment.procesado` prepara la guía de despacho y emite `shipment.started`.
 //! - `order.status.updated` notifica; si `entregada` emite `order.completado`
-//!   (comisiones devengan) y si `devuelta` emite `devolucion.solicitada`.
+//!   (comisiones devengan). `devolucion.solicitada` pertenece a orders-service
+//!   (R-MS-14) y no se duplica aquí.
 //!
 //! Idempotencia por `event_id` en `logistics.eventos_procesados`.
 
@@ -10,7 +11,7 @@ use crate::db::Db;
 use crate::envios::{Envio, EnviosPort};
 use crate::errors::ApiError;
 use crate::logs::{ejecutar_con_contexto, ContextoCorrelacion};
-use crate::outbox::{Outbox, DEVOLUCION_SOLICITADA, ORDER_COMPLETADO, SHIPMENT_STARTED};
+use crate::outbox::{Outbox, ORDER_COMPLETADO, SHIPMENT_STARTED};
 use crate::rabbit::Rabbit;
 use serde_json::{json, Map, Value};
 use std::sync::Arc;
@@ -110,10 +111,6 @@ impl LogisticsConsumer {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string();
-        let motivo = data
-            .get("motivo")
-            .and_then(Value::as_str)
-            .map(str::to_string);
 
         self.notificar(
             "email",
@@ -143,45 +140,6 @@ impl LogisticsConsumer {
                 "envios",
                 crate::campos! {
                     "msg": "Orden completada: comision listo para devengar",
-                    "order_id": order_id,
-                },
-            );
-        } else if estado == "devuelta" {
-            let items = match self.envios.consultar_orden(&order_id).await? {
-                Some(orden) => orden
-                    .items
-                    .iter()
-                    .map(|item| {
-                        json!({
-                            "empresa_id": item.empresa_id,
-                            "sku": item.sku,
-                            "cantidad": item.cantidad,
-                        })
-                    })
-                    .collect::<Vec<Value>>(),
-                None => Vec::new(),
-            };
-            let mut tx = self
-                .db
-                .transaccion()
-                .await
-                .map_err(crate::envios::error_db)?;
-            self.outbox
-                .insertar_en_transaccion(
-                    &mut tx,
-                    DEVOLUCION_SOLICITADA,
-                    json!({
-                        "order_id": order_id,
-                        "motivo": motivo.unwrap_or_else(|| "devolucion aprobada".to_string()),
-                        "items": items,
-                    }),
-                )
-                .await?;
-            tx.commit().await.map_err(crate::envios::error_db)?;
-            crate::logs::info(
-                "envios",
-                crate::campos! {
-                    "msg": "Devolucion solicitada: stock y comision se revertiran",
                     "order_id": order_id,
                 },
             );

@@ -133,10 +133,33 @@ impl Checkout {
                 self.insertar_outbox(&mut tx, &devolucion).await?;
             }
         }
+        // `devolucion.solicitada` tiene un único dueño (orders-service, R-MS-14):
+        // la transición a `devuelta` la emite aquí si ningún evento adicional la
+        // cubre ya. Así logistics no necesita duplicar el evento al consumir
+        // `order.status.updated`.
+        let devolucion_automatica = estado_nuevo == "devuelta"
+            && !evento_adicional
+                .as_ref()
+                .is_some_and(|(tipo, _)| *tipo == DEVOLUCION_SOLICITADA);
+        if devolucion_automatica {
+            let devolucion = json!({
+                "event_id": Uuid::new_v4().to_string(),
+                "tipo": DEVOLUCION_SOLICITADA,
+                "ocurrido_en": ocurrido_en,
+                "data": {
+                    "order_id": order_id,
+                    "items": items_para_liberacion(&estado.items),
+                    "motivo": motivo.unwrap_or("devolucion aprobada"),
+                },
+            });
+            self.insertar_outbox(&mut tx, &devolucion).await?;
+        }
         if let Some((tipo, data)) = evento_adicional {
-            // Evita duplicar los eventos que ya emite la cancelación.
+            // Evita duplicar los eventos que ya emite la cancelación o la
+            // devolución automática.
             let ya_emitido = (tipo == ORDER_CANCELLED && liberar_stock)
-                || (tipo == DEVOLUCION_SOLICITADA && liberar_stock && estaba_pagada);
+                || (tipo == DEVOLUCION_SOLICITADA
+                    && ((liberar_stock && estaba_pagada) || devolucion_automatica));
             if !ya_emitido {
                 let extra = json!({
                     "event_id": Uuid::new_v4().to_string(),

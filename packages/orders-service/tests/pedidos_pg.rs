@@ -1372,6 +1372,52 @@ async fn debe_emitir_devolucion_al_cancelar_una_orden_pagada() {
 }
 
 #[tokio::test]
+async fn debe_emitir_devolucion_al_transicionar_una_orden_a_devuelta() {
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra(Arc::clone(&db), 10);
+        let orden = checkout
+            .ejecutar(&compra(2), COMPRADOR)
+            .await
+            .expect("orden");
+        for estado in [
+            "pagada",
+            "en_preparacion",
+            "enviada",
+            "entregada",
+            "devuelta",
+        ] {
+            checkout
+                .transicionar(
+                    &orden.id,
+                    estado,
+                    Some("flujo_prueba"),
+                    Some(COMPRADOR),
+                    None,
+                )
+                .await
+                .expect(estado);
+        }
+
+        let devoluciones: Vec<serde_json::Value> = sqlx::query_scalar(
+            "SELECT payload
+               FROM orders.outbox
+              WHERE tipo = 'devolucion.solicitada'
+                AND payload->'data'->>'order_id' = $1",
+        )
+        .bind(&orden.id)
+        .fetch_all(db.pool())
+        .await
+        .expect("outbox devolucion");
+        assert_eq!(devoluciones.len(), 1);
+        assert_eq!(devoluciones[0]["data"]["motivo"], "flujo_prueba");
+        assert!(devoluciones[0]["data"]["items"].is_array());
+    })
+    .await
+}
+
+#[tokio::test]
 async fn debe_crear_una_orden_de_venta_directa_sin_vendedor_ni_comision() {
     __core_engine_en_contexto(async {
         let _guard = DB_LOCK.lock().await;
