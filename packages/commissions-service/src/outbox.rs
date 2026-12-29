@@ -14,10 +14,11 @@ use uuid::Uuid;
 
 pub const COMISION_ACREDITADA: &str = "comision.acreditada";
 
-pub const METRICAS_OUTBOX: [&str; 3] = [
+pub const METRICAS_OUTBOX: [&str; 4] = [
     "core_engine_outbox_pending_events",
     "core_engine_outbox_published_events_total",
     "core_engine_outbox_publish_failures_total",
+    "core_engine_outbox_publish_duration_seconds",
 ];
 
 #[derive(Clone)]
@@ -87,7 +88,13 @@ impl Outbox {
         for fila in filas {
             let event_id = uuid_texto(&fila, "event_id").map_err(crate::db::error_db)?;
             let payload = jsonb(&fila, "payload").map_err(crate::db::error_db)?;
-            if rabbit.publicar(&payload).await {
+            let inicio_publicacion = std::time::Instant::now();
+            let publicado = rabbit.publicar(&payload).await;
+            metrics.observar_histograma(
+                METRICAS_OUTBOX[3],
+                inicio_publicacion.elapsed().as_secs_f64(),
+            );
+            if publicado {
                 let sql_update = format!(
                     "UPDATE {} SET estado = 'publicado', publicado_en = NOW()
                      WHERE event_id = $1 AND estado = 'pendiente'",
@@ -100,6 +107,13 @@ impl Outbox {
                     .map_err(crate::db::error_db)?;
                 metrics.incrementar_contador(METRICAS_OUTBOX[1]);
             } else {
+                crate::logs::error(
+                    "outbox",
+                    crate::campos! {
+                        "msg": "Fallo al publicar evento outbox",
+                        "event_id": event_id.to_string(),
+                    },
+                );
                 metrics.incrementar_contador(METRICAS_OUTBOX[2]);
             }
         }

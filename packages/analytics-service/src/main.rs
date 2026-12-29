@@ -7,6 +7,7 @@ use analytics_service::consumidor::{
     handler_consumidor, AnalyticsConsumer, COLA_COMISIONES, COLA_ORDERS,
 };
 use analytics_service::db::Db;
+use analytics_service::dead_letters::DeadLetters;
 use analytics_service::http::build_router;
 use analytics_service::logs::{ejecutar_con_contexto, ContextoCorrelacion};
 use analytics_service::metrics::Metrics;
@@ -51,9 +52,13 @@ async fn main() {
         config.internal_request_timeout_ms,
     ));
 
-    let rabbit = Arc::new(Rabbit::nueva(
-        config.rabbitmq_url.as_deref().unwrap_or_default(),
-    ));
+    let metrics = Arc::new(Metrics::nueva(servicio.clone()));
+    let dead_letters = Arc::new(DeadLetters::nueva(Arc::clone(&db), Arc::clone(&metrics)));
+    let rabbit = Arc::new(
+        Rabbit::nueva(config.rabbitmq_url.as_deref().unwrap_or_default())
+            .con_metrics(Arc::clone(&metrics))
+            .con_parking(dead_letters.parking()),
+    );
     if let Err(error) = rabbit.conectar().await {
         eprintln!("No se pudo conectar a RabbitMQ: {error}");
         std::process::exit(1);
@@ -90,7 +95,6 @@ async fn main() {
     rabbit.iniciar_supervisor();
     rabbit.activar_reintento(Duration::from_secs(10));
 
-    let metrics = Arc::new(Metrics::nueva(servicio.clone()));
     let capacidades: Arc<dyn Capacidades> = Arc::new(CapacidadesHttp::nueva(
         config.identity_service_url.clone(),
         config.clave_interna("identity"),
@@ -98,7 +102,8 @@ async fn main() {
     ));
     let tarea_reportes = iniciar_reportes(Arc::clone(&db));
 
-    let estado = AppState::con_dependencias(config, metrics, capacidades, Arc::clone(&db));
+    let estado = AppState::con_dependencias(config, metrics, capacidades, Arc::clone(&db))
+        .con_rabbit(Arc::clone(&rabbit));
     let app = build_router(estado);
 
     let listener = match tokio::net::TcpListener::bind(("0.0.0.0", puerto)).await {

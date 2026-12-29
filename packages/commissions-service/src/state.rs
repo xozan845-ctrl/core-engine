@@ -8,6 +8,7 @@ use crate::dispersion::Dispersion;
 use crate::errors::ApiError;
 use crate::liquidaciones::{LiquidacionesNoDisponible, LiquidacionesPort};
 use crate::metrics::Metrics;
+use crate::rabbit::Rabbit;
 use crate::reportes::{ReportesNoDisponible, ReportesPort};
 use crate::ventas::{VentasNoDisponible, VentasPort};
 use std::sync::Arc;
@@ -17,6 +18,7 @@ use std::time::Instant;
 pub struct AppState {
     pub config: Arc<Config>,
     pub metrics: Arc<Metrics>,
+    pub rabbit: Option<Arc<Rabbit>>,
     pub comisiones: Arc<dyn ComisionesPort>,
     pub liquidaciones: Arc<dyn LiquidacionesPort>,
     pub ventas: Arc<dyn VentasPort>,
@@ -40,6 +42,7 @@ impl AppState {
             capacidades: Arc::new(CapacidadesNoDisponible),
             dispersion: None,
             db: None,
+            rabbit: None,
             inicio: Instant::now(),
         }
     }
@@ -64,6 +67,7 @@ impl AppState {
             capacidades,
             dispersion: None,
             db: None,
+            rabbit: None,
             inicio: Instant::now(),
         }
     }
@@ -82,6 +86,15 @@ impl AppState {
         self.dispersion
             .as_ref()
             .ok_or_else(|| ApiError::servicio_no_disponible("dispersion"))
+    }
+
+    pub fn con_rabbit(mut self, rabbit: Arc<Rabbit>) -> Self {
+        self.rabbit = Some(rabbit);
+        self
+    }
+
+    pub fn rabbit(&self) -> Result<&Arc<Rabbit>, ApiError> {
+        self.rabbit.as_ref().ok_or_else(ApiError::interno)
     }
 
     pub fn db(&self) -> Result<&Arc<Db>, ApiError> {

@@ -11,6 +11,7 @@ use crate::finanzas::kpis::{Kpis, SinVendedores, Vendedores};
 use crate::finanzas::proyecciones::Proyecciones;
 use crate::metrics::Metrics;
 use crate::outbox::Outbox;
+use crate::rabbit::Rabbit;
 use crate::tributacion::Tributacion;
 use std::sync::Arc;
 use std::time::Instant;
@@ -19,6 +20,7 @@ use std::time::Instant;
 pub struct AppState {
     pub config: Arc<Config>,
     pub metrics: Arc<Metrics>,
+    pub rabbit: Option<Arc<Rabbit>>,
     pub comercio: Arc<Comercio>,
     pub contabilidad: Arc<Contabilidad>,
     pub tributacion: Arc<Tributacion>,
@@ -70,8 +72,18 @@ impl AppState {
             kpis,
             alertas,
             capacidades: Arc::new(CapacidadesNoDisponible),
+            rabbit: None,
             inicio: Instant::now(),
         }
+    }
+
+    pub fn con_rabbit(mut self, rabbit: Arc<Rabbit>) -> Self {
+        self.rabbit = Some(rabbit);
+        self
+    }
+
+    pub fn rabbit(&self) -> Result<&Arc<Rabbit>, ApiError> {
+        self.rabbit.as_ref().ok_or_else(ApiError::interno)
     }
 
     pub fn db(&self) -> &Arc<crate::db::Db> {

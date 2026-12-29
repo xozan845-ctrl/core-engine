@@ -544,3 +544,15 @@ cargo test
 - Purga de tenant: `POST /internal/{servicio}/tenant/purgar` elimina carritos, fidelización,
   mesas, suscripciones y configuración; anonimiza dirección, comprador, vendedor,
   entregas digitales y timeline. Conserva órdenes y pagos por retención contable.
+
+## DLQ y parking durable (`orders.dead_letters`)
+
+- Cada fallo de consumidor reintenta hasta `REINTENTOS_MAXIMOS`; al agotarse, el poller aparca el mensaje en `orders.dead_letters` con el payload original (`bytea`), cabeceras, `error` e intentos antes de hacer `ack` en RabbitMQ (sin descarte silencioso).
+- El backoff de los reintentos corre en tareas independientes con semáforo acotado; el poller no duerme dentro del bucle.
+- La publicación en RabbitMQ espera la confirmación individual con timeouts de 5 s por fase; un fallo marca la conexión para reconexión.
+- Endpoints internos (requieren `x-internal-key`):
+  - `GET /internal/orders/dead-letters?estado=pendiente|reprocesado&limite=50`
+  - `GET /internal/orders/dead-letters/{id}`
+  - `POST /internal/orders/dead-letters/{id}/replay` (idempotente; una fila `reprocesado` no se publica de nuevo)
+- Métricas: `core_engine_dlq_messages_total`, `core_engine_dlq_dead_total`, `core_engine_dlq_replayed_total`, `core_engine_dlq_pending_messages`.
+- Métricas de outbox: `core_engine_outbox_pending_events`, `core_engine_outbox_published_events_total`, `core_engine_outbox_publish_failures_total` y `core_engine_outbox_publish_duration_seconds`.

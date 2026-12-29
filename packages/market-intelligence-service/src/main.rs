@@ -10,6 +10,7 @@ use market_intelligence_service::consumidor::{
     COLA_ORDERS, COLA_STOCK,
 };
 use market_intelligence_service::db::Db;
+use market_intelligence_service::dead_letters::DeadLetters;
 use market_intelligence_service::http::build_router;
 use market_intelligence_service::inteligencia::{Inteligencia, InteligenciaPort};
 use market_intelligence_service::logs::{ejecutar_con_contexto, ContextoCorrelacion};
@@ -53,9 +54,13 @@ async fn main() {
         }
     };
 
-    let rabbit = Arc::new(Rabbit::nueva(
-        config.rabbitmq_url.as_deref().unwrap_or_default(),
-    ));
+    let metrics = Arc::new(Metrics::nueva(servicio.clone()));
+    let dead_letters = Arc::new(DeadLetters::nueva(Arc::clone(&db), Arc::clone(&metrics)));
+    let rabbit = Arc::new(
+        Rabbit::nueva(config.rabbitmq_url.as_deref().unwrap_or_default())
+            .con_metrics(Arc::clone(&metrics))
+            .con_parking(dead_letters.parking()),
+    );
     if let Err(error) = rabbit.conectar().await {
         eprintln!("No se pudo conectar a RabbitMQ: {error}");
         std::process::exit(1);
@@ -82,7 +87,6 @@ async fn main() {
         std::process::exit(1);
     }
 
-    let metrics = Arc::new(Metrics::nueva(servicio.clone()));
     let inteligencia = Arc::new(Inteligencia::nueva(Arc::clone(&db)));
     let inteligencia_port: Arc<dyn InteligenciaPort> = inteligencia.clone();
     let agregador: Arc<dyn AgregadorPort> = inteligencia.clone();
@@ -119,7 +123,8 @@ async fn main() {
             config.internal_request_timeout_ms,
         ));
     let estado = AppState::con_dependencias(config, metrics, inteligencia_port, capacidades)
-        .con_db(Arc::clone(&db));
+        .con_db(Arc::clone(&db))
+        .con_rabbit(Arc::clone(&rabbit));
     let app = build_router(estado);
 
     let listener = match tokio::net::TcpListener::bind(("0.0.0.0", puerto)).await {

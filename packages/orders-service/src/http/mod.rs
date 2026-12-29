@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 pub mod carrito;
 pub mod contratos;
+pub mod dead_letters;
 pub mod devoluciones;
 pub mod entregas;
 pub mod fidelizacion;
@@ -67,6 +68,7 @@ pub fn build_router(state: AppState) -> Router {
         .merge(salon::rutas())
         .merge(devoluciones::rutas())
         .merge(interno::rutas())
+        .merge(dead_letters::rutas())
         .fallback(no_encontrado)
         .with_state(state.clone());
     aplicar_capas(router, state)

@@ -269,6 +269,7 @@ async fn debe_exponer_la_api_admin_de_plantillas() {
             db: Some(Arc::clone(&db)),
             plantillas: Some(Arc::clone(&plantillas)),
             webhooks: None,
+            rabbit: None,
         };
         let app = build_router(estado);
         let evento = format!("evento.{}", Uuid::new_v4());
@@ -349,6 +350,7 @@ async fn debe_exponer_la_api_admin_de_plantillas() {
             db: Some(Arc::clone(&db)),
             plantillas: None,
             webhooks: None,
+            rabbit: None,
         };
         let (status, _) = enviar_admin(
             &build_router(estado_sin_plantillas),
@@ -608,6 +610,7 @@ async fn debe_gestionar_webhooks_por_la_api_admin() {
             db: Some(Arc::clone(&db)),
             plantillas: None,
             webhooks: Some(webhooks),
+            rabbit: None,
         };
         let app = build_router(estado);
         let empresa = Uuid::new_v4().to_string();
@@ -715,6 +718,7 @@ async fn debe_exportar_y_purgar_plantillas_y_webhooks_del_tenant() {
             db: Some(Arc::clone(&db)),
             plantillas: Some(Arc::clone(&plantillas)),
             webhooks: Some(Arc::clone(&webhooks)),
+            rabbit: None,
         };
         let app = build_router(estado);
         let headers = vec![("x-internal-key", "clave-interna")];

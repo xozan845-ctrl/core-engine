@@ -8,6 +8,7 @@ use stores_service::clients::{
 use stores_service::config::Config;
 use stores_service::consumidor::{cola, handler_consumidor, StockConsumer};
 use stores_service::db::Db;
+use stores_service::dead_letters::DeadLetters;
 use stores_service::http::build_router;
 use stores_service::logs::{ejecutar_con_contexto, ContextoCorrelacion};
 use stores_service::metrics::Metrics;
@@ -77,9 +78,13 @@ async fn main() {
         config.internal_request_timeout_ms,
     ));
 
-    let rabbit = Arc::new(Rabbit::nueva(
-        config.rabbitmq_url.as_deref().unwrap_or_default(),
-    ));
+    let metrics = Arc::new(Metrics::nueva(servicio.clone()));
+    let dead_letters = Arc::new(DeadLetters::nueva(Arc::clone(&db), Arc::clone(&metrics)));
+    let rabbit = Arc::new(
+        Rabbit::nueva(config.rabbitmq_url.as_deref().unwrap_or_default())
+            .con_metrics(Arc::clone(&metrics))
+            .con_parking(dead_letters.parking()),
+    );
     if let Err(error) = rabbit.conectar().await {
         eprintln!("No se pudo conectar a RabbitMQ: {error}");
         std::process::exit(1);
@@ -112,7 +117,6 @@ async fn main() {
     rabbit.iniciar_supervisor();
     rabbit.activar_reintento(std::time::Duration::from_secs(10));
 
-    let metrics = Arc::new(Metrics::nueva(servicio.clone()));
     let estado = AppState::con_dependencias(
         config,
         metrics,
@@ -124,7 +128,8 @@ async fn main() {
         Arc::clone(&db),
         tiendas,
         ofertas,
-    );
+    )
+    .con_rabbit(Arc::clone(&rabbit));
     let app = build_router(estado);
 
     let listener = match tokio::net::TcpListener::bind(("0.0.0.0", puerto)).await {

@@ -68,7 +68,7 @@ dispersa diariamente.
 | `ventas.rs` | Estado de cuenta de vendedor y empresa |
 | `reportes.rs` | KPIs de ventas/inventario y reporte por negocio |
 | `worker.rs` | Disparador del cierre y envío diario |
-| `outbox.rs` / `rabbit.rs` | Eventos y DLQ |
+| `outbox.rs` / `rabbit/mod.rs` + `rabbit/protocolo.rs` | Eventos y DLQ |
 | `http/` | Rutas públicas y guards de rol/capacidad |
 
 ---
@@ -282,3 +282,15 @@ cargo test
   (`linea_clave` + `cantidad`), usando `commissions.comisiones.cantidad`.
 - Si la cantidad devuelta cubre la línea completa, la comisión pasa a
   `compensada`; si es parcial, sigue `acreditada` y acumula compensaciones.
+
+## DLQ y parking durable (`commissions.dead_letters`)
+
+- Cada fallo de consumidor reintenta hasta `REINTENTOS_MAXIMOS`; al agotarse, el poller aparca el mensaje en `commissions.dead_letters` con el payload original (`bytea`), cabeceras, `error` e intentos antes de hacer `ack` en RabbitMQ (sin descarte silencioso).
+- El backoff de los reintentos corre en tareas independientes con semáforo acotado; el poller no duerme dentro del bucle.
+- La publicación en RabbitMQ espera la confirmación individual con timeouts de 5 s por fase; un fallo marca la conexión para reconexión.
+- Endpoints internos (requieren `x-internal-key`):
+  - `GET /internal/commissions/dead-letters?estado=pendiente|reprocesado&limite=50`
+  - `GET /internal/commissions/dead-letters/{id}`
+  - `POST /internal/commissions/dead-letters/{id}/replay` (idempotente; una fila `reprocesado` no se publica de nuevo)
+- Métricas: `core_engine_dlq_messages_total`, `core_engine_dlq_dead_total`, `core_engine_dlq_replayed_total`, `core_engine_dlq_pending_messages`.
+- Métricas de outbox: `core_engine_outbox_pending_events`, `core_engine_outbox_published_events_total`, `core_engine_outbox_publish_failures_total` y `core_engine_outbox_publish_duration_seconds`.

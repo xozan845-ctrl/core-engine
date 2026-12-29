@@ -13,6 +13,7 @@ use crate::fulfillments::Fulfillments;
 use crate::metrics::Metrics;
 use crate::pagos::Pagos;
 use crate::pedidos::Pedidos;
+use crate::rabbit::Rabbit;
 use crate::salon::Salon;
 use crate::suscripciones::Suscripciones;
 use crate::tipos_orden::TiposOrden;
@@ -24,6 +25,7 @@ use std::time::Instant;
 pub struct AppState {
     pub config: Arc<Config>,
     pub metrics: Arc<Metrics>,
+    pub rabbit: Option<Arc<Rabbit>>,
     dbs: Option<Arc<Db>>,
     clientes: Option<Arc<dyn ClientesPort>>,
     pub checkout: Option<Arc<Checkout>>,
@@ -61,6 +63,7 @@ impl AppState {
             tipos: None,
             fulfillments: None,
             fidelizacion: None,
+            rabbit: None,
             inicio: Instant::now(),
         }
     }
@@ -101,8 +104,23 @@ impl AppState {
             tipos: Some(tipos),
             fulfillments: Some(fulfillments),
             fidelizacion: Some(fidelizacion),
+            rabbit: None,
             inicio: Instant::now(),
         }
+    }
+
+    pub fn con_rabbit(mut self, rabbit: Arc<Rabbit>) -> Self {
+        self.rabbit = Some(rabbit);
+        self
+    }
+
+    pub fn con_db(mut self, db: Arc<Db>) -> Self {
+        self.dbs = Some(db);
+        self
+    }
+
+    pub fn rabbit(&self) -> Result<&Arc<Rabbit>, ApiError> {
+        self.rabbit.as_ref().ok_or_else(ApiError::interno)
     }
 
     pub fn db(&self) -> Result<&Arc<Db>, ApiError> {

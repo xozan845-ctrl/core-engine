@@ -171,6 +171,136 @@
         ]
       }
     },
+    "/internal/analytics/dead-letters": {
+      "get": {
+        "operationId": "analytics_dlq_listar",
+        "parameters": [
+          {
+            "name": "estado",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pendiente",
+                "reprocesado"
+              ]
+            }
+          },
+          {
+            "name": "limite",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Mensajes muertos en el parking durable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "internalKey": []
+          }
+        ],
+        "summary": "Listar mensajes muertos en dead_letters",
+        "tags": [
+          "DLQ"
+        ]
+      }
+    },
+    "/internal/analytics/dead-letters/{id}": {
+      "get": {
+        "operationId": "analytics_dlq_detalle",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Id del mensaje muerto",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Mensaje muerto con payload, error e intentos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "internalKey": []
+          }
+        ],
+        "summary": "Inspeccionar un mensaje muerto durable",
+        "tags": [
+          "DLQ"
+        ]
+      }
+    },
+    "/internal/analytics/dead-letters/{id}/replay": {
+      "post": {
+        "operationId": "analytics_dlq_replay",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Id del mensaje muerto a reprocesar",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resultado idempotente del replay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "internalKey": []
+          }
+        ],
+        "summary": "Reprocesar de forma idempotente un mensaje muerto",
+        "tags": [
+          "DLQ"
+        ]
+      }
+    },
     "/internal/commissions/tenant/exportar": {
       "post": {
         "operationId": "commissions_tenant_exportar",
@@ -288,6 +418,136 @@
         "summary": "Purgar/anonimizar datos del tenant",
         "tags": [
           "Tenant"
+        ]
+      }
+    },
+    "/internal/commissions/dead-letters": {
+      "get": {
+        "operationId": "commissions_dlq_listar",
+        "parameters": [
+          {
+            "name": "estado",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pendiente",
+                "reprocesado"
+              ]
+            }
+          },
+          {
+            "name": "limite",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Mensajes muertos en el parking durable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "internalKey": []
+          }
+        ],
+        "summary": "Listar mensajes muertos en dead_letters",
+        "tags": [
+          "DLQ"
+        ]
+      }
+    },
+    "/internal/commissions/dead-letters/{id}": {
+      "get": {
+        "operationId": "commissions_dlq_detalle",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Id del mensaje muerto",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Mensaje muerto con payload, error e intentos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "internalKey": []
+          }
+        ],
+        "summary": "Inspeccionar un mensaje muerto durable",
+        "tags": [
+          "DLQ"
+        ]
+      }
+    },
+    "/internal/commissions/dead-letters/{id}/replay": {
+      "post": {
+        "operationId": "commissions_dlq_replay",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Id del mensaje muerto a reprocesar",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resultado idempotente del replay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "internalKey": []
+          }
+        ],
+        "summary": "Reprocesar de forma idempotente un mensaje muerto",
+        "tags": [
+          "DLQ"
         ]
       }
     },
@@ -942,6 +1202,136 @@
         "summary": "Exportar datos del tenant",
         "tags": [
           "Tenant"
+        ]
+      }
+    },
+    "/internal/finance/dead-letters": {
+      "get": {
+        "operationId": "finance_dlq_listar",
+        "parameters": [
+          {
+            "name": "estado",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pendiente",
+                "reprocesado"
+              ]
+            }
+          },
+          {
+            "name": "limite",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Mensajes muertos en el parking durable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "internalKey": []
+          }
+        ],
+        "summary": "Listar mensajes muertos en dead_letters",
+        "tags": [
+          "DLQ"
+        ]
+      }
+    },
+    "/internal/finance/dead-letters/{id}": {
+      "get": {
+        "operationId": "finance_dlq_detalle",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Id del mensaje muerto",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Mensaje muerto con payload, error e intentos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "internalKey": []
+          }
+        ],
+        "summary": "Inspeccionar un mensaje muerto durable",
+        "tags": [
+          "DLQ"
+        ]
+      }
+    },
+    "/internal/finance/dead-letters/{id}/replay": {
+      "post": {
+        "operationId": "finance_dlq_replay",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Id del mensaje muerto a reprocesar",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resultado idempotente del replay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "internalKey": []
+          }
+        ],
+        "summary": "Reprocesar de forma idempotente un mensaje muerto",
+        "tags": [
+          "DLQ"
         ]
       }
     },
@@ -1864,6 +2254,136 @@
         ]
       }
     },
+    "/internal/inventory/dead-letters": {
+      "get": {
+        "operationId": "inventory_dlq_listar",
+        "parameters": [
+          {
+            "name": "estado",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pendiente",
+                "reprocesado"
+              ]
+            }
+          },
+          {
+            "name": "limite",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Mensajes muertos en el parking durable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "internalKey": []
+          }
+        ],
+        "summary": "Listar mensajes muertos en dead_letters",
+        "tags": [
+          "DLQ"
+        ]
+      }
+    },
+    "/internal/inventory/dead-letters/{id}": {
+      "get": {
+        "operationId": "inventory_dlq_detalle",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Id del mensaje muerto",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Mensaje muerto con payload, error e intentos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "internalKey": []
+          }
+        ],
+        "summary": "Inspeccionar un mensaje muerto durable",
+        "tags": [
+          "DLQ"
+        ]
+      }
+    },
+    "/internal/inventory/dead-letters/{id}/replay": {
+      "post": {
+        "operationId": "inventory_dlq_replay",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Id del mensaje muerto a reprocesar",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resultado idempotente del replay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "internalKey": []
+          }
+        ],
+        "summary": "Reprocesar de forma idempotente un mensaje muerto",
+        "tags": [
+          "DLQ"
+        ]
+      }
+    },
     "/internal/v2/items/lote": {
       "get": {
         "operationId": "InternalV2Controller_lote",
@@ -2181,6 +2701,136 @@
         ]
       }
     },
+    "/internal/logistics/dead-letters": {
+      "get": {
+        "operationId": "logistics_dlq_listar",
+        "parameters": [
+          {
+            "name": "estado",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pendiente",
+                "reprocesado"
+              ]
+            }
+          },
+          {
+            "name": "limite",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Mensajes muertos en el parking durable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "internalKey": []
+          }
+        ],
+        "summary": "Listar mensajes muertos en dead_letters",
+        "tags": [
+          "DLQ"
+        ]
+      }
+    },
+    "/internal/logistics/dead-letters/{id}": {
+      "get": {
+        "operationId": "logistics_dlq_detalle",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Id del mensaje muerto",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Mensaje muerto con payload, error e intentos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "internalKey": []
+          }
+        ],
+        "summary": "Inspeccionar un mensaje muerto durable",
+        "tags": [
+          "DLQ"
+        ]
+      }
+    },
+    "/internal/logistics/dead-letters/{id}/replay": {
+      "post": {
+        "operationId": "logistics_dlq_replay",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Id del mensaje muerto a reprocesar",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resultado idempotente del replay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "internalKey": []
+          }
+        ],
+        "summary": "Reprocesar de forma idempotente un mensaje muerto",
+        "tags": [
+          "DLQ"
+        ]
+      }
+    },
     "/internal/intelligence/tenant/exportar": {
       "post": {
         "operationId": "intelligence_tenant_exportar",
@@ -2301,6 +2951,136 @@
         ]
       }
     },
+    "/internal/intelligence/dead-letters": {
+      "get": {
+        "operationId": "intelligence_dlq_listar",
+        "parameters": [
+          {
+            "name": "estado",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pendiente",
+                "reprocesado"
+              ]
+            }
+          },
+          {
+            "name": "limite",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Mensajes muertos en el parking durable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "internalKey": []
+          }
+        ],
+        "summary": "Listar mensajes muertos en dead_letters",
+        "tags": [
+          "DLQ"
+        ]
+      }
+    },
+    "/internal/intelligence/dead-letters/{id}": {
+      "get": {
+        "operationId": "intelligence_dlq_detalle",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Id del mensaje muerto",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Mensaje muerto con payload, error e intentos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "internalKey": []
+          }
+        ],
+        "summary": "Inspeccionar un mensaje muerto durable",
+        "tags": [
+          "DLQ"
+        ]
+      }
+    },
+    "/internal/intelligence/dead-letters/{id}/replay": {
+      "post": {
+        "operationId": "intelligence_dlq_replay",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Id del mensaje muerto a reprocesar",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resultado idempotente del replay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "internalKey": []
+          }
+        ],
+        "summary": "Reprocesar de forma idempotente un mensaje muerto",
+        "tags": [
+          "DLQ"
+        ]
+      }
+    },
     "/internal/notifications/tenant/exportar": {
       "post": {
         "operationId": "notifications_tenant_exportar",
@@ -2418,6 +3198,136 @@
         "summary": "Purgar/anonimizar datos del tenant",
         "tags": [
           "Tenant"
+        ]
+      }
+    },
+    "/internal/notifications/dead-letters": {
+      "get": {
+        "operationId": "notifications_dlq_listar",
+        "parameters": [
+          {
+            "name": "estado",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pendiente",
+                "reprocesado"
+              ]
+            }
+          },
+          {
+            "name": "limite",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Mensajes muertos en el parking durable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "internalKey": []
+          }
+        ],
+        "summary": "Listar mensajes muertos en dead_letters",
+        "tags": [
+          "DLQ"
+        ]
+      }
+    },
+    "/internal/notifications/dead-letters/{id}": {
+      "get": {
+        "operationId": "notifications_dlq_detalle",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Id del mensaje muerto",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Mensaje muerto con payload, error e intentos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "internalKey": []
+          }
+        ],
+        "summary": "Inspeccionar un mensaje muerto durable",
+        "tags": [
+          "DLQ"
+        ]
+      }
+    },
+    "/internal/notifications/dead-letters/{id}/replay": {
+      "post": {
+        "operationId": "notifications_dlq_replay",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Id del mensaje muerto a reprocesar",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resultado idempotente del replay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "internalKey": []
+          }
+        ],
+        "summary": "Reprocesar de forma idempotente un mensaje muerto",
+        "tags": [
+          "DLQ"
         ]
       }
     },
@@ -2790,6 +3700,136 @@
         "summary": "Exportar datos del tenant",
         "tags": [
           "Tenant"
+        ]
+      }
+    },
+    "/internal/orders/dead-letters": {
+      "get": {
+        "operationId": "orders_dlq_listar",
+        "parameters": [
+          {
+            "name": "estado",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pendiente",
+                "reprocesado"
+              ]
+            }
+          },
+          {
+            "name": "limite",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Mensajes muertos en el parking durable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "internalKey": []
+          }
+        ],
+        "summary": "Listar mensajes muertos en dead_letters",
+        "tags": [
+          "DLQ"
+        ]
+      }
+    },
+    "/internal/orders/dead-letters/{id}": {
+      "get": {
+        "operationId": "orders_dlq_detalle",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Id del mensaje muerto",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Mensaje muerto con payload, error e intentos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "internalKey": []
+          }
+        ],
+        "summary": "Inspeccionar un mensaje muerto durable",
+        "tags": [
+          "DLQ"
+        ]
+      }
+    },
+    "/internal/orders/dead-letters/{id}/replay": {
+      "post": {
+        "operationId": "orders_dlq_replay",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Id del mensaje muerto a reprocesar",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resultado idempotente del replay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "internalKey": []
+          }
+        ],
+        "summary": "Reprocesar de forma idempotente un mensaje muerto",
+        "tags": [
+          "DLQ"
         ]
       }
     },
@@ -4065,6 +5105,136 @@
         "summary": "Purgar/anonimizar datos del tenant",
         "tags": [
           "Tenant"
+        ]
+      }
+    },
+    "/internal/stores/dead-letters": {
+      "get": {
+        "operationId": "stores_dlq_listar",
+        "parameters": [
+          {
+            "name": "estado",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pendiente",
+                "reprocesado"
+              ]
+            }
+          },
+          {
+            "name": "limite",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Mensajes muertos en el parking durable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "internalKey": []
+          }
+        ],
+        "summary": "Listar mensajes muertos en dead_letters",
+        "tags": [
+          "DLQ"
+        ]
+      }
+    },
+    "/internal/stores/dead-letters/{id}": {
+      "get": {
+        "operationId": "stores_dlq_detalle",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Id del mensaje muerto",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Mensaje muerto con payload, error e intentos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "internalKey": []
+          }
+        ],
+        "summary": "Inspeccionar un mensaje muerto durable",
+        "tags": [
+          "DLQ"
+        ]
+      }
+    },
+    "/internal/stores/dead-letters/{id}/replay": {
+      "post": {
+        "operationId": "stores_dlq_replay",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Id del mensaje muerto a reprocesar",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resultado idempotente del replay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "internalKey": []
+          }
+        ],
+        "summary": "Reprocesar de forma idempotente un mensaje muerto",
+        "tags": [
+          "DLQ"
         ]
       }
     }

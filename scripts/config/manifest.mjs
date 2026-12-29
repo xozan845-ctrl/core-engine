@@ -57,6 +57,10 @@ export const requiredSuites = [
     file: 'rules/security/secrets-hygiene.test.mjs',
   },
   {
+    id: 'architecture-dlq',
+    file: 'rules/architecture/dlq.test.mjs',
+  },
+  {
     id: 'architecture-agnosticismo',
     file: 'rules/architecture/agnosticismo.test.mjs',
   },
