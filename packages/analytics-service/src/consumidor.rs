@@ -71,11 +71,6 @@ impl AnalyticsConsumer {
     }
 
     async fn orden_completada(&self, evento: &Value, event_id: &str) -> Result<(), ApiError> {
-        let mut tx = self.db.transaccion().await.map_err(error_db)?;
-        if self.ya_procesado_tx(&mut tx, event_id).await? {
-            tx.commit().await.map_err(error_db)?;
-            return Ok(());
-        }
         let data = datos(evento)?;
         let order_id = texto(data, "order_id")?;
         let orden = self.ordenes.obtener(&order_id).await.ok_or_else(|| {
@@ -83,6 +78,11 @@ impl AnalyticsConsumer {
         })?;
         if orden.items.is_empty() {
             return Err(ApiError::interno_mensaje("La orden no tiene líneas."));
+        }
+        let mut tx = self.db.transaccion_servicio().await.map_err(error_db)?;
+        if !reclamar_procesado_tx(&mut tx, event_id, EVENTO_ORDER_COMPLETADO).await? {
+            tx.commit().await.map_err(error_db)?;
+            return Ok(());
         }
         let comprador = orden.comprador_id.as_deref();
         let creado_en = orden.creado_en.as_deref();
@@ -127,8 +127,6 @@ impl AnalyticsConsumer {
             .await
             .map_err(error_db)?;
         }
-        self.marcar_procesado_tx(&mut tx, event_id, EVENTO_ORDER_COMPLETADO)
-            .await?;
         tx.commit().await.map_err(error_db)?;
         crate::logs::info(
             "analytics.pedidos",
@@ -142,11 +140,6 @@ impl AnalyticsConsumer {
     }
 
     async fn comision(&self, evento: &Value, event_id: &str) -> Result<(), ApiError> {
-        let mut tx = self.db.transaccion().await.map_err(error_db)?;
-        if self.ya_procesado_tx(&mut tx, event_id).await? {
-            tx.commit().await.map_err(error_db)?;
-            return Ok(());
-        }
         let data = datos(evento)?;
         let order_id = texto(data, "order_id")?;
         let linea = data
@@ -157,6 +150,11 @@ impl AnalyticsConsumer {
             .to_string();
         let comision_cents = entero(data, "monto_cents")?;
         let empresa_id = texto(data, "empresa_id")?;
+        let mut tx = self.db.transaccion_servicio().await.map_err(error_db)?;
+        if !reclamar_procesado_tx(&mut tx, event_id, EVENTO_COMISION_ACREDITADA).await? {
+            tx.commit().await.map_err(error_db)?;
+            return Ok(());
+        }
         sqlx::query(
             "INSERT INTO analytics.comisiones
                (order_id, linea_clave, empresa_id, negocio_id, tienda_id,
@@ -183,8 +181,6 @@ impl AnalyticsConsumer {
         .execute(&mut *tx)
         .await
         .map_err(error_db)?;
-        self.marcar_procesado_tx(&mut tx, event_id, EVENTO_COMISION_ACREDITADA)
-            .await?;
         tx.commit().await.map_err(error_db)?;
         Ok(())
     }
@@ -193,11 +189,6 @@ impl AnalyticsConsumer {
     /// del empresario en `analytics.comisiones` con comisión de plataforma 0
     /// para que los reportes no la confundan con ingreso de comisiones.
     async fn venta_directa(&self, evento: &Value, event_id: &str) -> Result<(), ApiError> {
-        let mut tx = self.db.transaccion().await.map_err(error_db)?;
-        if self.ya_procesado_tx(&mut tx, event_id).await? {
-            tx.commit().await.map_err(error_db)?;
-            return Ok(());
-        }
         let data = datos(evento)?;
         let order_id = texto(data, "order_id")?;
         let linea = data
@@ -212,6 +203,11 @@ impl AnalyticsConsumer {
             .and_then(Value::as_i64)
             .unwrap_or(0)
             .max(0);
+        let mut tx = self.db.transaccion_servicio().await.map_err(error_db)?;
+        if !reclamar_procesado_tx(&mut tx, event_id, EVENTO_VENTA_DIRECTA_ACREDITADA).await? {
+            tx.commit().await.map_err(error_db)?;
+            return Ok(());
+        }
         sqlx::query(
             "INSERT INTO analytics.comisiones
                (order_id, linea_clave, empresa_id, negocio_id, tienda_id, vendedor_id,
@@ -231,8 +227,6 @@ impl AnalyticsConsumer {
         .execute(&mut *tx)
         .await
         .map_err(error_db)?;
-        self.marcar_procesado_tx(&mut tx, event_id, EVENTO_VENTA_DIRECTA_ACREDITADA)
-            .await?;
         tx.commit().await.map_err(error_db)?;
         Ok(())
     }
@@ -240,11 +234,6 @@ impl AnalyticsConsumer {
     /// RMA confirmado: inserta ajustes negativos por línea usando el hecho
     /// original y prorratea la comisión acreditada.
     async fn devolucion_recibida(&self, evento: &Value, event_id: &str) -> Result<(), ApiError> {
-        let mut tx = self.db.transaccion().await.map_err(error_db)?;
-        if self.ya_procesado_tx(&mut tx, event_id).await? {
-            tx.commit().await.map_err(error_db)?;
-            return Ok(());
-        }
         let data = datos(evento)?;
         let order_id = texto(data, "order_id")?;
         let devolucion_id = texto(data, "devolucion_id")?;
@@ -253,6 +242,11 @@ impl AnalyticsConsumer {
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
+        let mut tx = self.db.transaccion_servicio().await.map_err(error_db)?;
+        if !reclamar_procesado_tx(&mut tx, event_id, EVENTO_DEVOLUCION_RECIBIDA).await? {
+            tx.commit().await.map_err(error_db)?;
+            return Ok(());
+        }
         for item in &items {
             let linea = item
                 .get("linea_clave")
@@ -397,8 +391,6 @@ impl AnalyticsConsumer {
                 .map_err(error_db)?;
             }
         }
-        self.marcar_procesado_tx(&mut tx, event_id, EVENTO_DEVOLUCION_RECIBIDA)
-            .await?;
         tx.commit().await.map_err(error_db)?;
         Ok(())
     }
@@ -407,16 +399,14 @@ impl AnalyticsConsumer {
     /// Si el evento trae `devolucion_id` es una solicitud de RMA y solo se
     /// registra como procesada; el efecto financiero llega en `recibida`.
     async fn devolucion_solicitada(&self, evento: &Value, event_id: &str) -> Result<(), ApiError> {
-        let mut tx = self.db.transaccion().await.map_err(error_db)?;
-        if self.ya_procesado_tx(&mut tx, event_id).await? {
+        let data = datos(evento)?;
+        let order_id = texto(data, "order_id")?;
+        let mut tx = self.db.transaccion_servicio().await.map_err(error_db)?;
+        if !reclamar_procesado_tx(&mut tx, event_id, EVENTO_DEVOLUCION_SOLICITADA).await? {
             tx.commit().await.map_err(error_db)?;
             return Ok(());
         }
-        let data = datos(evento)?;
-        let order_id = texto(data, "order_id")?;
         if data.get("devolucion_id").is_some() {
-            self.marcar_procesado_tx(&mut tx, event_id, EVENTO_DEVOLUCION_SOLICITADA)
-                .await?;
             tx.commit().await.map_err(error_db)?;
             return Ok(());
         }
@@ -578,44 +568,29 @@ impl AnalyticsConsumer {
             .await
             .map_err(error_db)?;
         }
-        self.marcar_procesado_tx(&mut tx, event_id, EVENTO_DEVOLUCION_SOLICITADA)
-            .await?;
         tx.commit().await.map_err(error_db)?;
         Ok(())
     }
+}
 
-    async fn ya_procesado_tx(
-        &self,
-        tx: &mut Transaction<'_, Postgres>,
-        event_id: &str,
-    ) -> Result<bool, ApiError> {
-        let existe: Option<i32> = sqlx::query_scalar(
-            "SELECT 1 FROM analytics.eventos_procesados WHERE event_id = $1::uuid",
-        )
-        .bind(event_id)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(error_db)?;
-        Ok(existe.is_some())
-    }
-
-    async fn marcar_procesado_tx(
-        &self,
-        tx: &mut Transaction<'_, Postgres>,
-        event_id: &str,
-        tipo: &str,
-    ) -> Result<(), ApiError> {
-        sqlx::query(
-            "INSERT INTO analytics.eventos_procesados (event_id, tipo)
-             VALUES ($1::uuid, $2) ON CONFLICT (event_id) DO NOTHING",
-        )
-        .bind(event_id)
-        .bind(tipo)
-        .execute(&mut **tx)
-        .await
-        .map_err(error_db)?;
-        Ok(())
-    }
+/// Reclama el `event_id` al inicio de la transacción del efecto (R-DI-4).
+async fn reclamar_procesado_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    event_id: &str,
+    tipo: &str,
+) -> Result<bool, ApiError> {
+    let insertado: Option<uuid::Uuid> = sqlx::query_scalar(
+        "INSERT INTO analytics.eventos_procesados (event_id, tipo)
+         VALUES ($1::uuid, $2)
+         ON CONFLICT (event_id) DO NOTHING
+         RETURNING event_id",
+    )
+    .bind(event_id)
+    .bind(tipo)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(error_db)?;
+    Ok(insertado.is_some())
 }
 
 pub fn handler_consumidor(consumidor: Arc<AnalyticsConsumer>) -> Handler {
