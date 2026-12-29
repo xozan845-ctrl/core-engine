@@ -34,7 +34,8 @@
     "dependencies": {
       "sync": [
         "identity-service",
-        "orders-service"
+        "orders-service",
+        "storage-service"
       ]
     },
     "events": {

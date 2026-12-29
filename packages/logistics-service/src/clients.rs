@@ -186,6 +186,73 @@ impl Orders for OrdersNoDisponible {
     }
 }
 
+/// Verificación de evidencia POD contra `storage-service` (R-AR-2, lectura idempotente).
+#[async_trait]
+pub trait Storage: Send + Sync {
+    /// `Ok(true)` si el objeto existe, está activo y pertenece al tenant.
+    async fn objeto_activo(&self, tenant_id: &str, objeto_id: &str) -> Result<bool, ()>;
+}
+
+pub struct StorageHttp {
+    url: String,
+    clave: String,
+    timeout: Duration,
+}
+
+impl StorageHttp {
+    pub fn nueva(url: String, clave: Option<String>, timeout_ms: u64) -> Self {
+        Self {
+            url: url.trim_end_matches('/').to_string(),
+            clave: clave.unwrap_or_default(),
+            timeout: Duration::from_millis(timeout_ms),
+        }
+    }
+}
+
+#[async_trait]
+impl Storage for StorageHttp {
+    async fn objeto_activo(&self, tenant_id: &str, objeto_id: &str) -> Result<bool, ()> {
+        let cliente = reqwest::Client::builder()
+            .timeout(self.timeout)
+            .build()
+            .map_err(|_| ())?;
+        let url = format!(
+            "{}/internal/storage/objetos/{}?tenant_id={}",
+            self.url,
+            urlencoding::encode(objeto_id),
+            urlencoding::encode(tenant_id)
+        );
+        let respuesta = cliente
+            .get(url)
+            .header("x-internal-key", &self.clave)
+            .send()
+            .await
+            .map_err(|_| ())?;
+        if respuesta.status().as_u16() == 404 {
+            return Ok(false);
+        }
+        if !respuesta.status().is_success() {
+            return Err(());
+        }
+        let objeto: serde_json::Value = respuesta.json().await.map_err(|_| ())?;
+        Ok(
+            objeto.get("id").and_then(serde_json::Value::as_str) == Some(objeto_id)
+                && objeto.get("tenant_id").and_then(serde_json::Value::as_str) == Some(tenant_id)
+                && objeto.get("estado").and_then(serde_json::Value::as_str) == Some("activo"),
+        )
+    }
+}
+
+/// Implementación para pruebas unitarias y workers sin almacenamiento.
+pub struct StorageNoValida;
+
+#[async_trait]
+impl Storage for StorageNoValida {
+    async fn objeto_activo(&self, _: &str, _: &str) -> Result<bool, ()> {
+        Ok(true)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -254,5 +321,12 @@ mod tests {
         .expect("orden");
         assert_eq!(orden.items[0].precio_unitario_cents, 1500);
         assert_eq!(orden.parte_id, None);
+    }
+
+    #[tokio::test]
+    async fn debe_marcar_storage_inalcanzable_como_error() {
+        let storage = StorageHttp::nueva("http://127.0.0.1:1".to_string(), Some("k".into()), 200);
+        assert!(storage.objeto_activo("t-1", "obj-1").await.is_err());
+        assert!(StorageNoValida.objeto_activo("t-1", "obj-1").await.unwrap());
     }
 }
