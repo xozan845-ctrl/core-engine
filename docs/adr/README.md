@@ -85,3 +85,4 @@ este índice evita mezclar las decisiones nuevas con las ADR históricas.
 - Los cambios estructurales posteriores deben enlazar este ADR y registrar una
   nueva decisión o una enmienda explícita; no se modifica silenciosamente el
   alcance aceptado.
+| [0072](./0072-logistica-validacion-pod-storage.md) | Aceptado (implementado) | Validación tenant-safe de evidencia POD contra `storage-service` antes de registrar la entrega |

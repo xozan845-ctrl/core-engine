@@ -41,6 +41,8 @@ También expone las transiciones logísticas de la orden
 | `PORT` | No | `3005` | Puerto |
 | `SERVICIO` | No | `logistics-service` | Etiqueta |
 | `INTERNAL_API_KEY_LOGISTICS` | Recomendada | — | Cliente orders + internos |
+| `INTERNAL_API_KEY_STORAGE` | Recomendada | — | Validación de evidencia POD contra storage |
+| `STORAGE_SERVICE_URL` | No | `http://storage-service:3010` | Verificación de objetos POD |
 | `ORDERS_SERVICE_URL` | No | `http://orders-service:3004` | Órdenes |
 | `IDENTITY_SERVICE_URL` | No | `http://identity-service:3001` | Capacidades |
 | `PLATFORM_LOGISTICS_TENANT_ID` | No | `00000000-0000-4000-8000-000000000001` | Flota global |
@@ -183,6 +185,9 @@ Idempotencia por `event_id` en `logistics.eventos_procesados`.
 - La transición de orden valida que la orden contenga líneas de la empresa
   activa (`ACCESO_DENEGADO` si no).
 - Las capacidades se consultan por empresa y negocio.
+- La evidencia POD (`foto_objeto_id`/`firma_objeto_id`) se valida contra
+  `GET /internal/storage/objetos/{id}?tenant_id=…`; si storage no responde se
+  falla cerrado con `SERVICIO_NO_DISPONIBLE` (ADR-0072).
 - `x-internal-key` para llamadas a orders.
 
 ---

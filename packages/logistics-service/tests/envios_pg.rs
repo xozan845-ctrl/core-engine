@@ -3,7 +3,7 @@
 
 use async_trait::async_trait;
 use logistics_service::auth::{CapacidadActiva, Capacidades};
-use logistics_service::clients::{OrdenExterna, OrdenItemExterna, Orders};
+use logistics_service::clients::{OrdenExterna, OrdenItemExterna, Orders, Storage};
 use logistics_service::consumidor::LogisticsConsumer;
 use logistics_service::db::Db;
 use logistics_service::envios::Envios;
@@ -13,6 +13,21 @@ use serde_json::json;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 use uuid::Uuid;
+
+struct StorageFake {
+    permitido: Option<String>,
+    falla: bool,
+}
+
+#[async_trait]
+impl Storage for StorageFake {
+    async fn objeto_activo(&self, _: &str, objeto_id: &str) -> Result<bool, ()> {
+        if self.falla {
+            return Err(());
+        }
+        Ok(self.permitido.as_deref() == Some(objeto_id))
+    }
+}
 
 static DB_LOCK: Mutex<()> = Mutex::const_new(());
 
@@ -561,6 +576,93 @@ async fn debe_exigir_y_guardar_la_prueba_de_entrega() {
 
         })
         .await
+}
+
+#[tokio::test]
+async fn debe_validar_evidencia_pod_contra_storage() {
+    __core_engine_en_contexto(async {
+        let Some(url) = url() else {
+            eprintln!("TEST_DATABASE_URL no definida: se omite la integración");
+            return;
+        };
+        let _guard = DB_LOCK.lock().await;
+        provisionar(&url).await;
+
+        let db = Arc::new(Db::conectar(&url).await.expect("postgres"));
+        let empresa = Uuid::new_v4().to_string();
+        let order_id = Uuid::new_v4().to_string();
+        let orders = Arc::new(OrdersFake::default());
+        *orders.orden.lock().await = Some(orden(&order_id, &[&empresa]));
+        let envio = {
+            let base = Envios::nueva(
+                Arc::clone(&db),
+                orders.clone(),
+                capacidades(&empresa, true, false),
+                "00000000-0000-0000-0000-000000000001",
+                "logistics.outbox",
+            );
+            base.preparar_envio(&order_id, &empresa, None, 1_500, None)
+                .await
+                .expect("envio")
+        };
+        let foto = Uuid::new_v4().to_string();
+        let envios = Envios::nueva(
+            Arc::clone(&db),
+            orders,
+            capacidades(&empresa, true, false),
+            "00000000-0000-0000-0000-000000000001",
+            "logistics.outbox",
+        )
+        .con_storage(Arc::new(StorageFake {
+            permitido: Some(foto.clone()),
+            falla: false,
+        }));
+
+        let invalida = envios
+            .registrar_pod(
+                &envio.id,
+                &empresa,
+                "Ana",
+                Some(&Uuid::new_v4().to_string()),
+                None,
+                None,
+            )
+            .await
+            .expect_err("evidencia ajena");
+        assert_eq!(invalida.codigo, "EVIDENCIA_INVALIDA");
+
+        let valida = envios
+            .registrar_pod(
+                &envio.id,
+                &empresa,
+                "Ana",
+                Some(&foto),
+                None,
+                Some("Portería"),
+            )
+            .await
+            .expect("evidencia válida");
+        assert_eq!(valida.pod_receptor.as_deref(), Some("Ana"));
+        assert_eq!(valida.pod_foto_objeto_id.as_deref(), Some(foto.as_str()));
+
+        let caido = Envios::nueva(
+            Arc::clone(&db),
+            Arc::new(OrdersFake::default()),
+            capacidades(&empresa, true, false),
+            "00000000-0000-0000-0000-000000000001",
+            "logistics.outbox",
+        )
+        .con_storage(Arc::new(StorageFake {
+            permitido: Some(foto.clone()),
+            falla: true,
+        }));
+        let error = caido
+            .registrar_pod(&envio.id, &empresa, "Ana", Some(&foto), None, None)
+            .await
+            .expect_err("storage caido");
+        assert_eq!(error.codigo, "SERVICIO_NO_DISPONIBLE");
+    })
+    .await
 }
 
 fn __core_engine_contexto_pruebas() -> logistics_service::logs::ContextoCorrelacion {

@@ -42,6 +42,25 @@ impl Envios {
         }
         let foto = foto_objeto_id.map(parsear_uuid).transpose()?;
         let firma = firma_objeto_id.map(parsear_uuid).transpose()?;
+        for (campo, objeto) in [("foto_objeto_id", &foto), ("firma_objeto_id", &firma)] {
+            let Some(objeto_id) = objeto else {
+                continue;
+            };
+            match self
+                .storage
+                .objeto_activo(proveedor_tenant_id, &objeto_id.to_string())
+                .await
+            {
+                Ok(true) => {}
+                Ok(false) => {
+                    return Err(ApiError::dominio(
+                        "EVIDENCIA_INVALIDA",
+                        format!("La evidencia {campo} no existe o no pertenece al tenant activo."),
+                    ));
+                }
+                Err(()) => return Err(ApiError::servicio_no_disponible("storage-service")),
+            }
+        }
         let mut __rls_tx_2 = self.db.transaccion().await.map_err(error_db)?;
 
         let fila = sqlx::query(
