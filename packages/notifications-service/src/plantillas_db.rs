@@ -3,7 +3,7 @@
 use crate::db::Db;
 use crate::errors::ErrorNotificacion;
 use serde_json::{json, Value};
-use sqlx::Row;
+use sqlx::{Postgres, Row, Transaction};
 use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,8 +32,23 @@ impl Plantillas {
         evento: &str,
         canal: &str,
     ) -> Result<Option<Plantilla>, ErrorNotificacion> {
-        let mut __rls_tx_1 = self.db.transaccion().await?;
+        let mut tx = self.db.transaccion().await?;
+        let plantilla = self
+            .obtener_en_tx(&mut tx, empresa_id, evento, canal)
+            .await?;
+        tx.commit().await?;
+        Ok(plantilla)
+    }
 
+    /// Variante transaccional: el consumidor lee la plantilla en la misma
+    /// conexión que mantiene el claim de idempotencia (R-DI-4/R-DB-8).
+    pub async fn obtener_en_tx(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        empresa_id: Option<&str>,
+        evento: &str,
+        canal: &str,
+    ) -> Result<Option<Plantilla>, ErrorNotificacion> {
         let fila = sqlx::query(
             "SELECT empresa_id, evento, canal, asunto, cuerpo, activo
                FROM notifications.plantillas
@@ -45,9 +60,8 @@ impl Plantillas {
         .bind(evento)
         .bind(canal)
         .bind(empresa_id)
-        .fetch_optional(&mut *__rls_tx_1)
+        .fetch_optional(&mut **tx)
         .await?;
-        __rls_tx_1.commit().await?;
         fila.as_ref().map(fila_plantilla).transpose()
     }
 

@@ -10,6 +10,7 @@ use crate::errors::ErrorNotificacion;
 use crate::logs;
 use crate::notificaciones::NotificacionesPort;
 use serde_json::Value;
+use sqlx::{Postgres, Transaction};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -25,28 +26,34 @@ impl ConsumidorNotificaciones {
 
     pub async fn manejar(&self, evento: Value) -> Result<(), ErrorNotificacion> {
         let event_id = parsear_event_id(&evento)?;
-        if self.ya_procesado(event_id).await? {
+        let tipo = evento.get("tipo").and_then(Value::as_str).unwrap_or("");
+        let mut tx = self.db.transaccion_servicio().await?;
+        if !reclamar_evento_en_tx(&mut tx, event_id, tipo).await? {
+            tx.commit().await?;
             return Ok(());
         }
-        self.notificaciones.procesar(&evento).await?;
-        self.marcar_procesado(event_id, &evento).await
+        self.notificaciones.procesar_en_tx(&evento, &mut tx).await?;
+        tx.commit().await?;
+        Ok(())
     }
+}
 
-    async fn ya_procesado(&self, event_id: Uuid) -> Result<bool, ErrorNotificacion> {
-        self.db.evento_procesado(event_id).await.map_err(Into::into)
-    }
-
-    async fn marcar_procesado(
-        &self,
-        event_id: Uuid,
-        evento: &Value,
-    ) -> Result<(), ErrorNotificacion> {
-        let tipo = evento.get("tipo").and_then(Value::as_str).unwrap_or("");
-        self.db
-            .marcar_evento(event_id, tipo)
-            .await
-            .map_err(Into::into)
-    }
+async fn reclamar_evento_en_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    event_id: Uuid,
+    tipo: &str,
+) -> Result<bool, ErrorNotificacion> {
+    let insertado: Option<Uuid> = sqlx::query_scalar(
+        "INSERT INTO notifications.eventos_procesados (event_id, tipo)
+         VALUES ($1, $2)
+         ON CONFLICT (event_id) DO NOTHING
+         RETURNING event_id",
+    )
+    .bind(event_id)
+    .bind(tipo)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(insertado.is_some())
 }
 
 /// Handler para `Rabbit::consumir`: envuelve el mensaje en el contexto de

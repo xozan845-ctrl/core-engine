@@ -1,7 +1,8 @@
 //! Orquesta una notificación: valida el pedido, resuelve comprador/vendedor por
 //! las APIs internas, construye las plantillas y envía por el `EmailProvider`.
 //!
-//! No marca idempotencia: eso lo hace el consumidor tras completar el envío.
+//! El consumidor reclama el `event_id` en la transacción y ejecuta `procesar_en_tx`
+//! con esa misma transacción; si el envío falla, la marca se revierte (R-DI-4).
 
 use crate::campos;
 use crate::clientes::{es_uuid, Clientes};
@@ -14,11 +15,23 @@ use crate::plantillas_db::Plantillas;
 use crate::tipos::{ContextoPedido, Destinatario, OrdenExterna};
 use async_trait::async_trait;
 use serde_json::Value;
+use sqlx::{Postgres, Transaction};
 use std::sync::Arc;
 
 #[async_trait]
 pub trait NotificacionesPort: Send + Sync {
     async fn procesar(&self, evento: &Value) -> Result<(), ErrorNotificacion>;
+
+    /// Variante para consumidores: ejecuta el efecto con la transacción que
+    /// mantiene el claim de idempotencia (R-DI-4). Los fakes/tests pueden
+    /// implementar solo `procesar`.
+    async fn procesar_en_tx(
+        &self,
+        evento: &Value,
+        _tx: &mut Transaction<'_, Postgres>,
+    ) -> Result<(), ErrorNotificacion> {
+        self.procesar(evento).await
+    }
 }
 
 pub struct Notificaciones {
@@ -66,6 +79,7 @@ impl Notificaciones {
 
     async fn texto_canal(
         &self,
+        tx: Option<&mut Transaction<'_, Postgres>>,
         tipo: &str,
         empresa_id: Option<&str>,
         canal: &str,
@@ -73,17 +87,26 @@ impl Notificaciones {
         fallback: &str,
     ) -> Result<String, ErrorNotificacion> {
         if let Some(plantillas) = self.plantillas.as_ref() {
-            if let Some(plantilla) = plantillas.obtener(empresa_id, tipo, canal).await? {
+            let plantilla = match tx {
+                Some(tx) => {
+                    plantillas
+                        .obtener_en_tx(tx, empresa_id, tipo, canal)
+                        .await?
+                }
+                None => plantillas.obtener(empresa_id, tipo, canal).await?,
+            };
+            if let Some(plantilla) = plantilla {
                 return Ok(render(&plantilla.cuerpo, vars));
             }
         }
         Ok(fallback.to_string())
     }
-}
 
-#[async_trait]
-impl NotificacionesPort for Notificaciones {
-    async fn procesar(&self, evento: &Value) -> Result<(), ErrorNotificacion> {
+    async fn procesar_interno(
+        &self,
+        evento: &Value,
+        mut tx: Option<&mut Transaction<'_, Postgres>>,
+    ) -> Result<(), ErrorNotificacion> {
         let tipo = evento.get("tipo").and_then(Value::as_str).unwrap_or("");
         let order_id = evento
             .get("data")
@@ -125,10 +148,19 @@ impl NotificacionesPort for Notificaciones {
             let vars = variables(evento, &contexto, mensaje.destinatario);
             let mut correo = mensaje.mensaje.clone();
             if let Some(plantillas) = self.plantillas.as_ref() {
-                if let Some(plantilla) = plantillas
-                    .obtener(empresa_id.as_deref(), tipo, "email")
-                    .await?
-                {
+                let plantilla = match tx.as_deref_mut() {
+                    Some(tx) => {
+                        plantillas
+                            .obtener_en_tx(tx, empresa_id.as_deref(), tipo, "email")
+                            .await?
+                    }
+                    None => {
+                        plantillas
+                            .obtener(empresa_id.as_deref(), tipo, "email")
+                            .await?
+                    }
+                };
+                if let Some(plantilla) = plantilla {
                     if !plantilla.asunto.trim().is_empty() {
                         correo.subject = render(&plantilla.asunto, &vars);
                     }
@@ -152,7 +184,14 @@ impl NotificacionesPort for Notificaciones {
             if self.canales.iter().any(|canal| canal == "whatsapp") {
                 if let Some(whatsapp) = self.whatsapp.as_ref() {
                     let texto = self
-                        .texto_canal(tipo, empresa_id.as_deref(), "whatsapp", &vars, &correo.text)
+                        .texto_canal(
+                            tx.as_deref_mut(),
+                            tipo,
+                            empresa_id.as_deref(),
+                            "whatsapp",
+                            &vars,
+                            &correo.text,
+                        )
                         .await?;
                     if let Err(error) = whatsapp.enviar(telefono, &texto).await {
                         logs::error(
@@ -165,7 +204,14 @@ impl NotificacionesPort for Notificaciones {
             if self.canales.iter().any(|canal| canal == "sms") {
                 if let Some(sms) = self.sms.as_ref() {
                     let texto = self
-                        .texto_canal(tipo, empresa_id.as_deref(), "sms", &vars, &correo.text)
+                        .texto_canal(
+                            tx.as_deref_mut(),
+                            tipo,
+                            empresa_id.as_deref(),
+                            "sms",
+                            &vars,
+                            &correo.text,
+                        )
                         .await?;
                     if let Err(error) = sms.enviar(telefono, &texto).await {
                         logs::error(
@@ -190,6 +236,21 @@ impl NotificacionesPort for Notificaciones {
             },
         );
         Ok(())
+    }
+}
+
+#[async_trait]
+impl NotificacionesPort for Notificaciones {
+    async fn procesar(&self, evento: &Value) -> Result<(), ErrorNotificacion> {
+        self.procesar_interno(evento, None).await
+    }
+
+    async fn procesar_en_tx(
+        &self,
+        evento: &Value,
+        tx: &mut Transaction<'_, Postgres>,
+    ) -> Result<(), ErrorNotificacion> {
+        self.procesar_interno(evento, Some(tx)).await
     }
 }
 
