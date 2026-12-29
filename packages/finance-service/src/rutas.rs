@@ -351,4 +351,5 @@ pub fn registrar(router: Router<AppState>) -> Router<AppState> {
             "/internal/finance/tenant/exportar",
             post(interno::exportar_tenant),
         )
+        .merge(crate::http::dead_letters::rutas())
 }

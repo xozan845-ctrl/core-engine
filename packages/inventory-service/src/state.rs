@@ -3,10 +3,12 @@
 use crate::auth::{Capacidades, CapacidadesNoDisponible};
 use crate::config::Config;
 use crate::db::Db;
+use crate::errors::ApiError;
 use crate::inventario::Inventario;
 use crate::metrics::Metrics;
 use crate::movimientos::Movimientos;
 use crate::outbox::Outbox;
+use crate::rabbit::Rabbit;
 use crate::ubicaciones::Ubicaciones;
 use std::sync::Arc;
 use std::time::Instant;
@@ -15,6 +17,7 @@ use std::time::Instant;
 pub struct AppState {
     pub config: Arc<Config>,
     pub metrics: Arc<Metrics>,
+    pub rabbit: Option<Arc<Rabbit>>,
     pub capacidades: Arc<dyn Capacidades>,
     /// `None` solo en el estado de pruebas de infraestructura; las rutas de
     /// negocio fallarán con 500 si no hay base de datos.
@@ -35,6 +38,7 @@ impl AppState {
             inventario: None,
             ubicaciones: None,
             movimientos: None,
+            rabbit: None,
             inicio: Instant::now(),
         }
     }
@@ -63,8 +67,18 @@ impl AppState {
             inventario: Some(inventario),
             ubicaciones: Some(ubicaciones),
             movimientos: Some(movimientos),
+            rabbit: None,
             inicio: Instant::now(),
         }
+    }
+
+    pub fn con_rabbit(mut self, rabbit: Arc<Rabbit>) -> Self {
+        self.rabbit = Some(rabbit);
+        self
+    }
+
+    pub fn rabbit(&self) -> Result<&Arc<Rabbit>, ApiError> {
+        self.rabbit.as_ref().ok_or_else(ApiError::interno)
     }
 
     pub fn db(&self) -> Result<&Arc<Db>, crate::errors::ApiError> {

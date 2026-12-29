@@ -5,6 +5,7 @@ use notifications_service::clientes::ClientesHttp;
 use notifications_service::config::Config;
 use notifications_service::consumidor::{handler_consumidor, ConsumidorNotificaciones};
 use notifications_service::db::Db;
+use notifications_service::dead_letters::DeadLetters;
 use notifications_service::email::crear_proveedor;
 use notifications_service::http::build_router;
 use notifications_service::logs::{ejecutar_con_contexto, ContextoCorrelacion};
@@ -61,10 +62,16 @@ async fn main() {
         }
     };
 
-    let rabbit = Arc::new(Rabbit::nueva(
-        config.rabbitmq_url.as_deref().unwrap_or_default(),
-        &config.servicio,
-    ));
+    let metrics = Arc::new(Metrics::nueva(servicio.clone()));
+    let dead_letters = Arc::new(DeadLetters::nueva(Arc::clone(&db), Arc::clone(&metrics)));
+    let rabbit = Arc::new(
+        Rabbit::nueva(
+            config.rabbitmq_url.as_deref().unwrap_or_default(),
+            &config.servicio,
+        )
+        .con_metrics(Arc::clone(&metrics))
+        .con_parking(dead_letters.parking()),
+    );
     if let Err(error) = rabbit.conectar().await {
         eprintln!("No se pudo conectar a RabbitMQ: {error}");
         std::process::exit(1);
@@ -175,13 +182,13 @@ async fn main() {
     rabbit.iniciar_supervisor();
     rabbit.activar_reintento(Duration::from_secs(10));
 
-    let metrics = Arc::new(Metrics::nueva(servicio));
     let estado = AppState {
         config: Arc::new(config),
         metrics: Arc::clone(&metrics),
         db: Some(Arc::clone(&db)),
         plantillas: Some(plantillas),
         webhooks: Some(webhooks),
+        rabbit: Some(Arc::clone(&rabbit)),
     };
     let app = build_router(estado);
 

@@ -3,6 +3,7 @@
 //! Misma composición de capas que el servicio TypeScript: correlación (más
 //! externa) → métricas → envelope → handler.
 
+pub mod dead_letters;
 pub mod envelope;
 pub mod envios;
 pub mod interno;
@@ -74,6 +75,7 @@ pub fn build_router(state: AppState) -> Router {
             "/internal/logistics/tenant/purgar",
             post(interno::purgar_tenant),
         )
+        .merge(dead_letters::rutas())
         .fallback(no_encontrado)
         .with_state(state.clone());
     aplicar_capas(router, state)

@@ -50,9 +50,11 @@ async fn main() {
         }
     };
 
-    let rabbit = Arc::new(Rabbit::nueva(
-        config.rabbitmq_url.as_deref().unwrap_or_default(),
-    ));
+    let metrics = Arc::new(Metrics::nueva(servicio.clone()));
+    let rabbit = Arc::new(
+        Rabbit::nueva(config.rabbitmq_url.as_deref().unwrap_or_default())
+            .con_metrics(Arc::clone(&metrics)),
+    );
     if let Err(error) = rabbit.conectar().await {
         eprintln!("No se pudo conectar a RabbitMQ: {error}");
         std::process::exit(1);
@@ -105,7 +107,6 @@ async fn main() {
     rabbit.iniciar_supervisor();
     rabbit.activar_reintento(std::time::Duration::from_secs(10));
 
-    let metrics = Arc::new(Metrics::nueva(servicio.clone()));
     let tarea_outbox = iniciar_outbox(
         Arc::clone(&outbox),
         Arc::clone(&db),
