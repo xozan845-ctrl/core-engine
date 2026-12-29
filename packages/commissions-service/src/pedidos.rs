@@ -101,9 +101,6 @@ impl PedidosConsumer {
     }
 
     async fn pago(&self, evento: &Value, event_id: &str) -> Result<(), ApiError> {
-        if self.ya_procesado(event_id).await? {
-            return Ok(());
-        }
         let data = datos(evento)?;
         let datos_pago = DatosPago {
             order_id: campo(data, "order_id")?.to_string(),
@@ -117,18 +114,17 @@ impl PedidosConsumer {
             monto_liquidado_cents: entero_opcional(data, "monto_liquidado_cents"),
             moneda_liquidacion: texto_opcional(data, "moneda_liquidacion").unwrap_or_default(),
         };
-        let mut tx = self.db.transaccion().await.map_err(error_db)?;
+        let mut tx = self.db.transaccion_servicio().await.map_err(error_db)?;
+        if !reclamar_procesado(&mut tx, event_id, EVENTO_PAYMENT_PROCESADO).await? {
+            tx.commit().await.map_err(error_db)?;
+            return Ok(());
+        }
         self.comisiones.registrar_pago(&mut tx, &datos_pago).await?;
-        self.marcar_procesado(&mut tx, event_id, EVENTO_PAYMENT_PROCESADO)
-            .await?;
         tx.commit().await.map_err(error_db)?;
         Ok(())
     }
 
     async fn orden_completada(&self, evento: &Value, event_id: &str) -> Result<(), ApiError> {
-        if self.ya_procesado(event_id).await? {
-            return Ok(());
-        }
         let data = datos(evento)?;
         let order_id = campo(data, "order_id")?.to_string();
         let orden = self.ordenes.obtener(&order_id).await.ok_or_else(|| {
@@ -139,8 +135,8 @@ impl PedidosConsumer {
                 "La orden no tiene líneas asignadas.",
             ));
         }
-        let mut tx = self.db.transaccion().await.map_err(error_db)?;
-        if self.ya_procesado_tx(&mut tx, event_id).await? {
+        let mut tx = self.db.transaccion_servicio().await.map_err(error_db)?;
+        if !reclamar_procesado(&mut tx, event_id, EVENTO_ORDER_COMPLETADO).await? {
             tx.commit().await.map_err(error_db)?;
             return Ok(());
         }
@@ -234,8 +230,6 @@ impl PedidosConsumer {
                 .await?;
             acreditadas += 1;
         }
-        self.marcar_procesado(&mut tx, event_id, EVENTO_ORDER_COMPLETADO)
-            .await?;
         tx.commit().await.map_err(error_db)?;
         crate::logs::info(
             "commissions.pedidos",
@@ -250,9 +244,6 @@ impl PedidosConsumer {
     }
 
     async fn devolucion_recibida(&self, evento: &Value, event_id: &str) -> Result<(), ApiError> {
-        if self.ya_procesado(event_id).await? {
-            return Ok(());
-        }
         let data = datos(evento)?;
         let order_id = campo(data, "order_id")?;
         let items = data
@@ -260,8 +251,8 @@ impl PedidosConsumer {
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
-        let mut tx = self.db.transaccion().await.map_err(error_db)?;
-        if self.ya_procesado_tx(&mut tx, event_id).await? {
+        let mut tx = self.db.transaccion_servicio().await.map_err(error_db)?;
+        if !reclamar_procesado(&mut tx, event_id, EVENTO_DEVOLUCION_RECIBIDA).await? {
             tx.commit().await.map_err(error_db)?;
             return Ok(());
         }
@@ -275,68 +266,43 @@ impl PedidosConsumer {
                 .compensar_linea(&mut tx, order_id, linea, cantidad, "devolucion parcial")
                 .await?;
         }
-        self.marcar_procesado(&mut tx, event_id, EVENTO_DEVOLUCION_RECIBIDA)
-            .await?;
         tx.commit().await.map_err(error_db)?;
         Ok(())
     }
 
     async fn devolucion(&self, evento: &Value, event_id: &str) -> Result<(), ApiError> {
-        if self.ya_procesado(event_id).await? {
-            return Ok(());
-        }
         let data = datos(evento)?;
         let order_id = campo(data, "order_id")?;
         let motivo = campo(data, "motivo")?;
-        let mut tx = self.db.transaccion().await.map_err(error_db)?;
+        let mut tx = self.db.transaccion_servicio().await.map_err(error_db)?;
+        if !reclamar_procesado(&mut tx, event_id, EVENTO_DEVOLUCION_SOLICITADA).await? {
+            tx.commit().await.map_err(error_db)?;
+            return Ok(());
+        }
         self.comisiones.compensar(&mut tx, order_id, motivo).await?;
-        self.marcar_procesado(&mut tx, event_id, EVENTO_DEVOLUCION_SOLICITADA)
-            .await?;
         tx.commit().await.map_err(error_db)?;
         Ok(())
     }
+}
 
-    async fn ya_procesado(&self, event_id: &str) -> Result<bool, ApiError> {
-        let mut tx = self.db.transaccion().await.map_err(error_db)?;
-        let fila = sqlx::query("SELECT 1 FROM commissions.eventos_procesados WHERE event_id = $1")
-            .bind(parsear_uuid(event_id)?)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(error_db)?;
-        tx.commit().await.map_err(error_db)?;
-        Ok(fila.is_some())
-    }
-
-    async fn ya_procesado_tx(
-        &self,
-        tx: &mut Transaction<'_, Postgres>,
-        event_id: &str,
-    ) -> Result<bool, ApiError> {
-        let fila = sqlx::query("SELECT 1 FROM commissions.eventos_procesados WHERE event_id = $1")
-            .bind(parsear_uuid(event_id)?)
-            .fetch_optional(&mut **tx)
-            .await
-            .map_err(error_db)?;
-        Ok(fila.is_some())
-    }
-
-    async fn marcar_procesado(
-        &self,
-        tx: &mut Transaction<'_, Postgres>,
-        event_id: &str,
-        tipo: &str,
-    ) -> Result<(), ApiError> {
-        sqlx::query(
-            "INSERT INTO commissions.eventos_procesados (event_id, tipo, procesado_en)
-             VALUES ($1, $2, NOW()) ON CONFLICT (event_id) DO NOTHING",
-        )
-        .bind(parsear_uuid(event_id)?)
-        .bind(tipo)
-        .execute(&mut **tx)
-        .await
-        .map_err(error_db)?;
-        Ok(())
-    }
+/// Reclama el `event_id` al inicio de la transacción del efecto (R-DI-4).
+async fn reclamar_procesado(
+    tx: &mut Transaction<'_, Postgres>,
+    event_id: &str,
+    tipo: &str,
+) -> Result<bool, ApiError> {
+    let insertado: Option<uuid::Uuid> = sqlx::query_scalar(
+        "INSERT INTO commissions.eventos_procesados (event_id, tipo, procesado_en)
+         VALUES ($1, $2, NOW())
+         ON CONFLICT (event_id) DO NOTHING
+         RETURNING event_id",
+    )
+    .bind(parsear_uuid(event_id)?)
+    .bind(tipo)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(error_db)?;
+    Ok(insertado.is_some())
 }
 
 pub fn handler_consumidor(consumidor: Arc<PedidosConsumer>) -> Handler {
