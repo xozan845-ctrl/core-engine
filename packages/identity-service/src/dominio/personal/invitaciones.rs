@@ -654,6 +654,7 @@ impl Personal {
             rol_empresa_id: Some(rol_empresa_id.clone()),
             negocio_id: negocio_id.clone(),
             tienda_id: tienda_id.clone(),
+            logistics_company_id: None,
             permisos,
             avatar_objeto_id: None,
             avatar_url: None,

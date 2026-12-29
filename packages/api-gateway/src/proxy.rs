@@ -193,6 +193,7 @@ pub fn destinos(config: &Config) -> Vec<Destino> {
                 patron(r"^/api/v2/auth/", &["*"]),
                 patron(r"^/api/v2/usuarios(/|$)", &["*"]),
                 patron(r"^/api/v2/empresas(/|$)", &["*"]),
+                patron(r"^/api/v2/logistics/companies$", &["POST"]),
                 patron(r"^/api/v2/incorporaciones(/|$)", &["*"]),
                 patron(r"^/api/v2/packs(/|$)", &["GET", "POST", "PUT"]),
                 patron(r"^/api/v2/configuracion(/|$)", &["*"]),

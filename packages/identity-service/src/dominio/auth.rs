@@ -327,6 +327,7 @@ fn a_token(usuario: &Usuario) -> UsuarioToken {
         rol_empresa_id: usuario.rol_empresa_id.clone(),
         negocio_id: usuario.negocio_id.clone(),
         tienda_id: usuario.tienda_id.clone(),
+        logistics_company_id: usuario.logistics_company_id.clone(),
         permisos: usuario.permisos.clone(),
     }
 }
@@ -349,6 +350,7 @@ mod tests {
             rol_empresa_id: None,
             negocio_id: Some("n-1".into()),
             tienda_id: Some("s-1".into()),
+            logistics_company_id: Some("lc-1".into()),
             permisos: vec!["ordenes.leer".into()],
             avatar_objeto_id: Some("a-1".into()),
             avatar_url: Some("/a".into()),
@@ -359,5 +361,6 @@ mod tests {
         assert_eq!(token.tenant_id.as_deref(), Some("t-1"));
         assert_eq!(token.tienda_id.as_deref(), Some("s-1"));
         assert_eq!(token.participacion_porcentaje, Some(50));
+        assert_eq!(token.logistics_company_id.as_deref(), Some("lc-1"));
     }
 }

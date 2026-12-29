@@ -84,3 +84,4 @@ este índice evita mezclar las decisiones nuevas con las ADR históricas.
 - Los cambios estructurales posteriores deben enlazar este ADR y registrar una
   nueva decisión o una enmienda explícita; no se modifica silenciosamente el
   alcance aceptado.
+| [0071](./0071-empresa-logistica-independiente.md) | Aceptado (implementado) | Alta de empresa logística independiente (`POST /api/v2/logistics/companies`) y claim/contexto `logistics_company_id` |

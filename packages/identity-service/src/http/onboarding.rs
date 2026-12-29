@@ -110,6 +110,7 @@ pub async fn crear(
             negocio_nombre,
             region_tributaria,
             capacidades_extra: capacidades,
+            es_empresa_logistica: false,
         })
         .await
     {
@@ -390,6 +391,7 @@ fn token_fresco(usuario: &Usuario, config: &Config) -> Result<(String, u64), Api
         rol_empresa_id: usuario.rol_empresa_id.clone(),
         negocio_id: usuario.negocio_id.clone(),
         tienda_id: usuario.tienda_id.clone(),
+        logistics_company_id: usuario.logistics_company_id.clone(),
         permisos: usuario.permisos.clone(),
     };
     let access = crear_access_token(&token, &config.jwt_claves, ttl)?;

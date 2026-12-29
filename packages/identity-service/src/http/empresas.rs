@@ -213,6 +213,7 @@ pub async fn crear(
                 .and_then(Value::as_str)
                 .map(str::to_string),
             capacidades_extra: capacidades_extra(&dto)?,
+            es_empresa_logistica: false,
         })
         .await?;
     created(empresa)

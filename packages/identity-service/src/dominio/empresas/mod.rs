@@ -37,6 +37,7 @@ pub struct CrearEmpresa {
     /// pack (fail-closed: sin región el alta falla).
     pub region_tributaria: Option<String>,
     pub capacidades_extra: Vec<String>,
+    pub es_empresa_logistica: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

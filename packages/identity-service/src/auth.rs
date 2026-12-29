@@ -120,6 +120,8 @@ pub struct TokenPayload {
     pub negocio_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tienda_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logistics_company_id: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub permisos: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -143,6 +145,7 @@ pub struct UsuarioToken {
     pub rol_empresa_id: Option<String>,
     pub negocio_id: Option<String>,
     pub tienda_id: Option<String>,
+    pub logistics_company_id: Option<String>,
     pub permisos: Vec<String>,
 }
 
@@ -160,6 +163,7 @@ impl UsuarioToken {
             rol_empresa_id: None,
             negocio_id: None,
             tienda_id: None,
+            logistics_company_id: None,
             permisos: Vec::new(),
         }
     }
@@ -183,6 +187,8 @@ pub struct UsuarioSesion {
     pub negocio_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tienda_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub logistics_company_id: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub permisos: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -213,6 +219,7 @@ fn base_payload(usuario: &UsuarioToken, tipo: &str, ttl_segundos: u64) -> TokenP
         rol_empresa_id: usuario.rol_empresa_id.clone(),
         negocio_id: usuario.negocio_id.clone(),
         tienda_id: usuario.tienda_id.clone(),
+        logistics_company_id: usuario.logistics_company_id.clone(),
         permisos: usuario.permisos.clone(),
         jti: None,
         iat: ahora,
@@ -285,6 +292,7 @@ pub fn crear_sesion(
             rol_empresa_id: usuario.rol_empresa_id.clone(),
             negocio_id: usuario.negocio_id.clone(),
             tienda_id: usuario.tienda_id.clone(),
+            logistics_company_id: usuario.logistics_company_id.clone(),
             permisos: usuario.permisos.clone(),
             avatar_objeto_id: None,
             avatar_url: None,
@@ -320,6 +328,8 @@ pub struct UsuarioContexto {
     pub negocio_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tienda_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub logistics_company_id: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub permisos: Vec<String>,
 }
@@ -351,6 +361,7 @@ impl UsuarioContexto {
             rol_empresa_id: leer("x-user-rol-empresa"),
             negocio_id: leer("x-negocio"),
             tienda_id: leer("x-user-tienda"),
+            logistics_company_id: leer("x-user-logistica"),
             permisos: leer("x-user-permisos")
                 .map(|valor| {
                     valor
@@ -663,6 +674,7 @@ mod tests {
             rol_empresa_id: None,
             negocio_id: Some("33333333-3333-4333-8333-333333333333".into()),
             tienda_id: Some("44444444-4444-4444-8444-444444444444".into()),
+            logistics_company_id: Some("55555555-5555-4555-8555-555555555555".into()),
             permisos: vec!["ordenes.leer".into()],
         }
     }

@@ -6543,6 +6543,99 @@ async fn debe_habilitar_ofertas_y_manifiesto_para_el_cajero_invitado() {
     .await
 }
 
+#[tokio::test]
+async fn debe_crear_empresa_logistica_independiente_como_vendedor() {
+    __core_engine_en_contexto(async {
+        let Some(ctx) = preparar().await else {
+            eprintln!("TEST_DATABASE_URL no definida: se omite");
+            return;
+        };
+        let vendedor = ctx
+            .usuarios
+            .crear(CrearUsuario {
+                nombre: "Vendedor logístico".into(),
+                correo: correo(),
+                contrasena: "ClaveSegura2026!".into(),
+                rol: "vendedor".into(),
+                tenant_id: None,
+                personal_id: None,
+            })
+            .await
+            .expect("vendedor");
+        let actor = autorizacion(&vendedor.id, "vendedor");
+        let slug = format!("rutas-{}", &Uuid::new_v4().simple().to_string()[..8]);
+        let (status, creada) = enviar(
+            &ctx.app,
+            "POST",
+            "/api/v2/logistics/companies",
+            json!({
+                "nombre": "Rutas del Pacífico",
+                "slug": slug
+            }),
+            &headers(&actor),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{creada}");
+        let empresa_id = creada["data"]["id"].as_str().expect("empresa").to_string();
+        assert_eq!(creada["data"]["slug"], slug);
+        assert_eq!(creada["data"]["vertical_id"], "flota");
+        assert_eq!(creada["data"]["pack_codigo"], "pack_flota");
+        let es_logistica: bool = sqlx::query_scalar(
+            "SELECT es_empresa_logistica FROM identity.empresas WHERE id = $1::uuid",
+        )
+        .bind(&empresa_id)
+        .fetch_one(ctx.db.pool())
+        .await
+        .expect("flag logistica");
+        assert!(es_logistica);
+
+        let actualizado = ctx
+            .usuarios
+            .encontrar_por_id(&vendedor.id)
+            .await
+            .expect("usuario")
+            .expect("existe");
+        assert_eq!(actualizado.tenant_id.as_deref(), Some(empresa_id.as_str()));
+        assert_eq!(actualizado.rol, "empresario");
+        assert_eq!(
+            actualizado.logistics_company_id.as_deref(),
+            Some(empresa_id.as_str())
+        );
+        let capacidades: Vec<String> = sqlx::query_scalar(
+            "SELECT capacidad_codigo FROM identity.empresa_capacidades
+              WHERE empresa_id = $1::uuid AND activo",
+        )
+        .bind(&empresa_id)
+        .fetch_all(ctx.db.pool())
+        .await
+        .expect("capacidades");
+        for requerida in ["operacion_campo", "logistica_rutas", "fulfillment_delivery"] {
+            assert!(
+                capacidades.iter().any(|capacidad| capacidad == requerida),
+                "falta capacidad {requerida} en {capacidades:?}"
+            );
+        }
+
+        let (status, sesion) = enviar(
+            &ctx.app,
+            "POST",
+            "/api/v2/auth/login",
+            json!({
+                "correo": actualizado.correo,
+                "contrasena": "ClaveSegura2026!"
+            }),
+            &[],
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{sesion}");
+        assert_eq!(
+            sesion["data"]["usuario"]["logistics_company_id"],
+            empresa_id
+        );
+    })
+    .await
+}
+
 fn __core_engine_contexto_pruebas() -> identity_service::logs::ContextoCorrelacion {
     identity_service::logs::ContextoCorrelacion {
         request_id: "pruebas".to_string(),

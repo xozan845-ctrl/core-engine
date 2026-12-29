@@ -17018,6 +17018,61 @@
         ]
       }
     },
+    "/api/v2/logistics/companies": {
+      "post": {
+        "operationId": "LogisticaEmpresasController_crear",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrearEmpresaLogisticaRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Empresa logística independiente creada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/EmpresaResponseDto"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/MetaRespuesta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validación (VALIDACION)"
+          },
+          "409": {
+            "description": "Slug duplicado (CONFLICTO)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Crear empresa logística independiente (vertical flota)",
+        "tags": [
+          "Empresas"
+        ]
+      }
+    },
     "/api/v2/admin/inventario": {
       "get": {
         "summary": "Listar niveles de stock",
@@ -40826,6 +40881,39 @@
             "minimum": 0,
             "maximum": 100,
             "nullable": true
+          }
+        }
+      },
+      "CrearEmpresaLogisticaRequestDto": {
+        "type": "object",
+        "required": [
+          "nombre"
+        ],
+        "properties": {
+          "nombre": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 160
+          },
+          "slug": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 80
+          },
+          "negocio_nombre": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "region_tributaria": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "capacidades_extra": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },

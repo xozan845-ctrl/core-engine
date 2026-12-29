@@ -14,6 +14,7 @@ pub const PARTICIPACION_HEADER: &str = "x-user-participacion";
 pub const ROL_EMPRESA_HEADER: &str = "x-user-rol-empresa";
 pub const NEGOCIO_HEADER: &str = "x-negocio";
 pub const TIENDA_HEADER: &str = "x-user-tienda";
+pub const LOGISTICS_COMPANY_HEADER: &str = "x-user-logistica";
 pub const PERMISOS_HEADER: &str = "x-user-permisos";
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
@@ -30,6 +31,8 @@ pub struct TokenPayload {
     pub negocio_id: Option<String>,
     #[serde(default)]
     pub tienda_id: Option<String>,
+    #[serde(default)]
+    pub logistics_company_id: Option<String>,
     #[serde(default)]
     pub permisos: Vec<String>,
 }
@@ -107,6 +110,9 @@ pub fn aplicar_auth(
     }
     if let Some(tienda) = payload.tienda_id {
         salida.insert(TIENDA_HEADER.to_string(), tienda);
+    }
+    if let Some(logistica) = payload.logistics_company_id {
+        salida.insert(LOGISTICS_COMPANY_HEADER.to_string(), logistica);
     }
     if !payload.permisos.is_empty() {
         salida.insert(PERMISOS_HEADER.to_string(), payload.permisos.join(","));
