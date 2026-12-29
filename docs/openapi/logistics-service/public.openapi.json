@@ -357,6 +357,56 @@
           "Envíos"
         ]
       }
+    },
+    "/api/v2/logistica/reportes": {
+      "get": {
+        "operationId": "LogisticaReportesController_resumen",
+        "parameters": [
+          {
+            "name": "empresa_id",
+            "required": false,
+            "in": "query",
+            "description": "Filtra por empresa (solo admin)",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resumen agregado de envios",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ResumenLogisticaResponseDto"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/MetaRespuesta"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Resumen agregado de envios para reportes de logistica",
+        "tags": [
+          "Logística"
+        ]
+      }
     }
   },
   "components": {
@@ -665,6 +715,43 @@
           "total",
           "total_cents",
           "estado"
+        ]
+      },
+      "ResumenLogisticaResponseDto": {
+        "type": "object",
+        "properties": {
+          "total_envios": {
+            "type": "integer"
+          },
+          "en_preparacion": {
+            "type": "integer"
+          },
+          "enviada": {
+            "type": "integer"
+          },
+          "entregada": {
+            "type": "integer"
+          },
+          "cancelada": {
+            "type": "integer"
+          },
+          "monto_total": {
+            "type": "string",
+            "example": "1150.00"
+          },
+          "monto_entregado": {
+            "type": "string",
+            "example": "0.00"
+          }
+        },
+        "required": [
+          "total_envios",
+          "en_preparacion",
+          "enviada",
+          "entregada",
+          "cancelada",
+          "monto_total",
+          "monto_entregado"
         ]
       }
     }

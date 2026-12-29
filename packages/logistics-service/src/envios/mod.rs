@@ -79,7 +79,9 @@ pub struct Envios {
 }
 
 mod preparacion;
+mod reporte;
 mod seguimiento;
+pub use reporte::ResumenLogistica;
 
 impl Envios {
     pub fn nueva(
@@ -156,6 +158,8 @@ pub trait EnviosPort: Send + Sync {
     async fn de_orden(&self, order_id: &str) -> Result<Option<Envio>, ApiError>;
 
     async fn listar(&self) -> Result<Vec<EnvioConMonto>, ApiError>;
+
+    async fn resumen(&self, empresa_id: Option<&str>) -> Result<ResumenLogistica, ApiError>;
 
     async fn avanzar_estado_orden(
         &self,
@@ -257,6 +261,10 @@ impl EnviosPort for Envios {
         Envios::listar(self).await
     }
 
+    async fn resumen(&self, empresa_id: Option<&str>) -> Result<ResumenLogistica, ApiError> {
+        Envios::resumen(self, empresa_id).await
+    }
+
     async fn avanzar_estado_orden(
         &self,
         order_id: &str,
@@ -343,6 +351,10 @@ impl EnviosPort for EnviosNoDisponible {
     }
 
     async fn listar(&self) -> Result<Vec<EnvioConMonto>, ApiError> {
+        Err(ApiError::servicio_no_disponible("postgres"))
+    }
+
+    async fn resumen(&self, _: Option<&str>) -> Result<ResumenLogistica, ApiError> {
         Err(ApiError::servicio_no_disponible("postgres"))
     }
 
