@@ -7,6 +7,7 @@ use crate::db::Db;
 use crate::logs;
 use crate::metrics::Metrics;
 use serde_json::{Map, Value};
+use sqlx::{Postgres, Transaction};
 use std::sync::Arc;
 
 const EVENTOS_INVALIDOS: &str = "core_engine_intelligence_invalid_events_total";
@@ -126,6 +127,31 @@ impl CalidadDatos {
         let Ok(mut tx) = db.transaccion_servicio().await else {
             return;
         };
+        self.registrar_invalido_en_tx(&mut tx, event_id, event_tipo, errores, payload)
+            .await;
+        let _ = tx.commit().await;
+    }
+
+    /// Variante dentro de la transacción del consumidor (R-DI-4). Usa un
+    /// SAVEPOINT para que un fallo de auditoría no aborte el claim/venta.
+    pub async fn registrar_invalido_en_tx(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        event_id: Option<&str>,
+        event_tipo: &str,
+        errores: &[String],
+        payload: &Value,
+    ) {
+        if self.db.is_none() {
+            return;
+        }
+        if sqlx::query("SAVEPOINT invalid_events_audit")
+            .execute(&mut **tx)
+            .await
+            .is_err()
+        {
+            return;
+        }
         let resultado = sqlx::query(
             "INSERT INTO intelligence.invalid_events (event_id, event_tipo, errores, payload)
              VALUES ($1, $2, $3, $4::jsonb)",
@@ -134,19 +160,26 @@ impl CalidadDatos {
         .bind(event_tipo)
         .bind(errores.to_vec())
         .bind(payload.to_string())
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await;
-        if tx.commit().await.is_err() {
-            return;
-        }
-        if let Err(error) = resultado {
-            logs::error(
-                "inteligencia.calidad",
-                crate::campos! {
-                    "msg": "No se pudo persistir evento inválido",
-                    "err": error.to_string(),
-                },
-            );
+        match resultado {
+            Ok(_) => {
+                let _ = sqlx::query("RELEASE SAVEPOINT invalid_events_audit")
+                    .execute(&mut **tx)
+                    .await;
+            }
+            Err(error) => {
+                let _ = sqlx::query("ROLLBACK TO SAVEPOINT invalid_events_audit")
+                    .execute(&mut **tx)
+                    .await;
+                logs::error(
+                    "inteligencia.calidad",
+                    crate::campos! {
+                        "msg": "No se pudo persistir evento inválido",
+                        "err": error.to_string(),
+                    },
+                );
+            }
         }
     }
 }
