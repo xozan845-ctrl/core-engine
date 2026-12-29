@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS analytics.comisiones (
   comision_cents           bigint NOT NULL,
   monto_vendedor_cents     bigint NOT NULL DEFAULT 0,
   monto_empresario_cents   bigint NOT NULL DEFAULT 0,
+  participacion_empresa_cents bigint NOT NULL DEFAULT 0,
   participacion_porcentaje integer,
   tipo                     text NOT NULL DEFAULT 'comision',
   creado_en                timestamptz NOT NULL DEFAULT NOW(),
@@ -52,6 +53,8 @@ ALTER TABLE analytics.hechos_venta
   ADD COLUMN IF NOT EXISTS tipo text NOT NULL DEFAULT 'venta';
 ALTER TABLE analytics.comisiones
   ADD COLUMN IF NOT EXISTS tipo text NOT NULL DEFAULT 'comision';
+ALTER TABLE analytics.comisiones
+  ADD COLUMN IF NOT EXISTS participacion_empresa_cents bigint NOT NULL DEFAULT 0;
 
 CREATE TABLE IF NOT EXISTS analytics.eventos_procesados (
   event_id     uuid PRIMARY KEY,

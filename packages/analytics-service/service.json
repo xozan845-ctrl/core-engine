@@ -42,7 +42,8 @@
         "order.completado",
         "devolucion.recibida",
         "devolucion.solicitada",
-        "comision.acreditada"
+        "comision.acreditada",
+        "venta.directa.acreditada"
       ]
     },
     "slo": {

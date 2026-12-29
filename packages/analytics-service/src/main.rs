@@ -75,7 +75,10 @@ async fn main() {
             },
             ColaConfig {
                 nombre: COLA_COMISIONES.to_string(),
-                routing_keys: vec!["comision.acreditada".to_string()],
+                routing_keys: vec![
+                    "comision.acreditada".to_string(),
+                    "venta.directa.acreditada".to_string(),
+                ],
             },
         ])
         .await

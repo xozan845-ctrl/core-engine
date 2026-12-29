@@ -97,6 +97,23 @@ pub async fn resumen_negocios(
 
     let mut __rls_tx_2 = db.transaccion().await.map_err(error_db)?;
 
+    let total_clientes_unicos: i64 = sqlx::query_scalar(
+        "SELECT COUNT(DISTINCT h.comprador_id)::bigint
+           FROM analytics.hechos_venta h
+          WHERE h.empresa_id = $1::uuid
+            AND h.comprador_id IS NOT NULL
+            AND ($2::uuid IS NULL OR h.negocio_id = $2::uuid)
+            AND ($3::timestamptz IS NULL OR h.orden_creada_en >= $3::timestamptz)
+            AND ($4::timestamptz IS NULL OR h.orden_creada_en <= $4::timestamptz)",
+    )
+    .bind(empresa_id)
+    .bind(negocio_id)
+    .bind(desde)
+    .bind(hasta)
+    .fetch_one(&mut *__rls_tx_2)
+    .await
+    .map_err(error_db)?;
+
     let evolucion = sqlx::query(
         "SELECT h.negocio_id,
                 TO_CHAR(h.orden_creada_en, 'YYYY-MM') AS periodo,
@@ -117,12 +134,42 @@ pub async fn resumen_negocios(
     .fetch_all(&mut *__rls_tx_2)
     .await
     .map_err(error_db)?;
+
+    let evolucion_total = sqlx::query(
+        "SELECT TO_CHAR(h.orden_creada_en, 'YYYY-MM') AS periodo,
+                COUNT(DISTINCT h.order_id)::bigint AS ordenes,
+                COALESCE(SUM(h.venta_cents), 0)::bigint AS ventas_cents
+           FROM analytics.hechos_venta h
+          WHERE h.empresa_id = $1::uuid
+            AND ($2::uuid IS NULL OR h.negocio_id = $2::uuid)
+            AND ($3::timestamptz IS NULL OR h.orden_creada_en >= $3::timestamptz)
+            AND ($4::timestamptz IS NULL OR h.orden_creada_en <= $4::timestamptz)
+          GROUP BY periodo
+          ORDER BY periodo",
+    )
+    .bind(empresa_id)
+    .bind(negocio_id)
+    .bind(desde)
+    .bind(hasta)
+    .fetch_all(&mut *__rls_tx_2)
+    .await
+    .map_err(error_db)?;
     __rls_tx_2.commit().await.map_err(error_db)?;
     let evolucion = evolucion
         .iter()
         .map(|fila| {
             Ok(json!({
                 "negocio_id": fila.try_get::<Option<uuid::Uuid>, _>("negocio_id").map_err(error_db)?,
+                "periodo": fila.try_get::<String, _>("periodo").map_err(error_db)?,
+                "ordenes": fila.try_get::<i64, _>("ordenes").map_err(error_db)?,
+                "ventas_cents": fila.try_get::<i64, _>("ventas_cents").map_err(error_db)?,
+            }))
+        })
+        .collect::<Result<Vec<_>, ApiError>>()?;
+    let evolucion_total = evolucion_total
+        .iter()
+        .map(|fila| {
+            Ok(json!({
                 "periodo": fila.try_get::<String, _>("periodo").map_err(error_db)?,
                 "ordenes": fila.try_get::<i64, _>("ordenes").map_err(error_db)?,
                 "ventas_cents": fila.try_get::<i64, _>("ventas_cents").map_err(error_db)?,
@@ -137,6 +184,7 @@ pub async fn resumen_negocios(
         "hasta": hasta,
         "totales": {
             "ordenes": total_ordenes,
+            "clientes_unicos": total_clientes_unicos,
             "ventas_cents": total_ventas,
             "comisiones_cents": total_comisiones,
             "margen_estimado_cents": total_ventas - total_comisiones,
@@ -144,6 +192,7 @@ pub async fn resumen_negocios(
         },
         "negocios": negocios,
         "evolucion": evolucion,
+        "evolucion_total": evolucion_total,
     }))
 }
 
@@ -178,6 +227,49 @@ pub fn resumen_csv(resumen: &Value) -> String {
         ));
     }
     salida
+}
+
+/// Resumen listo para el Inicio de empresa: comercial + clientes/retención.
+/// El ámbito es la empresa completa salvo que se indique `negocio_id`.
+pub async fn resumen_empresa_inicio(
+    db: &Db,
+    empresa_id: &str,
+    negocio_id: Option<&str>,
+    desde: Option<&str>,
+    hasta: Option<&str>,
+) -> Result<Value, ApiError> {
+    let comercial = resumen_negocios(db, empresa_id, negocio_id, desde, hasta).await?;
+    let cohortes = cohortes_negocios(db, empresa_id, negocio_id, None, None).await?;
+    let retencion = cohortes
+        .get("totales")
+        .cloned()
+        .unwrap_or_else(|| json!({"cohortes": 0, "clientes": 0, "retencion_mes_1_pct": 0.0}));
+    let cohortes_recientes: Vec<Value> = cohortes
+        .get("cohortes")
+        .and_then(Value::as_array)
+        .map(|lista| lista.iter().rev().take(6).cloned().collect())
+        .unwrap_or_default();
+    let totales = comercial
+        .get("totales")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    Ok(json!({
+        "empresa_id": empresa_id,
+        "negocio_id": negocio_id,
+        "desde": desde,
+        "hasta": hasta,
+        "actualizado_en": chrono::Utc::now().to_rfc3339(),
+        "comercial": {
+            "totales": totales,
+            "evolucion": comercial.get("evolucion_total").cloned().unwrap_or(json!([])),
+            "negocios": comercial.get("negocios").cloned().unwrap_or(json!([])),
+        },
+        "clientes": {
+            "totales": totales,
+            "retencion": retencion,
+            "cohortes": cohortes_recientes,
+        },
+    }))
 }
 
 /// Cohortes de clientes por mes de primera compra y retención posterior.

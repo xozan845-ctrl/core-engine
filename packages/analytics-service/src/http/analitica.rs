@@ -21,6 +21,7 @@ pub fn rutas() -> Router<AppState> {
         .route("/api/v2/analytics/negocios", get(negocios))
         .route("/api/v2/analytics/negocios/cohortes", get(cohortes))
         .route("/api/v2/analytics/empresa", get(empresa))
+        .route("/api/v2/analytics/empresa/inicio", get(empresa_inicio))
         .route("/api/v2/analytics/plataforma", get(plataforma))
         .route(
             "/api/v2/analytics/reportes",
@@ -71,7 +72,11 @@ async fn cohortes(
 ) -> Result<Response, ApiError> {
     let usuario = autorizar(&state, &headers, &ROLES_EMPRESA).await?;
     let empresa = empresa_de(&usuario, &params)?;
-    let negocio = negocio(&usuario, &params);
+    let negocio = if query(&params, "ambito") == Some("empresa") {
+        None
+    } else {
+        negocio(&usuario, &params)
+    };
     let desde = fecha(query(&params, "desde"))?;
     let hasta = fecha(query(&params, "hasta"))?;
     let resumen = crate::analitica::cohortes_negocios(
@@ -109,6 +114,40 @@ async fn empresa(
         return Ok(csv(crate::analitica::resumen_csv(&resumen)));
     }
     Ok(Json(resumen).into_response())
+}
+
+async fn empresa_inicio(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> Result<Json<Value>, ApiError> {
+    let usuario = autorizar(&state, &headers, &ROLES_EMPRESA).await?;
+    let empresa = empresa_de(&usuario, &params)?;
+    let negocio = match query(&params, "negocioId") {
+        Some(valor) => Some(validar_uuid_consulta(valor, "negocioId")?),
+        None => None,
+    };
+    let desde = fecha(query(&params, "desde"))?;
+    let hasta = fecha(query(&params, "hasta"))?;
+    let resumen = crate::analitica::resumen_empresa_inicio(
+        state.db()?,
+        &empresa,
+        negocio.as_deref(),
+        desde.as_deref(),
+        hasta.as_deref(),
+    )
+    .await?;
+    Ok(Json(resumen))
+}
+
+fn validar_uuid_consulta(valor: &str, campo: &str) -> Result<String, ApiError> {
+    let limpio = valor.trim();
+    if uuid::Uuid::parse_str(limpio).is_err() {
+        return Err(ApiError::validacion(json!([
+            {"campo": campo, "restricciones": ["isUuid"]}
+        ])));
+    }
+    Ok(limpio.to_string())
 }
 
 async fn plataforma(
