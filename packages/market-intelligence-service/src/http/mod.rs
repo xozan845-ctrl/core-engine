@@ -1,5 +1,6 @@
 //! Router HTTP y middlewares transversales (correlación → métricas → envelope).
 
+pub mod dead_letters;
 pub mod envelope;
 pub mod inteligencia;
 pub mod interno;
@@ -103,6 +104,7 @@ pub fn build_router(state: AppState) -> Router {
             "/internal/intelligence/tenant/purgar",
             post(interno::purgar_tenant),
         )
+        .merge(dead_letters::rutas())
         .fallback(no_encontrado)
         .with_state(state.clone());
     aplicar_capas(router, state)

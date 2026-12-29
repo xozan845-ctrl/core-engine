@@ -13,6 +13,7 @@ pub mod clients;
 pub mod config;
 pub mod consumidor;
 pub mod db;
+pub mod dead_letters;
 pub mod errors;
 pub mod favoritos;
 pub mod http;

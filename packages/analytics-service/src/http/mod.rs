@@ -4,6 +4,7 @@
 //! correlación (más externa) → métricas → envelope → handler.
 
 pub mod analitica;
+pub mod dead_letters;
 pub mod envelope;
 pub mod interno;
 
@@ -52,6 +53,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/docs-json", get(docs_json))
         .merge(analitica::rutas())
         .merge(interno::rutas())
+        .merge(dead_letters::rutas())
         .fallback(no_encontrado)
         .with_state(state.clone());
     aplicar_capas(router, state)
@@ -283,6 +285,7 @@ mod tests {
             metrics: Arc::new(Metrics::nueva(config.servicio.clone())),
             capacidades: Arc::new(CapsFijas(activa)),
             db: None,
+            rabbit: None,
             inicio: std::time::Instant::now(),
         }
     }

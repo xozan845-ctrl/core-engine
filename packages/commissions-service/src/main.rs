@@ -6,6 +6,7 @@ use commissions_service::clients::{Kpis, KpisHttp, Ordenes, OrdenesHttp};
 use commissions_service::comisiones::{Comisiones, ComisionesPort};
 use commissions_service::config::Config;
 use commissions_service::db::Db;
+use commissions_service::dead_letters::DeadLetters;
 use commissions_service::dispersion::Dispersion;
 use commissions_service::http::build_router;
 use commissions_service::liquidaciones::{Liquidaciones, LiquidacionesPort};
@@ -53,9 +54,13 @@ async fn main() {
         }
     };
 
-    let rabbit = Arc::new(Rabbit::nueva(
-        config.rabbitmq_url.as_deref().unwrap_or_default(),
-    ));
+    let metrics = Arc::new(Metrics::nueva(servicio.clone()));
+    let dead_letters = Arc::new(DeadLetters::nueva(Arc::clone(&db), Arc::clone(&metrics)));
+    let rabbit = Arc::new(
+        Rabbit::nueva(config.rabbitmq_url.as_deref().unwrap_or_default())
+            .con_metrics(Arc::clone(&metrics))
+            .con_parking(dead_letters.parking()),
+    );
     if let Err(error) = rabbit.conectar().await {
         eprintln!("No se pudo conectar a RabbitMQ: {error}");
         std::process::exit(1);
@@ -135,7 +140,6 @@ async fn main() {
     rabbit.iniciar_supervisor();
     rabbit.activar_reintento(Duration::from_secs(10));
 
-    let metrics = Arc::new(Metrics::nueva(servicio.clone()));
     let tarea_outbox = iniciar_outbox(
         outbox,
         Arc::clone(&db),
@@ -154,7 +158,8 @@ async fn main() {
         capacidades,
     )
     .con_db(Arc::clone(&db))
-    .con_dispersion(dispersion);
+    .con_dispersion(dispersion)
+    .con_rabbit(Arc::clone(&rabbit));
     let app = build_router(estado);
 
     let listener = match tokio::net::TcpListener::bind(("0.0.0.0", puerto)).await {

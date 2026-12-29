@@ -33,6 +33,7 @@ struct Inner {
     latencia: BTreeMap<Etiquetas, Histograma>,
     contadores: BTreeMap<String, u64>,
     gauges: BTreeMap<String, f64>,
+    histogramas: BTreeMap<String, Histograma>,
 }
 
 pub struct Metrics {
@@ -111,6 +112,29 @@ impl Metrics {
         inner.gauges.insert(nombre.to_string(), valor);
     }
 
+    /// Histograma de negocio en segundos (`core_engine_<subsistema>_<nombre>_seconds`).
+    pub fn observar_histograma(&self, nombre: &str, valor: f64) {
+        assert!(
+            nombre.starts_with("core_engine_")
+                && nombre.ends_with("_seconds")
+                && nombre.matches('_').count() >= 3,
+            "Métrica inválida: {nombre}. Usa core_engine_<subsistema>_<nombre>_seconds."
+        );
+        assert!(
+            valor.is_finite() && valor >= 0.0,
+            "Valor inválido para histograma {nombre}: {valor}"
+        );
+        let mut inner = self.inner.lock().expect("metricas");
+        let histograma = inner.histogramas.entry(nombre.to_string()).or_default();
+        for (indice, limite) in BUCKETS.iter().enumerate() {
+            if valor <= *limite {
+                histograma.buckets[indice] += 1;
+            }
+        }
+        histograma.suma += valor;
+        histograma.total += 1;
+    }
+
     pub fn salud(&self) -> MetricaSalud {
         MetricaSalud {
             servicio: self.servicio.clone(),
@@ -151,6 +175,10 @@ impl Metrics {
                 "# HELP {nombre} Gauge de negocio: {nombre}\n# TYPE {nombre} gauge\n{nombre} {valor}\n"
             ));
         }
+        salida.push_str(&histogramas_negocio_texto(
+            &inner.histogramas,
+            &self.servicio,
+        ));
         salida
     }
 }
@@ -212,6 +240,38 @@ fn histograma_texto(datos: &BTreeMap<Etiquetas, Histograma>, servicio: &str) -> 
         salida.push_str(&format!(
             "{NOMBRE}_count{{{}}} {}\n",
             etiquetas_texto(etiquetas, servicio, None),
+            histograma.total
+        ));
+    }
+    salida
+}
+
+fn histogramas_negocio_texto(datos: &BTreeMap<String, Histograma>, servicio: &str) -> String {
+    let mut salida = String::new();
+    for (nombre, histograma) in datos {
+        salida.push_str(&format!(
+            "# HELP {nombre} Histograma de negocio en segundos: {nombre}\n# TYPE {nombre} histogram\n"
+        ));
+        for (indice, limite) in BUCKETS.iter().enumerate() {
+            salida.push_str(&format!(
+                "{nombre}_bucket{{servicio=\"{}\",le=\"{limite}\"}} {}\n",
+                escapar(servicio),
+                histograma.buckets[indice]
+            ));
+        }
+        salida.push_str(&format!(
+            "{nombre}_bucket{{servicio=\"{}\",le=\"+Inf\"}} {}\n",
+            escapar(servicio),
+            histograma.total
+        ));
+        salida.push_str(&format!(
+            "{nombre}_sum{{servicio=\"{}\"}} {}\n",
+            escapar(servicio),
+            histograma.suma
+        ));
+        salida.push_str(&format!(
+            "{nombre}_count{{servicio=\"{}\"}} {}\n",
+            escapar(servicio),
             histograma.total
         ));
     }
@@ -334,6 +394,20 @@ mod tests {
         let texto = metrics.texto();
         assert!(texto.contains("core_engine_outbox_published_events_total 1"));
         assert!(texto.contains("core_engine_outbox_pending_events 3"));
+    }
+
+    #[test]
+    fn debe_exponer_histogramas_de_negocio() {
+        let metrics = Metrics::nueva("servicio-prueba");
+        metrics.observar_histograma("core_engine_outbox_publish_duration_seconds", 0.12);
+        let texto = metrics.texto();
+        assert!(texto.contains("core_engine_outbox_publish_duration_seconds_bucket{servicio=\"servicio-prueba\",le=\"0.2\"} 1"));
+        assert!(texto.contains(
+            "core_engine_outbox_publish_duration_seconds_sum{servicio=\"servicio-prueba\"} 0.12"
+        ));
+        assert!(texto.contains(
+            "core_engine_outbox_publish_duration_seconds_count{servicio=\"servicio-prueba\"} 1"
+        ));
     }
 
     #[test]

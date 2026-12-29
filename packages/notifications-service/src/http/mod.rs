@@ -19,6 +19,7 @@ use axum::{Json, Router};
 use std::time::Instant;
 use uuid::Uuid;
 
+mod dead_letters;
 mod webhooks;
 
 /// Documentos OpenAPI versionados (golden del contrato, R-C-7).
@@ -85,6 +86,7 @@ pub fn build_router(state: AppState) -> Router {
             post(exportar_tenant),
         )
         .route("/internal/notifications/tenant/purgar", post(purgar_tenant))
+        .merge(dead_letters::rutas())
         .fallback(no_encontrado)
         .with_state(state.clone());
     aplicar_capas(router, state)

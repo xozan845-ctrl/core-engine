@@ -3,6 +3,7 @@
 //! Capas en el mismo orden que los interceptores globales de Nest:
 //! correlación (más externa) → métricas → envelope → handler.
 
+pub mod dead_letters;
 pub mod envelope;
 pub mod interno;
 pub mod rutas;
@@ -119,6 +120,7 @@ pub fn build_router(state: AppState) -> Router {
             "/internal/commissions/tenant/purgar",
             post(interno::purgar_tenant),
         )
+        .merge(dead_letters::rutas())
         .fallback(no_encontrado)
         .with_state(state.clone());
     aplicar_capas(router, state)
