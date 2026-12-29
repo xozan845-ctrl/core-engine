@@ -96,6 +96,10 @@ pub struct ComandoCrear {
     /// Fecha calendario de la venta de empresa (`YYYY-MM-DD`).
     #[serde(skip)]
     pub fecha_venta: Option<String>,
+    /// Venta directa de empresa con cobro inmediato (POS): el pago manual se
+    /// registra confirmado y la orden avanza al confirmarse la reserva de stock.
+    #[serde(skip)]
+    pub pago_inmediato: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

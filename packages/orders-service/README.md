@@ -5,6 +5,12 @@ plataforma que usa **CQRS + Event Sourcing**. El historial append-only
 `orders.eventos` es la fuente de verdad; las proyecciones `orden_vista`,
 `orden_timeline` y `comisiones_vista` se mantienen por trigger para lectura.
 
+El resumen operativo de empresa para el Inicio vive en
+`GET /api/v2/orders/empresa/resumen?formato=inicio`: totales cobrados/creados,
+desglose por estado, serie diaria y clientes únicos, con ámbito empresa por
+defecto (ADR-0066). Las ventas directas con método inmediato registran el pago
+confirmado y avanzan al confirmarse la reserva de stock.
+
 Además del checkout, el servicio concentra: carrito, métodos y registros de
 pago, ciclo de vida configurable, entregas digitales, contratos con
 depósito/garantía, suscripciones recurrentes, salón (mesas/comandas) y la
