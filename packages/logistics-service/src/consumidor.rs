@@ -19,6 +19,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 const USUARIO_SERVICIO: &str = "00000000-0000-0000-0000-000000000000";
+pub const FIELD_PARADA_COMPLETADA: &str = "field.parada.completada";
 
 fn contexto(request_id: String, servicio: &str) -> ContextoCorrelacion {
     ContextoCorrelacion {
@@ -44,7 +45,10 @@ impl LogisticsConsumer {
 
     pub async fn manejar(&self, evento: Value) -> Result<(), ApiError> {
         let tipo = evento.get("tipo").and_then(Value::as_str).unwrap_or("");
-        if tipo != "payment.procesado" && tipo != "order.status.updated" {
+        if tipo != "payment.procesado"
+            && tipo != "order.status.updated"
+            && tipo != FIELD_PARADA_COMPLETADA
+        {
             return Ok(());
         }
         let event_id = evento
@@ -54,27 +58,40 @@ impl LogisticsConsumer {
             .ok_or_else(|| ApiError::dominio("EVENTO_INVALIDO", "El evento no tiene event_id."))?
             .to_string();
         let data = evento.get("data").cloned().unwrap_or(Value::Null);
-        let order_id = data
-            .get("order_id")
-            .and_then(Value::as_str)
-            .filter(|valor| !valor.is_empty())
-            .ok_or_else(|| ApiError::dominio("EVENTO_INVALIDO", "El evento no tiene order_id."))?
-            .to_string();
 
         enum Accion {
             Pago { order_id: String },
             Estado { order_id: String, estado: String },
+            Parada,
         }
 
         let accion = if tipo == "payment.procesado" {
+            let order_id = data
+                .get("order_id")
+                .and_then(Value::as_str)
+                .filter(|valor| !valor.is_empty())
+                .ok_or_else(|| {
+                    ApiError::dominio("EVENTO_INVALIDO", "El evento no tiene order_id.")
+                })?
+                .to_string();
             Accion::Pago { order_id }
-        } else {
+        } else if tipo == "order.status.updated" {
+            let order_id = data
+                .get("order_id")
+                .and_then(Value::as_str)
+                .filter(|valor| !valor.is_empty())
+                .ok_or_else(|| {
+                    ApiError::dominio("EVENTO_INVALIDO", "El evento no tiene order_id.")
+                })?
+                .to_string();
             let estado = data
                 .get("estado")
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_string();
             Accion::Estado { order_id, estado }
+        } else {
+            Accion::Parada
         };
 
         let mut tx = self.db.transaccion_servicio().await.map_err(error_db)?;
@@ -113,6 +130,9 @@ impl LogisticsConsumer {
                         .await?;
                 }
             }
+            Accion::Parada => {
+                self.parada_completada_en_tx(&mut tx, &data).await?;
+            }
         }
         tx.commit().await.map_err(error_db)?;
 
@@ -144,8 +164,94 @@ impl LogisticsConsumer {
                     );
                 }
             }
+            Accion::Parada => {}
         }
         Ok(())
+    }
+
+    async fn parada_completada_en_tx(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        data: &Value,
+    ) -> Result<Option<Envio>, ApiError> {
+        let Some(envio_id) = data
+            .get("envio_id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|valor| !valor.is_empty())
+        else {
+            crate::logs::warn(
+                "envios",
+                crate::campos! {
+                    "msg": "Parada completada sin envio vinculado; se ignora",
+                },
+            );
+            return Ok(None);
+        };
+        let empresa_id = data
+            .get("empresa_id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|valor| !valor.is_empty())
+            .ok_or_else(|| {
+                ApiError::dominio(
+                    "EVENTO_INVALIDO",
+                    "La parada completada no tiene empresa_id.",
+                )
+            })?;
+        let receptor = data
+            .get("receptor")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|valor| !valor.is_empty())
+            .unwrap_or("Receptor en ruta");
+        let foto = data
+            .get("pod_foto_objeto_id")
+            .and_then(Value::as_str)
+            .filter(|valor| !valor.is_empty());
+        let firma = data
+            .get("pod_firma_objeto_id")
+            .and_then(Value::as_str)
+            .filter(|valor| !valor.is_empty());
+        let notas = data.get("pod_notas").and_then(Value::as_str);
+        match self
+            .envios
+            .entregar_por_parada_en_tx(
+                tx,
+                envio_id,
+                empresa_id,
+                receptor,
+                foto,
+                firma,
+                notas,
+                Some(USUARIO_SERVICIO),
+            )
+            .await?
+        {
+            Some(envio) => {
+                crate::logs::info(
+                    "envios",
+                    crate::campos! {
+                        "msg": "Envio entregado por parada completada en campo",
+                        "envio_id": envio.id,
+                        "guia": envio.guia,
+                        "empresa_id": envio.empresa_id,
+                    },
+                );
+                Ok(Some(envio))
+            }
+            None => {
+                crate::logs::warn(
+                    "envios",
+                    crate::campos! {
+                        "msg": "Parada completada sin envio entregable (ya finalizado, ajeno o sin flota)",
+                        "envio_id": envio_id,
+                        "empresa_id": empresa_id,
+                    },
+                );
+                Ok(None)
+            }
+        }
     }
 
     /// RF-07: notificaciones por correo/push (simuladas con logs estructurados).
