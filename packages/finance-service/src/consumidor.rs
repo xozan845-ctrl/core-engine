@@ -60,9 +60,6 @@ impl Consumidor {
             .and_then(Value::as_str)
             .ok_or_else(|| "evento sin event_id".to_string())?
             .to_string();
-        if self.ya_procesado(&event_id).await? {
-            return Ok(());
-        }
         match tipo {
             ORDER_CREATED => self.checkout(evento, &event_id).await?,
             PAYMENT_PROCESADO => self.pago(evento, &event_id).await?,
@@ -76,38 +73,19 @@ impl Consumidor {
         Ok(())
     }
 
-    async fn ya_procesado(&self, event_id: &str) -> Result<bool, String> {
-        let uuid = uuid::Uuid::parse_str(event_id).map_err(|_| "event_id invalido".to_string())?;
-        let mut __rls_tx_1 = self
-            .db
-            .transaccion_servicio()
-            .await
-            .map_err(|error| error.to_string())?;
-
-        let fila: Option<uuid::Uuid> = sqlx::query_scalar(
-            "SELECT event_id FROM finance.eventos_procesados WHERE event_id = $1",
-        )
-        .bind(uuid)
-        .fetch_optional(&mut *__rls_tx_1)
-        .await
-        .map_err(|error| error.to_string())?;
-        __rls_tx_1
-            .commit()
-            .await
-            .map_err(|error| error.to_string())?;
-        Ok(fila.is_some())
-    }
-
     async fn checkout(&self, _evento: &Value, event_id: &str) -> Result<(), String> {
         let mut tx = self
             .db
             .transaccion_servicio()
             .await
             .map_err(|e| e.to_string())?;
+        if !reclamar(&mut tx, event_id, ORDER_CREATED).await? {
+            tx.commit().await.map_err(|e| e.to_string())?;
+            return Ok(());
+        }
         Metricas::sumar_metrica(&mut tx, "checkouts_completados", 0, 1)
             .await
             .map_err(|e| e.mensaje)?;
-        marcar(&mut tx, event_id, ORDER_CREATED).await?;
         tx.commit().await.map_err(|e| e.to_string())?;
         logs::info(
             "finance.pedidos",
@@ -137,6 +115,10 @@ impl Consumidor {
             .transaccion_servicio()
             .await
             .map_err(|e| e.to_string())?;
+        if !reclamar(&mut tx, event_id, PAYMENT_PROCESADO).await? {
+            tx.commit().await.map_err(|e| e.to_string())?;
+            return Ok(());
+        }
         self.contabilidad
             .registrar_en_transaccion(
                 &mut tx,
@@ -175,7 +157,6 @@ impl Consumidor {
         Metricas::sumar_metrica(&mut tx, "gmv", monto, 0)
             .await
             .map_err(|e| e.mensaje)?;
-        marcar(&mut tx, event_id, PAYMENT_PROCESADO).await?;
         tx.commit().await.map_err(|e| e.to_string())?;
         logs::info(
             "finance.pedidos",
@@ -282,6 +263,10 @@ impl Consumidor {
             .transaccion_servicio()
             .await
             .map_err(|e| e.to_string())?;
+        if !reclamar(&mut tx, event_id, COMISION_ACREDITADA).await? {
+            tx.commit().await.map_err(|e| e.to_string())?;
+            return Ok(());
+        }
         let nueva = if let Some(empresa_id) = empresa_id {
             sqlx::query_scalar::<_, i32>(
                 "INSERT INTO finance.ventas_lineas
@@ -347,7 +332,6 @@ impl Consumidor {
             .await
             .map_err(|e| e.mensaje)?;
         }
-        marcar(&mut tx, event_id, COMISION_ACREDITADA).await?;
         tx.commit().await.map_err(|e| e.to_string())?;
         logs::info(
             "finance.pedidos",
@@ -397,6 +381,10 @@ impl Consumidor {
             .transaccion_servicio()
             .await
             .map_err(|e| e.to_string())?;
+        if !reclamar(&mut tx, event_id, VENTA_DIRECTA_ACREDITADA).await? {
+            tx.commit().await.map_err(|e| e.to_string())?;
+            return Ok(());
+        }
         let nueva = sqlx::query_scalar::<_, i32>(
             "INSERT INTO finance.ventas_lineas
                (order_id, linea_clave, empresa_id, negocio_id, directa, base_cents,
@@ -458,7 +446,6 @@ impl Consumidor {
                 .await
                 .map_err(|e| e.mensaje)?;
         }
-        marcar(&mut tx, event_id, VENTA_DIRECTA_ACREDITADA).await?;
         tx.commit().await.map_err(|e| e.to_string())?;
         logs::info(
             "finance.pedidos",
@@ -492,6 +479,10 @@ impl Consumidor {
             .transaccion_servicio()
             .await
             .map_err(|e| e.to_string())?;
+        if !reclamar(&mut tx, event_id, DEVOLUCION_SOLICITADA).await? {
+            tx.commit().await.map_err(|e| e.to_string())?;
+            return Ok(());
+        }
         let tiene_subledger = crate::reversos::tiene_subledger(&mut tx, order_id).await?;
         let mut detalles = crate::reversos::reverso_realizacion(&mut tx, order_id, None).await?;
         if detalles.is_empty() && !tiene_subledger {
@@ -523,7 +514,6 @@ impl Consumidor {
         Metricas::sumar_metrica(&mut tx, "devoluciones", 0, 1)
             .await
             .map_err(|e| e.mensaje)?;
-        marcar(&mut tx, event_id, DEVOLUCION_SOLICITADA).await?;
         tx.commit().await.map_err(|e| e.to_string())?;
         logs::info(
             "finance.pedidos",
@@ -566,6 +556,10 @@ impl Consumidor {
             .transaccion_servicio()
             .await
             .map_err(|e| e.to_string())?;
+        if !reclamar(&mut tx, event_id, DEVOLUCION_RECIBIDA).await? {
+            tx.commit().await.map_err(|e| e.to_string())?;
+            return Ok(());
+        }
         let tiene_subledger = crate::reversos::tiene_subledger(&mut tx, order_id).await?;
         let mut detalles =
             crate::reversos::reverso_realizacion(&mut tx, order_id, Some(&cantidades)).await?;
@@ -595,7 +589,6 @@ impl Consumidor {
                 .await
                 .map_err(|e| e.mensaje)?;
         }
-        marcar(&mut tx, event_id, DEVOLUCION_RECIBIDA).await?;
         tx.commit().await.map_err(|e| e.to_string())?;
         logs::info(
             "finance.pedidos",
@@ -634,6 +627,10 @@ impl Consumidor {
             .transaccion_servicio()
             .await
             .map_err(|e| e.to_string())?;
+        if !reclamar(&mut tx, event_id, DEVOLUCION_REEMBOLSADA).await? {
+            tx.commit().await.map_err(|e| e.to_string())?;
+            return Ok(());
+        }
 
         let insertado: Option<i32> = sqlx::query_scalar(
             "INSERT INTO finance.devoluciones_reembolsadas
@@ -715,7 +712,6 @@ impl Consumidor {
             .await
             .map_err(|e| e.to_string())?;
         }
-        marcar(&mut tx, event_id, DEVOLUCION_REEMBOLSADA).await?;
         tx.commit().await.map_err(|e| e.to_string())?;
         logs::info(
             "finance.pedidos",
@@ -729,22 +725,28 @@ impl Consumidor {
     }
 }
 
-async fn marcar(
+/// Reclama el `event_id` como primera escritura de la transacción del efecto
+/// (R-DI-4). Devuelve `false` si ya existía: el llamador confirma sin aplicar
+/// asientos/métricas. El `ON CONFLICT DO NOTHING RETURNING` serializa entregas
+/// concurrentes del mismo evento hasta el commit/rollback.
+async fn reclamar(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     event_id: &str,
     tipo: &str,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let uuid = uuid::Uuid::parse_str(event_id).map_err(|_| "event_id invalido".to_string())?;
-    sqlx::query(
+    let insertado: Option<uuid::Uuid> = sqlx::query_scalar(
         "INSERT INTO finance.eventos_procesados (event_id, tipo, procesado_en)
-         VALUES ($1, $2, NOW()) ON CONFLICT (event_id) DO NOTHING",
+         VALUES ($1, $2, NOW())
+         ON CONFLICT (event_id) DO NOTHING
+         RETURNING event_id",
     )
     .bind(uuid)
     .bind(tipo)
-    .execute(&mut **tx)
+    .fetch_optional(&mut **tx)
     .await
     .map_err(|error| error_db(error).mensaje)?;
-    Ok(())
+    Ok(insertado.is_some())
 }
 
 /// Handler compatible con `Rabbit::consumir`.
