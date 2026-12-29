@@ -282,6 +282,7 @@ export const APP_ENV_ALLOWLIST = {
     'SERVICIO',
     'PORT',
     'OUTBOX_TABLA',
+    'RABBITMQ_URL',
     'IDENTITY_SERVICE_URL',
     'INTERNAL_REQUEST_TIMEOUT_MS',
   ],
