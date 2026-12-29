@@ -458,9 +458,9 @@
             "nullable": true
           },
           "parte_id": {
-            "type": "object",
-            "description": "Referencia universal opcional del destinatario",
+            "type": "string",
             "format": "uuid",
+            "description": "Referencia universal opcional del destinatario",
             "nullable": true
           },
           "proveedor_tipo": {
@@ -472,7 +472,7 @@
             "nullable": true
           },
           "proveedor_tenant_id": {
-            "type": "object",
+            "type": "string",
             "format": "uuid",
             "nullable": true
           },
@@ -490,6 +490,34 @@
             "type": "string",
             "description": "Monto del envío en córdobas con dos decimales",
             "example": "1150.00"
+          },
+          "pod_receptor": {
+            "type": "string",
+            "description": "Nombre del receptor que recibió el envío",
+            "nullable": true
+          },
+          "pod_notas": {
+            "type": "string",
+            "description": "Notas de la prueba de entrega",
+            "nullable": true
+          },
+          "pod_foto_objeto_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Objeto de storage con la foto de evidencia",
+            "nullable": true
+          },
+          "pod_firma_objeto_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Objeto de storage con la firma de evidencia",
+            "nullable": true
+          },
+          "pod_capturado_en": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Fecha de captura de la prueba de entrega (ISO 8601 UTC)",
+            "nullable": true
           }
         },
         "required": [
@@ -534,9 +562,9 @@
             "nullable": true
           },
           "parte_id": {
-            "type": "object",
-            "description": "Referencia universal opcional del destinatario",
+            "type": "string",
             "format": "uuid",
+            "description": "Referencia universal opcional del destinatario",
             "nullable": true
           },
           "proveedor_tipo": {
@@ -548,7 +576,7 @@
             "nullable": true
           },
           "proveedor_tenant_id": {
-            "type": "object",
+            "type": "string",
             "format": "uuid",
             "nullable": true
           },
@@ -561,6 +589,38 @@
             "type": "string",
             "description": "Fecha de creación (ISO 8601 UTC)",
             "format": "date-time"
+          },
+          "pod_receptor": {
+            "type": "string",
+            "description": "Nombre del receptor que recibió el envío",
+            "nullable": true
+          },
+          "pod_notas": {
+            "type": "string",
+            "description": "Notas de la prueba de entrega",
+            "nullable": true
+          },
+          "pod_foto_objeto_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Objeto de storage con la foto de evidencia",
+            "nullable": true
+          },
+          "pod_firma_objeto_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Objeto de storage con la firma de evidencia",
+            "nullable": true
+          },
+          "pod_capturado_en": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Fecha de captura de la prueba de entrega (ISO 8601 UTC)",
+            "nullable": true
+          },
+          "monto_cents": {
+            "type": "integer",
+            "description": "Monto del envío en centavos"
           }
         },
         "required": [
