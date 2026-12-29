@@ -580,6 +580,35 @@ impl Personal {
         Ok(json!({ "ok": true, "id": puesto_id }))
     }
 
+    pub async fn listar_permisos(
+        &self,
+        actor: &UsuarioContexto,
+        empresa_id: &str,
+    ) -> Result<Vec<Value>, ApiError> {
+        let contexto = self.contexto(actor, empresa_id).await?;
+        Self::exigir_lectura(&contexto)?;
+        let mut tx = self.db.transaccion().await.map_err(interno)?;
+        let filas = sqlx::query(
+            "SELECT jsonb_build_object(
+                      'codigo', codigo,
+                      'modulo', modulo,
+                      'nombre', nombre,
+                      'descripcion', descripcion
+                    ) AS datos
+               FROM identity.permisos
+              WHERE activo = true
+              ORDER BY modulo, codigo",
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(interno)?;
+        tx.commit().await.map_err(interno)?;
+        filas
+            .iter()
+            .map(|fila| fila.try_get("datos").map_err(interno))
+            .collect()
+    }
+
     pub async fn listar_puestos(
         &self,
         actor: &UsuarioContexto,
