@@ -14,7 +14,7 @@ regenera con `npm run architecture:report`; CI falla si está desactualizado.
 | [identity-service](../../packages/identity-service/README.md) | identity | core | 3001 | identity | — | dev, stage, prod | 0 | 0 | core-platform | production |
 | [inventory-service](../../packages/inventory-service/README.md) | inventory | transactional | 3013 | inventory | inventario_stock, inventario_lotes | dev, stage, prod | 4 | 3 | core-platform | production |
 | [item-service](../../packages/item-service/README.md) | item | core | 3015 | item | catalogo_items | dev, stage, prod | 0 | 0 | core-platform | production |
-| [logistics-service](../../packages/logistics-service/README.md) | logistics | transactional | 3005 | logistics | logistica_rutas, logistica_pod | dev, stage, prod | 2 | 2 | core-platform | production |
+| [logistics-service](../../packages/logistics-service/README.md) | logistics | transactional | 3005 | logistics | fulfillment_delivery, logistica_rutas, logistica_pod | dev, stage, prod | 2 | 2 | core-platform | production |
 | [market-intelligence-service](../../packages/market-intelligence-service/README.md) | intelligence | olap | 3009 | intelligence | inteligencia_mercado | dev, stage, prod | 0 | 3 | core-platform | production |
 | [notifications-service](../../packages/notifications-service/README.md) | notifications | consumer | 3012 | notifications | — | dev, stage, prod | 0 | 7 | core-platform | production |
 | [orders-service](../../packages/orders-service/README.md) | orders | transactional | 3004 | orders | orders, fidelizacion, mesas, sala, suscripciones, contratos, cotizaciones, pagos | dev, stage, prod | 7 | 3 | core-platform | production |

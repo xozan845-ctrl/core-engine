@@ -24,9 +24,9 @@ También expone las transiciones logísticas de la orden
 | Puerto | `3005` (`PORT`) |
 | Esquema | `logistics` (lee `identity.negocios` en asignaciones) |
 | Outbox | `logistics.outbox` |
-| Capacidades | `fulfillment_delivery`, `logistica_rutas` |
+| Capacidades | `fulfillment_delivery`, `logistica_rutas`, `logistica_pod` |
 | Consume | `payment.procesado`, `order.status.updated` (cola `logistics.pagos`) |
-| Publica | `shipment.started`, `order.completado`, `devolucion.solicitada` |
+| Publica | `shipment.started`, `order.completado` |
 | Dependencias | `orders` (consulta/transición), `identity` (capacidades) |
 | Tenants especiales | `PLATFORM_LOGISTICS_TENANT_ID` (flota de plataforma) |
 | Expuesto al host | No |
@@ -68,7 +68,7 @@ También expone las transiciones logísticas de la orden
 
 | Tabla | Contenido |
 |---|---|
-| `logistics.envios` | `guia`, `order_id`, `empresa_id`, `negocio_id`, `parte_id`, `proveedor_tipo`, `proveedor_tenant_id`, `monto_cents`, `estado` |
+| `logistics.envios` | `guia`, `order_id`, `empresa_id`, `negocio_id`, `parte_id`, `proveedor_tipo`, `proveedor_tenant_id`, `monto_cents`, `estado`, evidencia POD (`pod_receptor`, `pod_notas`, `pod_foto_objeto_id`, `pod_firma_objeto_id`, `pod_capturado_en`) |
 | `logistics.asignaciones_envio` | Historial: proveedor anterior/nuevo, tenant, origen (`automatica`/`empresario`), actor |
 | `logistics.eventos_procesados` | Idempotencia de eventos |
 | `logistics.outbox` | Eventos pendientes |
@@ -125,8 +125,7 @@ payment.procesado
   → outbox: shipment.started
 
 order.status.updated
-  ├─ entregada → outbox: order.completado (comisiones devengan)
-  └─ devuelta  → outbox: devolucion.solicitada
+  └─ entregada → outbox: order.completado (comisiones devengan)
 
 PATCH /envios/{id}/estado
   → actualizar envío
@@ -153,9 +152,11 @@ hasta que todas lo estén.
 | PATCH/DELETE | `/api/v2/logistica/zonas/{id}` | admin/empresario (edición/borrado lógico) |
 | POST | `/api/v2/empresarios/me/envios/{id}/asignacion` | empresario (modo híbrido) |
 | PATCH | `/api/v2/envios/{id}/estado` | flota activa (según `proveedor_tenant_id`) |
+| POST | `/api/v2/envios/{id}/prueba-entrega` | flota activa (evidencia POD: receptor y foto/firma) |
 
 La capacidad `fulfillment_delivery` se exige al crear/preparar envíos; el modo
-propio exige `logistica_rutas`.
+propio exige `logistica_rutas`; `logistica_pod` exige la prueba de entrega antes
+de marcar `entregada`.
 
 ---
 
@@ -166,7 +167,7 @@ propio exige `logistica_rutas`.
 | Evento | Efecto |
 |---|---|
 | `payment.procesado` | Prepara guía(s) y emite `shipment.started` |
-| `order.status.updated` | Si `entregada` → `order.completado`; si `devuelta` → `devolucion.solicitada` |
+| `order.status.updated` | Si `entregada` → `order.completado` |
 
 Idempotencia por `event_id` en `logistics.eventos_procesados`.
 
@@ -176,10 +177,11 @@ Idempotencia por `event_id` en `logistics.eventos_procesados`.
 |---|---|
 | `shipment.started` | notifications, intelligence |
 | `order.completado` | commissions, analytics, notifications |
-| `devolucion.solicitada` | inventory, finance, commissions, notifications |
 
 > `order.completado` se emite desde logística porque es el punto donde la
 > entrega física se confirma; es el disparador real de la comisión (RN-04/07).
+> `devolucion.solicitada` pertenece a `orders-service` (dueño único, R-MS-14):
+> logistics no la duplica al consumir `order.status.updated`.
 
 ---
 
