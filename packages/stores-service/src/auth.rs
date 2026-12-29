@@ -39,7 +39,6 @@ pub struct UsuarioContexto {
     pub nombre: Option<String>,
     pub tenant_id: Option<String>,
     pub personal_id: Option<String>,
-    pub participacion_porcentaje: Option<i64>,
     pub rol_empresa_id: Option<String>,
     pub negocio_id: Option<String>,
     pub permisos: Vec<String>,
@@ -68,8 +67,6 @@ impl UsuarioContexto {
             nombre: leer("x-user-nombre"),
             tenant_id: leer(TENANT_HEADER),
             personal_id: leer("x-user-personal"),
-            participacion_porcentaje: leer("x-user-participacion")
-                .and_then(|valor| valor.parse().ok()),
             rol_empresa_id: leer("x-user-rol-empresa"),
             negocio_id: leer("x-negocio"),
             permisos: leer("x-user-permisos")
@@ -536,14 +533,12 @@ mod tests {
             ("x-user-email", "ana@test.dev"),
             ("x-user-rol", "vendedor"),
             ("x-tenant", "t-1"),
-            ("x-user-participacion", "40"),
             ("x-user-rol-empresa", "r-1"),
         ]))
         .expect("contexto");
         assert_eq!(usuario.user_id, "u-1");
         assert_eq!(usuario.rol, "vendedor");
         assert_eq!(usuario.tenant_id.as_deref(), Some("t-1"));
-        assert_eq!(usuario.participacion_porcentaje, Some(40));
     }
 
     #[test]

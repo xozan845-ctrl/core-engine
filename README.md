@@ -622,8 +622,8 @@ pública**: `scripts/tools/swagger-aggregate.mjs` fusiona
 npm run swagger:export   # regenera docs/openapi/<servicio>/{public,internal} + los dos agregados de docs/api/
 ```
 
-Cobertura actual: **611/611 operaciones documentadas** en los 14 servicios con
-contrato versionado: **532 públicas** (390 rutas) y **79 internas** (todas con
+Cobertura actual: **640/640 operaciones documentadas** en los 14 servicios con
+contrato versionado: **534 públicas** (391 rutas) y **106 internas** (todas con
 `x-internal-key` y schema de respuesta). Los agregados se generan desde
 `docs/openapi/<servicio>/` y el gate G-8 verifica que no queden desactualizados.
 

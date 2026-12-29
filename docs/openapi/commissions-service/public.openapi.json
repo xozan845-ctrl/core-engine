@@ -791,8 +791,8 @@
           },
           "comisiones_pendientes": {
             "type": "string",
-            "description": "Comisiones pendientes en córdobas",
-            "example": "126.00"
+            "description": "Monto pendiente para la empresa en córdobas (precio base + participación)",
+            "example": "1010.50"
           },
           "liquidaciones": {
             "description": "Liquidaciones de la empresa",
@@ -827,7 +827,7 @@
           "comisiones_pendientes": {
             "type": "string",
             "description": "Comisiones pendientes en córdobas",
-            "example": "138.00"
+            "example": "121.50"
           },
           "liquidaciones": {
             "description": "Liquidaciones del vendedor",
@@ -870,7 +870,7 @@
           "monto_cents": {
             "type": "number",
             "description": "Monto liquidado en centavos",
-            "example": 13800
+            "example": 12150
           },
           "estado": {
             "type": "string",
@@ -889,7 +889,7 @@
           "monto": {
             "type": "string",
             "description": "Monto liquidado en córdobas con dos decimales",
-            "example": "138.00"
+            "example": "121.50"
           }
         },
         "required": [
@@ -1045,7 +1045,7 @@
           "monto_cents": {
             "type": "number",
             "description": "Monto liquidado en centavos",
-            "example": 13800
+            "example": 12150
           },
           "estado": {
             "type": "string",
@@ -1191,13 +1191,18 @@
           },
           "comision": {
             "type": "string",
-            "description": "Comisión total en córdobas con dos decimales",
-            "example": "138.00"
+            "description": "Comisión de plataforma (12 % del margen de reventa) en córdobas con dos decimales",
+            "example": "18.00"
           },
           "monto_empresario": {
             "type": "string",
-            "description": "Monto neto para la empresa",
-            "example": "126.00"
+            "description": "Precio base más participación empresarial, en córdobas con dos decimales",
+            "example": "1000.00"
+          },
+          "participacion_empresa": {
+            "type": "string",
+            "description": "Participación empresarial del margen de reventa en córdobas con dos decimales",
+            "example": "10.50"
           },
           "estado": {
             "type": "string",
@@ -1215,6 +1220,7 @@
           "venta",
           "comision",
           "monto_empresario",
+          "participacion_empresa",
           "estado",
           "fecha"
         ]
@@ -1234,13 +1240,13 @@
           },
           "comision": {
             "type": "string",
-            "description": "Comisión en córdobas con dos decimales",
-            "example": "138.00"
+            "description": "Comisión de plataforma (12 % del margen de reventa) en córdobas con dos decimales",
+            "example": "18.00"
           },
           "monto_vendedor": {
             "type": "string",
             "description": "Monto neto para el vendedor",
-            "example": "1012.00"
+            "example": "121.50"
           },
           "estado": {
             "type": "string",

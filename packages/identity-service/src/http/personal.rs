@@ -42,11 +42,6 @@ const ASIGNACION: &[ReglaCampo] = &[
     campo("tienda_id", false, &[Regla::Uuid]),
     campo("puesto_id", false, &[Regla::Uuid]),
     campo("negocio_id", false, &[Regla::Uuid]),
-    campo(
-        "participacion_porcentaje",
-        false,
-        &[Regla::Entero, Regla::Min(0.0), Regla::Max(100.0)],
-    ),
     campo("metadata", false, &[Regla::Objeto]),
 ];
 
@@ -54,11 +49,6 @@ const ASIGNACION_ACTUALIZAR: &[ReglaCampo] = &[
     campo("rol_empresa_id", false, &[Regla::Uuid]),
     campo("tienda_id", false, &[Regla::Uuid]),
     campo("puesto_id", false, &[Regla::Uuid]),
-    campo(
-        "participacion_porcentaje",
-        false,
-        &[Regla::Entero, Regla::Min(0.0), Regla::Max(100.0)],
-    ),
     campo(
         "estado",
         false,
@@ -75,11 +65,6 @@ const INVITACION: &[ReglaCampo] = &[
     campo("tienda_id", false, &[Regla::Uuid]),
     campo("puesto_id", false, &[Regla::Uuid]),
     campo("negocio_id", false, &[Regla::Uuid]),
-    campo(
-        "participacion_porcentaje",
-        false,
-        &[Regla::Entero, Regla::Min(0.0), Regla::Max(100.0)],
-    ),
     campo("metadata", false, &[Regla::Objeto]),
 ];
 
@@ -89,11 +74,6 @@ const INVITACION_ACTUALIZAR: &[ReglaCampo] = &[
     campo("rol_empresa_id", false, &[Regla::Uuid]),
     campo("tienda_id", false, &[Regla::Uuid]),
     campo("puesto_id", false, &[Regla::Uuid]),
-    campo(
-        "participacion_porcentaje",
-        false,
-        &[Regla::Entero, Regla::Min(0.0), Regla::Max(100.0)],
-    ),
 ];
 
 const ROL_ACTUALIZAR: &[ReglaCampo] = &[
@@ -360,7 +340,6 @@ pub async fn asignar(
                     .get("negocio_id")
                     .and_then(Value::as_str)
                     .map(str::to_string),
-                participacion_porcentaje: dto.get("participacion_porcentaje").and_then(entero_i32),
                 metadata: dto.get("metadata").cloned(),
             },
         )
@@ -401,7 +380,6 @@ pub async fn actualizar_asignacion(
                 rol_empresa_id: opcional_texto(&dto, "rol_empresa_id"),
                 tienda_id: opcional_uuid_anulable(&dto, "tienda_id"),
                 puesto_id: opcional_uuid_anulable(&dto, "puesto_id"),
-                participacion_porcentaje: opcional_i32_anulable(&dto, "participacion_porcentaje"),
                 estado: opcional_texto(&dto, "estado"),
             },
         )
@@ -491,7 +469,6 @@ pub async fn crear_invitacion(
                     .get("negocio_id")
                     .and_then(Value::as_str)
                     .map(str::to_string),
-                participacion_porcentaje: dto.get("participacion_porcentaje").and_then(entero_i32),
                 metadata: dto.get("metadata").cloned(),
             },
         )
@@ -548,7 +525,6 @@ pub async fn actualizar_invitacion(
                 rol_empresa_id: opcional_texto(&dto, "rol_empresa_id"),
                 tienda_id: opcional_uuid_anulable(&dto, "tienda_id"),
                 puesto_id: opcional_uuid_anulable(&dto, "puesto_id"),
-                participacion_porcentaje: opcional_i32_anulable(&dto, "participacion_porcentaje"),
             },
         )
         .await?;
@@ -612,10 +588,6 @@ fn texto(valor: &Value, clave: &str) -> String {
         .to_string()
 }
 
-fn entero_i32(valor: &Value) -> Option<i32> {
-    valor.as_i64().and_then(|numero| i32::try_from(numero).ok())
-}
-
 fn opcional_texto(dto: &Value, clave: &str) -> Option<String> {
     dto.get(clave)
         .filter(|valor| !valor.is_null())
@@ -646,16 +618,6 @@ fn opcional_uuid_anulable(dto: &Value, clave: &str) -> Option<Option<String>> {
             None
         } else {
             valor.as_str().map(str::to_string)
-        }
-    })
-}
-
-fn opcional_i32_anulable(dto: &Value, clave: &str) -> Option<Option<i32>> {
-    dto.get(clave).map(|valor| {
-        if valor.is_null() {
-            None
-        } else {
-            entero_i32(valor)
         }
     })
 }

@@ -177,16 +177,22 @@ impl PedidosConsumer {
                 ventas_directas += 1;
                 continue;
             }
-            let (Some(vendedor_id), Some(tienda_id), Some(participacion)) = (
-                item.vendedor_id.clone(),
-                item.tienda_id.clone(),
-                item.participacion_porcentaje,
-            ) else {
+            let (Some(vendedor_id), Some(tienda_id)) =
+                (item.vendedor_id.clone(), item.tienda_id.clone())
+            else {
                 return Err(ApiError::interno_mensaje(format!(
-                    "La línea comisionable {} no tiene vendedor/tienda/participación.",
+                    "La línea comisionable {} no tiene vendedor/tienda.",
                     item.oferta_id
                 )));
             };
+            let base_cents = item
+                .precio_base_unitario_cents
+                .max(0)
+                .checked_mul(item.cantidad)
+                .ok_or_else(|| ApiError::interno_mensaje("La línea desborda el monto."))?
+                .max(0);
+            let participacion_empresa_porcentaje =
+                porcentaje_participacion_empresa_desde_bps(item.participacion_empresa_bps);
             let comision = self
                 .comisiones
                 .acreditar_linea_con_participacion(
@@ -199,7 +205,8 @@ impl PedidosConsumer {
                         tienda_id: tienda_id.clone(),
                         vendedor_id: vendedor_id.clone(),
                         venta_cents,
-                        participacion,
+                        base_cents,
+                        participacion_empresa_porcentaje,
                         cantidad: item.cantidad,
                     },
                     item.participacion_empresa_cents,
@@ -219,11 +226,11 @@ impl PedidosConsumer {
                 "monto_vendedor_cents": comision.monto_vendedor_cents,
                 "monto_empresario_cents": comision.monto_empresario_cents.unwrap_or(0),
                 "participacion_empresa_cents": comision.participacion_empresa_cents,
+                "participacion_empresa_porcentaje": comision.participacion_empresa_porcentaje,
                 "vendedor_id": vendedor_id,
                 "empresa_id": empresa_id,
                 "negocio_id": comision.negocio_id,
                 "tienda_id": tienda_id,
-                "participacion_porcentaje": participacion,
             });
             self.outbox
                 .insertar_en_transaccion(&mut tx, COMISION_ACREDITADA, payload)
@@ -362,6 +369,12 @@ fn entero_opcional(objeto: &Value, clave: &str) -> i64 {
     objeto.get(clave).and_then(Value::as_i64).unwrap_or(0)
 }
 
+/// Convierte la participación congelada en la orden (bps) al porcentaje entero
+/// que se persiste en la comisión. Fuera de 700–3500 bps (7–35 %) se omite.
+fn porcentaje_participacion_empresa_desde_bps(bps: i64) -> Option<i64> {
+    (700..=3_500).contains(&bps).then_some(bps / 100)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -389,5 +402,17 @@ mod tests {
         let data = json!({ "order_id": 5 });
         assert!(campo(&data, "order_id").is_err());
         assert!(entero(&data, "monto_cents").is_err());
+    }
+
+    #[test]
+    fn debe_traducir_la_participacion_en_bps_solo_dentro_de_7_a_35() {
+        assert_eq!(porcentaje_participacion_empresa_desde_bps(0), None);
+        assert_eq!(porcentaje_participacion_empresa_desde_bps(699), None);
+        assert_eq!(porcentaje_participacion_empresa_desde_bps(700), Some(7));
+        assert_eq!(porcentaje_participacion_empresa_desde_bps(1_400), Some(14));
+        assert_eq!(porcentaje_participacion_empresa_desde_bps(2_200), Some(22));
+        assert_eq!(porcentaje_participacion_empresa_desde_bps(3_500), Some(35));
+        assert_eq!(porcentaje_participacion_empresa_desde_bps(3_501), None);
+        assert_eq!(porcentaje_participacion_empresa_desde_bps(5_000), None);
     }
 }

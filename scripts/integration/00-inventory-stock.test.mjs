@@ -108,7 +108,7 @@ test('01e_adr25_empresas.sql deja el esquema que consume commissions-service', a
      WHERE table_schema = 'commissions'
        AND (
          (table_name = 'comisiones' AND column_name IN
-           ('linea_clave', 'empresa_id', 'tienda_id', 'monto_empresario_cents', 'participacion_porcentaje'))
+           ('linea_clave', 'empresa_id', 'tienda_id', 'monto_empresario_cents'))
          OR
          (table_name = 'compensaciones_devoluciones' AND column_name IN
            ('empresa_id', 'monto_empresario_cents'))
@@ -119,7 +119,6 @@ test('01e_adr25_empresas.sql deja el esquema que consume commissions-service', a
     { table_name: 'comisiones', column_name: 'empresa_id' },
     { table_name: 'comisiones', column_name: 'linea_clave' },
     { table_name: 'comisiones', column_name: 'monto_empresario_cents' },
-    { table_name: 'comisiones', column_name: 'participacion_porcentaje' },
     { table_name: 'comisiones', column_name: 'tienda_id' },
     { table_name: 'compensaciones_devoluciones', column_name: 'empresa_id' },
     { table_name: 'compensaciones_devoluciones', column_name: 'monto_empresario_cents' },

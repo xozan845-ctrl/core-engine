@@ -171,11 +171,11 @@ Migraciones solo hacia adelante.
 >     SELECT column_name FROM information_schema.columns
 >     WHERE table_schema = 'commissions' AND table_name = 'comisiones'
 >       AND column_name IN ('linea_clave','empresa_id','tienda_id',
->                           'monto_empresario_cents','participacion_porcentaje')
+>                           'monto_empresario_cents')
 >     ORDER BY column_name;"
 > ```
 >
-> La consulta debe devolver **5 filas**. Si falta alguna, no despliegues
+> La consulta debe devolver **4 filas**. Si falta alguna, no despliegues
 > `commissions-service`: `/empresarios/me/ventas` fallaría al consultar la tabla.
 
 ## 4. Verificaciones por entorno (lista de comprobación)

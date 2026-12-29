@@ -272,7 +272,6 @@ impl Empresas {
                              || '@core-engine.invalid',
                     contrasena_hash = '!eliminado',
                     personal_id = NULL,
-                    participacion_porcentaje = NULL,
                     avatar_objeto_id = NULL,
                     actualizado_en = NOW()
               WHERE tenant_id = $1::uuid",

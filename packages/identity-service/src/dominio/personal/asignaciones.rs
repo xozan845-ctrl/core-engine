@@ -68,17 +68,13 @@ impl Personal {
         Self::exigir_gestion(&contexto, negocio_id.as_deref())?;
         validar_alcance_negocio(negocio_id.as_deref(), rol_negocio.as_deref(), "rol")?;
         validar_alcance_negocio(negocio_id.as_deref(), puesto_negocio.as_deref(), "puesto")?;
-        let participacion = datos
-            .participacion_porcentaje
-            .map(validar_participacion)
-            .transpose()?;
         let mut tx = self.db.transaccion().await.map_err(interno)?;
         let fila = sqlx::query(
             "INSERT INTO identity.asignaciones_personal AS a
                (empresa_id, usuario_id, rol_empresa_id, tienda_id, puesto_id,
-                negocio_id, participacion_porcentaje, metadata, creado_por)
+                negocio_id, metadata, creado_por)
              VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid,
-                     $7, COALESCE($8::jsonb, '{}'::jsonb), $9::uuid)
+                     COALESCE($7::jsonb, '{}'::jsonb), $8::uuid)
              RETURNING to_jsonb(a) AS datos",
         )
         .bind(empresa_id)
@@ -87,7 +83,6 @@ impl Personal {
         .bind(datos.tienda_id.as_deref())
         .bind(datos.puesto_id.as_deref())
         .bind(negocio_id.as_deref())
-        .bind(participacion)
         .bind(datos.metadata.clone())
         .bind(&actor.user_id)
         .fetch_optional(&mut *tx)
@@ -96,18 +91,6 @@ impl Personal {
         .ok_or_else(|| {
             ApiError::dominio("ASIGNACION_FALLIDA", "No se pudo crear la asignación.")
         })?;
-        if participacion.is_some() {
-            sqlx::query(
-                "UPDATE identity.usuarios
-                    SET participacion_porcentaje = $2, actualizado_en = NOW()
-                  WHERE id = $1::uuid",
-            )
-            .bind(&datos.usuario_id)
-            .bind(participacion)
-            .execute(&mut *tx)
-            .await
-            .map_err(interno)?;
-        }
         let datos_fila: Value = fila.try_get("datos").map_err(interno)?;
         let asignacion_id = texto(&datos_fila, "id");
         auditoria::registrar(
@@ -121,7 +104,6 @@ impl Personal {
             json!({
                 "usuario_id": datos.usuario_id,
                 "rol_empresa_id": datos.rol_empresa_id,
-                "participacion_porcentaje": participacion,
             }),
         )
         .await?;
@@ -216,11 +198,10 @@ impl Personal {
         datos: ActualizarAsignacion,
     ) -> Result<Value, ApiError> {
         let contexto = self.contexto(actor, empresa_id).await?;
-        let actualizar_participacion = datos.participacion_porcentaje.is_some();
         let mut tx = self.db.transaccion().await.map_err(interno)?;
         let actual = sqlx::query(
             "SELECT a.usuario_id, a.rol_empresa_id, a.tienda_id, a.puesto_id,
-                    a.negocio_id, a.participacion_porcentaje, a.estado,
+                    a.negocio_id, a.estado,
                     r.codigo AS rol_codigo, r.negocio_id AS rol_negocio_id
                FROM identity.asignaciones_personal a
                JOIN identity.roles_empresa r ON r.id = a.rol_empresa_id
@@ -239,9 +220,6 @@ impl Personal {
         let tienda_actual: Option<Uuid> = actual.try_get("tienda_id").map_err(interno)?;
         let puesto_actual: Option<Uuid> = actual.try_get("puesto_id").map_err(interno)?;
         let negocio_id: Option<Uuid> = actual.try_get("negocio_id").map_err(interno)?;
-        let participacion_actual: Option<i32> = actual
-            .try_get("participacion_porcentaje")
-            .map_err(interno)?;
         let estado_actual: String = actual.try_get("estado").map_err(interno)?;
         let rol_codigo_actual: String = actual.try_get("rol_codigo").map_err(interno)?;
         let rol_negocio_actual: Option<Uuid> = actual.try_get("rol_negocio_id").map_err(interno)?;
@@ -350,11 +328,6 @@ impl Personal {
             puesto_negocio.as_deref(),
             "puesto",
         )?;
-        let participacion = match datos.participacion_porcentaje {
-            Some(Some(valor)) => Some(validar_participacion(valor)?),
-            Some(None) => None,
-            None => participacion_actual,
-        };
         let era_empresario_activo = rol_codigo_actual == ROL_EMPRESARIO
             && rol_negocio_actual.is_none()
             && estado_actual == "activa";
@@ -375,19 +348,18 @@ impl Personal {
         let fila = sqlx::query(
             "UPDATE identity.asignaciones_personal AS a
                 SET rol_empresa_id = $1::uuid, tienda_id = $2::uuid,
-                    puesto_id = $3::uuid, participacion_porcentaje = $4,
-                    estado = $5,
+                    puesto_id = $3::uuid,
+                    estado = $4,
                     termina_en = CASE
-                      WHEN $5 = 'finalizada' THEN COALESCE(a.termina_en, NOW())
+                      WHEN $4 = 'finalizada' THEN COALESCE(a.termina_en, NOW())
                       ELSE NULL
                     END
-              WHERE a.id = $6::uuid AND a.empresa_id = $7::uuid
+              WHERE a.id = $5::uuid AND a.empresa_id = $6::uuid
               RETURNING to_jsonb(a) AS datos",
         )
         .bind(&rol_deseado_id)
         .bind(tienda_deseada.as_deref())
         .bind(puesto_deseado.as_deref())
-        .bind(participacion)
         .bind(&estado)
         .bind(asignacion_id)
         .bind(empresa_id)
@@ -395,18 +367,6 @@ impl Personal {
         .await
         .map_err(interno)?
         .ok_or_else(|| ApiError::no_encontrado("Asignación", asignacion_id))?;
-        if actualizar_participacion {
-            sqlx::query(
-                "UPDATE identity.usuarios
-                    SET participacion_porcentaje = $2, actualizado_en = NOW()
-                  WHERE id = $1::uuid",
-            )
-            .bind(&usuario_texto)
-            .bind(participacion)
-            .execute(&mut *tx)
-            .await
-            .map_err(interno)?;
-        }
         auditoria::registrar(
             &mut tx,
             &actor.user_id,
@@ -419,7 +379,6 @@ impl Personal {
                 "usuario_id": usuario_texto,
                 "rol_empresa_id": rol_deseado_id,
                 "estado": estado,
-                "participacion_porcentaje": participacion,
             }),
         )
         .await?;

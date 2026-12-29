@@ -159,14 +159,13 @@ impl AnalyticsConsumer {
             "INSERT INTO analytics.comisiones
                (order_id, linea_clave, empresa_id, negocio_id, tienda_id,
                 vendedor_id, comision_cents, monto_vendedor_cents,
-                monto_empresario_cents, participacion_porcentaje)
+                monto_empresario_cents)
              VALUES ($1::uuid, $2, $3::uuid, $4::uuid, $5::uuid, $6::uuid,
-                     $7, $8, $9, $10)
+                     $7, $8, $9)
              ON CONFLICT (order_id, linea_clave) DO UPDATE
                SET comision_cents = EXCLUDED.comision_cents,
                    monto_vendedor_cents = EXCLUDED.monto_vendedor_cents,
-                   monto_empresario_cents = EXCLUDED.monto_empresario_cents,
-                   participacion_porcentaje = EXCLUDED.participacion_porcentaje",
+                   monto_empresario_cents = EXCLUDED.monto_empresario_cents",
         )
         .bind(&order_id)
         .bind(&linea)
@@ -177,7 +176,6 @@ impl AnalyticsConsumer {
         .bind(comision_cents)
         .bind(entero_opcional(data, "monto_vendedor_cents").unwrap_or(0))
         .bind(entero_opcional(data, "monto_empresario_cents").unwrap_or(0))
-        .bind(data.get("participacion_porcentaje").and_then(Value::as_i64))
         .execute(&mut *tx)
         .await
         .map_err(error_db)?;
@@ -330,8 +328,7 @@ impl AnalyticsConsumer {
 
             let comision = sqlx::query(
                 "SELECT empresa_id, negocio_id, tienda_id, vendedor_id,
-                        comision_cents, monto_vendedor_cents, monto_empresario_cents,
-                        participacion_porcentaje
+                        comision_cents, monto_vendedor_cents, monto_empresario_cents
                    FROM analytics.comisiones
                   WHERE order_id = $1::uuid AND linea_clave = $2 AND tipo = 'comision'",
             )
@@ -350,10 +347,9 @@ impl AnalyticsConsumer {
                 sqlx::query(
                     "INSERT INTO analytics.comisiones
                        (order_id, linea_clave, empresa_id, negocio_id, tienda_id, vendedor_id,
-                        comision_cents, monto_vendedor_cents, monto_empresario_cents,
-                        participacion_porcentaje, tipo)
+                        comision_cents, monto_vendedor_cents, monto_empresario_cents, tipo)
                      VALUES ($1::uuid, $2, $3::uuid, $4::uuid, $5::uuid, $6::uuid,
-                             $7, $8, $9, $10, 'devolucion')
+                             $7, $8, $9, 'devolucion')
                      ON CONFLICT (order_id, linea_clave) DO NOTHING",
                 )
                 .bind(&order_id)
@@ -381,11 +377,6 @@ impl AnalyticsConsumer {
                 .bind(-((comision_cents as f64 * factor).round() as i64))
                 .bind(-((monto_vendedor as f64 * factor).round() as i64))
                 .bind(-((monto_empresario as f64 * factor).round() as i64))
-                .bind(
-                    comision
-                        .try_get::<Option<i32>, _>("participacion_porcentaje")
-                        .map_err(error_db)?,
-                )
                 .execute(&mut *tx)
                 .await
                 .map_err(error_db)?;
@@ -498,8 +489,7 @@ impl AnalyticsConsumer {
                     regexp_replace(linea_clave, '^(devolucion|cancelacion):[^:]+:', '') AS linea_clave,
                     SUM(comision_cents)::bigint AS comision_cents,
                     SUM(monto_vendedor_cents)::bigint AS monto_vendedor_cents,
-                    SUM(monto_empresario_cents)::bigint AS monto_empresario_cents,
-                    MAX(participacion_porcentaje) AS participacion_porcentaje
+                    SUM(monto_empresario_cents)::bigint AS monto_empresario_cents
                FROM analytics.comisiones
               WHERE order_id = $1::uuid
               GROUP BY empresa_id, negocio_id, tienda_id, vendedor_id,
@@ -516,10 +506,9 @@ impl AnalyticsConsumer {
             sqlx::query(
                 "INSERT INTO analytics.comisiones
                    (order_id, linea_clave, empresa_id, negocio_id, tienda_id, vendedor_id,
-                    comision_cents, monto_vendedor_cents, monto_empresario_cents,
-                    participacion_porcentaje, tipo)
+                    comision_cents, monto_vendedor_cents, monto_empresario_cents, tipo)
                  VALUES ($1::uuid, $2, $3::uuid, $4::uuid, $5::uuid, $6::uuid,
-                         $7, $8, $9, $10, 'cancelacion')
+                         $7, $8, $9, 'cancelacion')
                  ON CONFLICT (order_id, linea_clave) DO NOTHING",
             )
             .bind(&order_id)
@@ -557,11 +546,6 @@ impl AnalyticsConsumer {
             .bind(
                 -comision
                     .try_get::<i64, _>("monto_empresario_cents")
-                    .map_err(error_db)?,
-            )
-            .bind(
-                comision
-                    .try_get::<Option<i32>, _>("participacion_porcentaje")
                     .map_err(error_db)?,
             )
             .execute(&mut *tx)
