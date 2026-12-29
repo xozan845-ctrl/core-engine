@@ -27,6 +27,17 @@ pub fn debe_ejecutar(ahora: DateTime<Tz>, hora_local: &str, ultima: Option<Naive
     ahora.hour() == hora && ahora.minute() == minuto && ultima != Some(ahora.date_naive())
 }
 
+fn contexto_worker(prefijo: &str) -> ContextoCorrelacion {
+    ContextoCorrelacion {
+        request_id: format!("{prefijo}-{}", Utc::now().timestamp_millis()),
+        servicio: "dispersion-worker".to_string(),
+        usuario_id: Some("00000000-0000-0000-0000-000000000000".to_string()),
+        rol: Some("super_admin".to_string()),
+        tenant_id: None,
+        negocio_id: None,
+    }
+}
+
 pub fn iniciar_worker(dispersion: Arc<Dispersion>) -> JoinHandle<()> {
     tokio::spawn(async move {
         crate::logs::info(
@@ -37,7 +48,12 @@ pub fn iniciar_worker(dispersion: Arc<Dispersion>) -> JoinHandle<()> {
         let mut ticker = tokio::time::interval(INTERVALO_REVISION);
         loop {
             ticker.tick().await;
-            let config = match dispersion.configuracion().await {
+            let config = match ejecutar_con_contexto(
+                contexto_worker("dispersion-config"),
+                dispersion.configuracion(),
+            )
+            .await
+            {
                 Ok(config) => config,
                 Err(error) => {
                     crate::logs::error(
@@ -56,15 +72,12 @@ pub fn iniciar_worker(dispersion: Arc<Dispersion>) -> JoinHandle<()> {
                 .date_naive()
                 .pred_opt()
                 .unwrap_or_else(|| ahora.date_naive());
-            let contexto = ContextoCorrelacion {
-                request_id: format!("dispersion-worker-{}", Utc::now().timestamp_millis()),
-                servicio: "dispersion-worker".to_string(),
-                usuario_id: Some("00000000-0000-0000-0000-000000000000".to_string()),
-                rol: Some("super_admin".to_string()),
-                tenant_id: None,
-                negocio_id: None,
-            };
-            match ejecutar_con_contexto(contexto, dispersion.cerrar_dia(fecha)).await {
+            match ejecutar_con_contexto(
+                contexto_worker("dispersion-cierre"),
+                dispersion.cerrar_dia(fecha),
+            )
+            .await
+            {
                 Ok(resumen) => {
                     crate::logs::info(
                         "commissions.dispersion",
@@ -85,15 +98,12 @@ pub fn iniciar_worker(dispersion: Arc<Dispersion>) -> JoinHandle<()> {
                 }
             }
             if config.activo {
-                let contexto = ContextoCorrelacion {
-                    request_id: format!("dispersion-envio-{}", Utc::now().timestamp_millis()),
-                    servicio: "dispersion-worker".to_string(),
-                    usuario_id: Some("00000000-0000-0000-0000-000000000000".to_string()),
-                    rol: Some("super_admin".to_string()),
-                    tenant_id: None,
-                    negocio_id: None,
-                };
-                match ejecutar_con_contexto(contexto, dispersion.enviar_pendientes()).await {
+                match ejecutar_con_contexto(
+                    contexto_worker("dispersion-envio"),
+                    dispersion.enviar_pendientes(),
+                )
+                .await
+                {
                     Ok(resumen) => {
                         crate::logs::info(
                             "commissions.dispersion",
