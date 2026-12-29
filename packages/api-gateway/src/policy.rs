@@ -100,6 +100,7 @@ pub fn politicas() -> &'static [Politica] {
             p(r"^/api/v2/usuarios(/|$)", &["*"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN])),
             p(r"^/api/v2/auth/crear-usuario$", &["POST"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN])),
             p(r"^/api/v2/empresas$", &["POST"], Some(vec![EMPRESARIO])),
+            p(r"^/api/v2/logistics/companies$", &["POST"], Some(vec![EMPRESARIO, VENDEDOR])),
             p(r"^/api/v2/empresas/[^/]+/partes(/|$)", &["GET", "POST", "PATCH", "DELETE"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
             p(r"^/api/v2/empresas/[^/]+/extensiones(/|$)", &["GET", "POST", "PATCH", "PUT", "DELETE"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
             p(r"^/api/v2/empresas/[^/]+/logistica$", &["PATCH"], Some(vec![EMPRESARIO])),
