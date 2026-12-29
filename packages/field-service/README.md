@@ -22,7 +22,7 @@ Es la capacidad `operacion_campo` de las verticales de distribución, flota,
 | Stack | `axum` 0.8, `sqlx`, `reqwest` |
 | Puerto | `3008` (`PORT`) |
 | Esquema | `field` |
-| Outbox / RabbitMQ | No participa (servicio síncrono) |
+| Outbox / RabbitMQ | Sí (`field.outbox` → `core-engine.events`) |
 | Capacidad | `operacion_campo` |
 | Dependencias | `identity` (partes y capacidades) |
 | Expuesto al host | No |
@@ -32,14 +32,17 @@ Es la capacidad `operacion_campo` de las verticales de distribución, flota,
 | Variable | Obligatoria | Default | Uso |
 |---|---|---|---|
 | `DATABASE_URL` | **Sí** | — | PostgreSQL |
+| `RABBITMQ_URL` | **Sí** | — | Publicación de eventos vía Outbox |
+| `OUTBOX_TABLA` | No | `field.outbox` | Tabla outbox transaccional (R-AR-3) |
 | `PORT` | No | `3008` | Puerto |
 | `SERVICIO` | No | `field-service` | Etiqueta |
 | `INTERNAL_API_KEY_FIELD` | Recomendada | — | Validación de partes |
 | `IDENTITY_SERVICE_URL` | No | `http://identity-service:3001` | Partes/capacidades |
 | `INTERNAL_REQUEST_TIMEOUT_MS` | No | `3000` | Timeout interno |
 
-> **Nota:** aunque el compose define `OUTBOX_TABLA=field.outbox`, el servicio
-> actual no publica ni consume eventos. No requiere `RABBITMQ_URL`.
+> El servicio adopta el perfil `transactional`: publica `field.parada.completada`
+> desde `field.outbox` en la misma transacción que la parada y confirma la
+> publicación en RabbitMQ (ADR-0077).
 
 ---
 
@@ -70,14 +73,14 @@ comportamiento dinámico del servicio TypeScript sin perder validación.
 | `field.clientes` | Cliente de campo (tipo, contacto, dirección, coordenadas) |
 | `field.vehiculos` | Tipo, placa, capacidad, estado |
 | `field.rutas` | Nombre, fecha, estado, personal asignado (JSONB), vehículo |
-| `field.paradas` | Ruta, orden, tipo, cliente, coordenadas, estado |
+| `field.paradas` | Ruta, orden, tipo, cliente, coordenadas, estado, `envio_id` y evidencia POD opcional |
 | `field.pedidos` | Pedido de campo, cliente, líneas, total, estado |
 | `field.asistencia` | Check-in/out por personal |
 | `field.incidencias` | Tipo, severidad, estado, descripción |
 | `field.tracking` | Puntos GPS por personal (`lat`, `lng`, `registrado_en`) |
 | `field.visitas` | Telemetría de visitas (inicio/fin, resultado) |
 | `field.cumplimiento` | Cumplimiento por ruta y fecha |
-| `field.eventos_procesados` / `outbox` | Reservados por infraestructura (sin uso actual) |
+| `field.eventos_procesados` / `outbox` | Idempotencia y publicación transaccional de eventos de dominio |
 
 ### Invariantes
 
@@ -216,3 +219,11 @@ cargo test
 - [Contrato público](../../docs/openapi/field-service/public.openapi.json)
 - [Contrato interno](../../docs/openapi/field-service/internal.openapi.json)
 - [README de paquetes](../README.md)
+
+---
+
+## Eventos
+
+| Evento | Efecto |
+|---|---|
+| `field.parada.completada` | Se emite al pasar `completada` de `false` a `true`; incluye `empresa_id`, `ruta_id`, `parada_id`, `envio_id`, `pedido_id`, `parte_id`, `receptor` y evidencia POD opcional. `logistics-service` lo consume para entregar el envío vinculado. |

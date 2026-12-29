@@ -33,6 +33,7 @@ struct Inner {
     latencia: BTreeMap<Etiquetas, Histograma>,
     contadores: BTreeMap<String, u64>,
     gauges: BTreeMap<String, f64>,
+    histogramas: BTreeMap<String, Histograma>,
 }
 
 pub struct Metrics {
@@ -111,6 +112,29 @@ impl Metrics {
         inner.gauges.insert(nombre.to_string(), valor);
     }
 
+    /// Observa un histograma de negocio en segundos (`core_engine_<subsistema>_<nombre>_seconds`).
+    pub fn observar_histograma(&self, nombre: &str, valor: f64) {
+        assert!(
+            nombre.starts_with("core_engine_")
+                && nombre.ends_with("_seconds")
+                && nombre.matches('_').count() >= 3,
+            "Métrica inválida: {nombre}. Usa core_engine_<subsistema>_<nombre>_seconds."
+        );
+        assert!(
+            valor.is_finite() && valor >= 0.0,
+            "Valor inválido para histograma {nombre}: {valor}"
+        );
+        let mut inner = self.inner.lock().expect("metricas");
+        let histograma = inner.histogramas.entry(nombre.to_string()).or_default();
+        for (indice, limite) in BUCKETS.iter().enumerate() {
+            if valor <= *limite {
+                histograma.buckets[indice] += 1;
+            }
+        }
+        histograma.suma += valor;
+        histograma.total += 1;
+    }
+
     pub fn salud(&self) -> MetricaSalud {
         MetricaSalud {
             servicio: self.servicio.clone(),
@@ -149,6 +173,21 @@ impl Metrics {
         for (nombre, valor) in &inner.gauges {
             salida.push_str(&format!(
                 "# HELP {nombre} Gauge de negocio: {nombre}\n# TYPE {nombre} gauge\n{nombre} {valor}\n"
+            ));
+        }
+        for (nombre, histograma) in &inner.histogramas {
+            salida.push_str(&format!(
+                "# HELP {nombre} Histograma de negocio: {nombre}\n# TYPE {nombre} histogram\n"
+            ));
+            for (indice, limite) in BUCKETS.iter().enumerate() {
+                salida.push_str(&format!(
+                    "{nombre}_bucket{{le=\"{limite}\"}} {}\n",
+                    histograma.buckets[indice]
+                ));
+            }
+            salida.push_str(&format!(
+                "{nombre}_bucket{{le=\"+Inf\"}} {}\n{nombre}_sum {}\n{nombre}_count {}\n",
+                histograma.total, histograma.suma, histograma.total
             ));
         }
         salida

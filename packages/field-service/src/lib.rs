@@ -14,4 +14,6 @@ pub mod http;
 pub mod lifecycle;
 pub mod logs;
 pub mod metrics;
+pub mod outbox;
+pub mod rabbit;
 pub mod state;
