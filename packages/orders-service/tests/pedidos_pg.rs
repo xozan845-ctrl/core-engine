@@ -5153,3 +5153,88 @@ async fn debe_completar_cuatro_transiciones_concurrentes_con_pool_de_cuatro() {
     })
     .await
 }
+
+#[tokio::test]
+async fn no_debe_dejar_efecto_si_falla_el_registro_de_idempotencia() {
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+        let (checkout, _, _) = infra(Arc::clone(&db), 10);
+        let orden = checkout
+            .ejecutar(&compra(1), COMPRADOR)
+            .await
+            .expect("orden");
+        let consumer = PedidosConsumer::nuevo(Arc::clone(&db), Arc::clone(&checkout));
+        let evento = json!({
+            "event_id": Uuid::new_v4().to_string(),
+            "tipo": STOCK_RESERVADO,
+            "data": {"order_id": orden.id}
+        });
+        sqlx::raw_sql(
+            "CREATE OR REPLACE FUNCTION orders.fn_test_fallar_evento_procesado()
+             RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN
+               RAISE EXCEPTION 'fallo simulado al registrar event_id';
+             END;
+             $$;
+             DROP TRIGGER IF EXISTS fail_evento_procesado ON orders.eventos_procesados;
+             CREATE TRIGGER fail_evento_procesado
+               BEFORE INSERT ON orders.eventos_procesados
+               FOR EACH ROW EXECUTE FUNCTION orders.fn_test_fallar_evento_procesado();",
+        )
+        .execute(db.pool())
+        .await
+        .expect("trigger de fallo");
+
+        let error = consumer
+            .manejar(evento.clone())
+            .await
+            .expect_err("el registro de idempotencia debe fallar");
+        assert!(
+            error.contains("fallo simulado"),
+            "error inesperado: {error}"
+        );
+
+        let estado: String =
+            sqlx::query_scalar("SELECT estado FROM orders.orden_vista WHERE id = $1::uuid")
+                .bind(Uuid::parse_str(&orden.id).expect("uuid"))
+                .fetch_one(db.pool())
+                .await
+                .expect("estado");
+        let pagos: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM orders.outbox WHERE tipo = 'payment.procesado'",
+        )
+        .fetch_one(db.pool())
+        .await
+        .expect("pagos");
+        sqlx::raw_sql(
+            "DROP TRIGGER fail_evento_procesado ON orders.eventos_procesados;
+             DROP FUNCTION orders.fn_test_fallar_evento_procesado();",
+        )
+        .execute(db.pool())
+        .await
+        .expect("limpiar trigger");
+
+        assert_eq!(
+            estado, "creada",
+            "el efecto no debe confirmarse si falla la marca de idempotencia"
+        );
+        assert_eq!(
+            pagos, 0,
+            "no debe emitirse payment.procesado sin event_id registrado"
+        );
+
+        consumer
+            .manejar(evento)
+            .await
+            .expect("reintento tras limpiar fallo");
+        let estado: String =
+            sqlx::query_scalar("SELECT estado FROM orders.orden_vista WHERE id = $1::uuid")
+                .bind(Uuid::parse_str(&orden.id).expect("uuid"))
+                .fetch_one(db.pool())
+                .await
+                .expect("estado final");
+        assert_eq!(estado, "pagada");
+    })
+    .await
+}

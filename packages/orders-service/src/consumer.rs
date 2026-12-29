@@ -8,8 +8,9 @@ use crate::db::Db;
 use crate::event_store::parsear_uuid;
 use crate::logs::{ejecutar_con_contexto, ContextoCorrelacion};
 use serde_json::Value;
-use sqlx::Row;
+use sqlx::{Postgres, Row, Transaction};
 use std::sync::Arc;
+use uuid::Uuid;
 
 pub const STOCK_RESERVADO: &str = "stock.reservado";
 pub const STOCK_FALLIDO: &str = "stock.fallido";
@@ -57,21 +58,35 @@ impl PedidosConsumer {
     }
 
     async fn stock_reservado(&self, evento: &Value) -> Result<(), String> {
-        if self.ya_procesado(evento).await? {
+        let event_id = event_id_de(evento)?;
+        let order_id = order_id_de(evento)?;
+        let mut tx = self
+            .db
+            .transaccion_servicio()
+            .await
+            .map_err(|e| e.to_string())?;
+        if !reclamar_evento_en_tx(&mut tx, &event_id, STOCK_RESERVADO).await? {
+            tx.commit().await.map_err(|e| e.to_string())?;
             return Ok(());
         }
-        let order_id = order_id_de(evento)?;
-        self.registrar_reserva_stock(&order_id).await?;
-        let mut __rls_tx_1 = self.db.transaccion().await.map_err(|e| e.to_string())?;
+        let order_uuid = parsear_uuid(&order_id).map_err(|e| e.mensaje)?;
+        sqlx::query(
+            "INSERT INTO orders.reservas_stock (order_id)
+             VALUES ($1::uuid) ON CONFLICT (order_id) DO NOTHING",
+        )
+        .bind(order_uuid)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
 
         let actual = sqlx::query(
             "SELECT estado, total_cents, metodo_pago, items_json FROM orders.orden_vista WHERE id = $1",
         )
-        .bind(parsear_uuid(&order_id).map_err(|e| e.mensaje)?)
-        .fetch_optional(&mut *__rls_tx_1)
+        .bind(order_uuid)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(|e| e.to_string())?;
-        __rls_tx_1.commit().await.map_err(|e| e.to_string())?;
+        let mut transiciono_pagada = false;
         if let Some(actual) = actual {
             let estado: String = actual.try_get("estado").map_err(|e| e.to_string())?;
             if estado == "creada" {
@@ -81,13 +96,11 @@ impl PedidosConsumer {
                         .map_err(|e| e.to_string())?,
                 );
                 let metodo: String = actual.try_get("metodo_pago").map_err(|e| e.to_string())?;
-                let mut __rls_tx_2 = self.db.transaccion().await.map_err(|e| e.to_string())?;
-
                 let requiere_confirmacion: bool = sqlx::query_scalar(
                     "SELECT requiere_confirmacion FROM orders.metodos_pago WHERE codigo = $1",
                 )
                 .bind(&metodo)
-                .fetch_optional(&mut *__rls_tx_2)
+                .fetch_optional(&mut *tx)
                 .await
                 .map_err(|e| e.to_string())?
                 .unwrap_or(false);
@@ -97,13 +110,12 @@ impl PedidosConsumer {
                         WHERE order_id = $1::uuid AND estado = 'confirmado'
                      )",
                 )
-                .bind(parsear_uuid(&order_id).map_err(|e| e.mensaje)?)
-                .fetch_one(&mut *__rls_tx_2)
+                .bind(order_uuid)
+                .fetch_one(&mut *tx)
                 .await
                 .map_err(|e| e.to_string())?;
-                __rls_tx_2.commit().await.map_err(|e| e.to_string())?;
                 if requiere_confirmacion && !pago_confirmado {
-                    self.marcar_procesado(evento).await?;
+                    tx.commit().await.map_err(|e| e.to_string())?;
                     return Ok(());
                 }
                 let es_credito = metodo == "credito";
@@ -130,7 +142,8 @@ impl PedidosConsumer {
                     "items": items,
                 });
                 self.checkout
-                    .transicionar(
+                    .transicionar_en_tx(
+                        &mut tx,
                         &order_id,
                         "pagada",
                         Some(motivo),
@@ -139,24 +152,35 @@ impl PedidosConsumer {
                     )
                     .await
                     .map_err(|e| e.mensaje)?;
+                transiciono_pagada = true;
             }
         }
-        self.marcar_procesado(evento).await
+        tx.commit().await.map_err(|e| e.to_string())?;
+        if transiciono_pagada {
+            self.checkout
+                .acumular_fidelizacion_de_orden(&order_id, "pagada")
+                .await;
+        }
+        Ok(())
     }
 
     async fn stock_fallido(&self, evento: &Value) -> Result<(), String> {
-        if self.ya_procesado(evento).await? {
-            return Ok(());
-        }
+        let event_id = event_id_de(evento)?;
         let order_id = order_id_de(evento)?;
-        let mut __rls_tx_3 = self.db.transaccion().await.map_err(|e| e.to_string())?;
-
-        let actual = sqlx::query("SELECT estado FROM orders.orden_vista WHERE id = $1")
-            .bind(parsear_uuid(&order_id).map_err(|e| e.mensaje)?)
-            .fetch_optional(&mut *__rls_tx_3)
+        let mut tx = self
+            .db
+            .transaccion_servicio()
             .await
             .map_err(|e| e.to_string())?;
-        __rls_tx_3.commit().await.map_err(|e| e.to_string())?;
+        if !reclamar_evento_en_tx(&mut tx, &event_id, STOCK_FALLIDO).await? {
+            tx.commit().await.map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        let actual = sqlx::query("SELECT estado FROM orders.orden_vista WHERE id = $1")
+            .bind(parsear_uuid(&order_id).map_err(|e| e.mensaje)?)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|e| e.to_string())?;
         if let Some(actual) = actual {
             let estado: String = actual.try_get("estado").map_err(|e| e.to_string())?;
             if estado == "creada" {
@@ -173,7 +197,8 @@ impl PedidosConsumer {
                     })
                     .unwrap_or_default();
                 self.checkout
-                    .transicionar(
+                    .transicionar_en_tx(
+                        &mut tx,
                         &order_id,
                         "cancelada",
                         Some(&format!("stock_insuficiente: {skus}")),
@@ -184,60 +209,33 @@ impl PedidosConsumer {
                     .map_err(|e| e.mensaje)?;
             }
         }
-        self.marcar_procesado(evento).await
-    }
-
-    async fn registrar_reserva_stock(&self, order_id: &str) -> Result<(), String> {
-        let mut tx = self
-            .db
-            .transaccion_servicio()
-            .await
-            .map_err(|e| e.to_string())?;
-        sqlx::query(
-            "INSERT INTO orders.reservas_stock (order_id)
-             VALUES ($1::uuid) ON CONFLICT (order_id) DO NOTHING",
-        )
-        .bind(parsear_uuid(order_id).map_err(|e| e.mensaje)?)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| e.to_string())?;
         tx.commit().await.map_err(|e| e.to_string())?;
         Ok(())
     }
+}
 
-    async fn ya_procesado(&self, evento: &Value) -> Result<bool, String> {
-        let event_id = event_id_de(evento)?;
-        let mut __rls_tx_4 = self.db.transaccion().await.map_err(|e| e.to_string())?;
-
-        let fila = sqlx::query("SELECT 1 FROM orders.eventos_procesados WHERE event_id = $1")
-            .bind(parsear_uuid(&event_id).map_err(|e| e.mensaje)?)
-            .fetch_optional(&mut *__rls_tx_4)
-            .await
-            .map_err(|e| e.to_string())?;
-        __rls_tx_4.commit().await.map_err(|e| e.to_string())?;
-        Ok(fila.is_some())
-    }
-
-    async fn marcar_procesado(&self, evento: &Value) -> Result<(), String> {
-        let event_id = event_id_de(evento)?;
-        let tipo = evento
-            .get("tipo")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        let mut __rls_tx_5 = self.db.transaccion().await.map_err(|e| e.to_string())?;
-
-        sqlx::query(
-            "INSERT INTO orders.eventos_procesados (event_id, tipo, procesado_en)
-             VALUES ($1, $2, NOW()) ON CONFLICT (event_id) DO NOTHING",
-        )
-        .bind(parsear_uuid(&event_id).map_err(|e| e.mensaje)?)
-        .bind(tipo)
-        .execute(&mut *__rls_tx_5)
-        .await
-        .map_err(|e| e.to_string())?;
-        __rls_tx_5.commit().await.map_err(|e| e.to_string())?;
-        Ok(())
-    }
+/// Reclama el evento dentro de la transacción del efecto (R-DI-4). Devuelve
+/// `false` si otra entrega ya lo procesó; en ese caso el llamador confirma sin
+/// ejecutar el efecto. El `INSERT ... ON CONFLICT DO NOTHING RETURNING` bloquea
+/// a las entregas concurrentes del mismo `event_id` hasta el commit/rollback.
+async fn reclamar_evento_en_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    event_id: &str,
+    tipo: &str,
+) -> Result<bool, String> {
+    let id = parsear_uuid(event_id).map_err(|e| e.mensaje)?;
+    let insertado: Option<Uuid> = sqlx::query_scalar(
+        "INSERT INTO orders.eventos_procesados (event_id, tipo, procesado_en)
+         VALUES ($1, $2, NOW())
+         ON CONFLICT (event_id) DO NOTHING
+         RETURNING event_id",
+    )
+    .bind(id)
+    .bind(tipo)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(insertado.is_some())
 }
 
 fn event_id_de(evento: &Value) -> Result<String, String> {
