@@ -1,6 +1,7 @@
 /**
  * Suite 08 — Comisiones y liquidaciones (RN-04, RN-06, RN-07) con datos reales
- * Venta real genera comision 12%; devolucion la compensa; corte quincenal admin.
+ * Venta real genera comisión del 12 % sobre el margen; devolución la compensa;
+ * corte quincenal admin.
  */
 import { ClientoHTTP } from '../utils.js';
 import { Configuracion } from '../config.js';
@@ -43,7 +44,7 @@ export async function suite08Comisiones(client, cfg, vendedorToken, adminToken, 
       await new Promise((r) => setTimeout(r, 1200));
 
       const ventas = await client.get('/api/v2/vendedores/me/ventas', vAuth);
-      resultados.push({ test: 'Comision 12% en ventas (RN-04)', status: ventas.status, pass: ventas.status === 200 });
+      resultados.push({ test: 'Comisión 12 % del margen en ventas (RN-04)', status: ventas.status, pass: ventas.status === 200 });
 
       const liq = await client.get('/api/v2/vendedores/me/liquidaciones', vAuth);
       resultados.push({ test: 'Liquidaciones vendedor', status: liq.status, pass: liq.status === 200 });

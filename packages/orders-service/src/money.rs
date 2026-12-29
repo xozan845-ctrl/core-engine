@@ -95,14 +95,45 @@ pub fn validar_precio_reventa(
     Ok(venta)
 }
 
-pub const PARTICIPACION_EMPRESA_BPS: i64 = 700;
+pub const PARTICIPACION_EMPRESA_PORCENTAJE_MIN: i64 = 7;
+pub const PARTICIPACION_EMPRESA_PORCENTAJE_TRAMO_2: i64 = 14;
+pub const PARTICIPACION_EMPRESA_PORCENTAJE_TRAMO_3: i64 = 22;
+pub const PARTICIPACION_EMPRESA_PORCENTAJE_MAX: i64 = 35;
+pub const ROTACION_VENTANA_DIAS: i64 = 30;
+pub const ROTACION_UNIDADES_TRAMO_1: i64 = 7;
+pub const ROTACION_UNIDADES_TRAMO_2: i64 = 16;
+pub const ROTACION_UNIDADES_TRAMO_3: i64 = 30;
 
-/// Participación fija del principal sobre el margen de reventa neto de
-/// descuentos y cupones, sin incluir impuestos.
-pub fn participacion_empresa(margen_reventa_cents: i64) -> Result<i64, ApiError> {
+/// Porcentaje de participación empresarial (7–35 %) según la rotación reciente.
+///
+/// Tramos por unidades vendidas del producto en los últimos 30 días:
+/// 0–7 → 7 %, 8–16 → 14 %, 17–30 → 22 % y más de 30 → 35 %.
+pub fn porcentaje_participacion_empresa_por_rotacion(unidades_30d: i64) -> i64 {
+    let unidades = unidades_30d.max(0);
+    if unidades <= ROTACION_UNIDADES_TRAMO_1 {
+        PARTICIPACION_EMPRESA_PORCENTAJE_MIN
+    } else if unidades <= ROTACION_UNIDADES_TRAMO_2 {
+        PARTICIPACION_EMPRESA_PORCENTAJE_TRAMO_2
+    } else if unidades <= ROTACION_UNIDADES_TRAMO_3 {
+        PARTICIPACION_EMPRESA_PORCENTAJE_TRAMO_3
+    } else {
+        PARTICIPACION_EMPRESA_PORCENTAJE_MAX
+    }
+}
+
+/// Participación del principal sobre el margen de reventa neto de descuentos y
+/// cupones, sin incluir impuestos. `bps` debe estar entre 700 y 3500.
+pub fn participacion_empresa(margen_reventa_cents: i64, bps: i64) -> Result<i64, ApiError> {
+    let minimo = PARTICIPACION_EMPRESA_PORCENTAJE_MIN * 100;
+    let maximo = PARTICIPACION_EMPRESA_PORCENTAJE_MAX * 100;
+    if !(minimo..=maximo).contains(&bps) {
+        return Err(ApiError::dominio(
+            "PARTICIPACION_EMPRESA_INVALIDA",
+            "La participación empresarial debe estar entre 7 y 35 %.",
+        ));
+    }
     let margen = validar_centavos(margen_reventa_cents)?;
-    let participacion =
-        (i128::from(margen) * i128::from(PARTICIPACION_EMPRESA_BPS) + 5_000) / 10_000;
+    let participacion = (i128::from(margen) * i128::from(bps) + 5_000) / 10_000;
     i64::try_from(participacion).map_err(|_| {
         ApiError::dominio(
             "MONTO_INVALIDO",
@@ -116,10 +147,11 @@ pub fn participacion_empresa(margen_reventa_cents: i64) -> Result<i64, ApiError>
 pub fn participacion_empresa_sobre_venta_neta(
     venta_neta_cents: i64,
     costo_base_cents: i64,
+    bps: i64,
 ) -> Result<i64, ApiError> {
     let venta = validar_centavos(venta_neta_cents)?;
     let costo = validar_centavos(costo_base_cents)?;
-    participacion_empresa(venta.saturating_sub(costo).max(0))
+    participacion_empresa(venta.saturating_sub(costo).max(0), bps)
 }
 
 pub fn multiplicar(centavos: i64, cantidad: i64) -> i64 {
@@ -181,19 +213,40 @@ mod tests {
                 .codigo,
             "PRECIO_REVENTA_INFERIOR_AL_MINIMO"
         );
-        assert_eq!(participacion_empresa(10_000).expect("7 %"), 700);
-        assert_eq!(participacion_empresa(7).expect("redondeo"), 0);
-        assert_eq!(participacion_empresa(8).expect("redondeo"), 1);
+        assert_eq!(participacion_empresa(10_000, 700).expect("7 %"), 700);
+        assert_eq!(participacion_empresa(7, 700).expect("redondeo"), 0);
+        assert_eq!(participacion_empresa(8, 700).expect("redondeo"), 1);
+        assert_eq!(participacion_empresa(10_000, 3_500).expect("35 %"), 3_500);
+        assert_eq!(
+            participacion_empresa(10_000, 699)
+                .expect_err("debajo del mínimo")
+                .codigo,
+            "PARTICIPACION_EMPRESA_INVALIDA"
+        );
+        assert_eq!(
+            participacion_empresa(10_000, 3_501)
+                .expect_err("sobre el máximo")
+                .codigo,
+            "PARTICIPACION_EMPRESA_INVALIDA"
+        );
         // 12_500 menos una promoción de 1_000 y cupón de 700;
         // los impuestos no forman parte del monto neto enviado.
         assert_eq!(
-            participacion_empresa_sobre_venta_neta(10_800, 10_000).expect("descuentos"),
+            participacion_empresa_sobre_venta_neta(10_800, 10_000, 700).expect("descuentos"),
             56
         );
         assert_eq!(
-            participacion_empresa_sobre_venta_neta(9_000, 10_000).expect("sin margen"),
+            participacion_empresa_sobre_venta_neta(9_000, 10_000, 700).expect("sin margen"),
             0
         );
+        assert_eq!(porcentaje_participacion_empresa_por_rotacion(0), 7);
+        assert_eq!(porcentaje_participacion_empresa_por_rotacion(7), 7);
+        assert_eq!(porcentaje_participacion_empresa_por_rotacion(8), 14);
+        assert_eq!(porcentaje_participacion_empresa_por_rotacion(16), 14);
+        assert_eq!(porcentaje_participacion_empresa_por_rotacion(17), 22);
+        assert_eq!(porcentaje_participacion_empresa_por_rotacion(30), 22);
+        assert_eq!(porcentaje_participacion_empresa_por_rotacion(31), 35);
+        assert_eq!(porcentaje_participacion_empresa_por_rotacion(500), 35);
     }
 
     fn debe_rechazar_montos_negativos_y_fuera_del_límite() {

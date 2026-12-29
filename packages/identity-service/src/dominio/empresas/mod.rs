@@ -44,7 +44,6 @@ pub struct CrearVendedorEmpresa {
     pub nombre: String,
     pub correo: String,
     pub contrasena: String,
-    pub participacion_porcentaje: i32,
 }
 
 impl Empresas {

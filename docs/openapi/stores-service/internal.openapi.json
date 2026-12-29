@@ -723,16 +723,10 @@
           "usuario_id": {
             "type": "string",
             "format": "uuid"
-          },
-          "participacion": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 100
           }
         },
         "required": [
-          "usuario_id",
-          "participacion"
+          "usuario_id"
         ]
       },
       "DesasignarVendedorRequestDto": {
@@ -769,12 +763,6 @@
             "type": "string",
             "description": "Empresa propietaria",
             "format": "uuid"
-          },
-          "participacion_porcentaje": {
-            "type": "number",
-            "description": "Participación congelable del vendedor",
-            "minimum": 0,
-            "maximum": 100
           },
           "item_type": {
             "type": "string",
@@ -815,11 +803,6 @@
             "description": "URL pública de la imagen principal",
             "nullable": true
           },
-          "margen": {
-            "type": "number",
-            "description": "Margen aplicado (0–90)",
-            "example": 15
-          },
           "precio_base": {
             "type": "string",
             "description": "Precio base en córdobas con dos decimales",
@@ -849,6 +832,13 @@
             "type": "string",
             "description": "Fecha de creación (ISO 8601 UTC)",
             "format": "date-time"
+          },
+          "participacion_empresa_porcentaje": {
+            "type": "integer",
+            "description": "Override manual de participación empresarial (7–35 %); null = automático por rotación",
+            "minimum": 7,
+            "maximum": 35,
+            "nullable": true
           }
         },
         "required": [
@@ -856,18 +846,17 @@
           "tienda_id",
           "vendedor_id",
           "empresa_id",
-          "participacion_porcentaje",
           "item_type",
           "item_id",
           "sku",
           "producto_nombre",
-          "margen",
           "precio_base",
           "precio_venta",
           "moneda",
           "stock",
           "estado",
-          "creado_en"
+          "creado_en",
+          "participacion_empresa_porcentaje"
         ]
       }
     }

@@ -81,7 +81,6 @@ pub struct AsignarPersonal {
     pub tienda_id: Option<String>,
     pub puesto_id: Option<String>,
     pub negocio_id: Option<String>,
-    pub participacion_porcentaje: Option<i32>,
     pub metadata: Option<Value>,
 }
 
@@ -90,7 +89,6 @@ pub struct ActualizarAsignacion {
     pub rol_empresa_id: Option<String>,
     pub tienda_id: Option<Option<String>>,
     pub puesto_id: Option<Option<String>>,
-    pub participacion_porcentaje: Option<Option<i32>>,
     pub estado: Option<String>,
 }
 
@@ -104,7 +102,6 @@ pub struct CrearInvitacion {
     pub tienda_id: Option<String>,
     pub puesto_id: Option<String>,
     pub negocio_id: Option<String>,
-    pub participacion_porcentaje: Option<i32>,
     pub metadata: Option<Value>,
 }
 
@@ -115,7 +112,6 @@ pub struct ActualizarInvitacion {
     pub rol_empresa_id: Option<String>,
     pub tienda_id: Option<Option<String>>,
     pub puesto_id: Option<Option<String>>,
-    pub participacion_porcentaje: Option<Option<i32>>,
 }
 
 #[derive(Debug, Clone)]

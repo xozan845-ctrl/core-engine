@@ -54,14 +54,14 @@ fn item(empresa: Uuid, tienda: Uuid, vendedor: Uuid, oferta: Uuid) -> ItemOrden 
         empresa_id: Some(empresa.to_string()),
         negocio_id: None,
         tienda_id: Some(tienda.to_string()),
-        participacion_porcentaje: Some(60),
+        precio_base_unitario_cents: 100_000,
         comision: true,
         precio_unitario_cents: 115_000,
         cantidad: 1,
         descuento_cents: 0,
         descuento_cupon_cents: 0,
         participacion_empresa_bps: 0,
-        participacion_empresa_cents: 0,
+        participacion_empresa_cents: 1_050,
         impuesto_cents: 0,
         total_linea_cents: 0,
     }
@@ -84,25 +84,27 @@ async fn debe_acreditar_una_linea_una_sola_vez_y_con_los_montos_de_rn04() {
             tienda_id: Uuid::new_v4().to_string(),
             vendedor_id: Uuid::new_v4().to_string(),
             venta_cents: 115_000,
-            participacion: 60,
+            base_cents: 100_000,
+            participacion_empresa_porcentaje: Some(7),
             cantidad: 1,
         };
         let mut tx = db.transaccion().await.expect("tx");
         let primera = comisiones
-            .acreditar_linea(&mut tx, &datos)
+            .acreditar_linea_con_participacion(&mut tx, &datos, 1_050, true)
             .await
             .expect("acreditar")
             .expect("primera");
         tx.commit().await.expect("commit");
-        assert_eq!(primera.comision_cents, 13_800);
-        assert_eq!(primera.monto_vendedor_cents, 60_720);
-        assert_eq!(primera.monto_empresario_cents, Some(40_480));
+        assert_eq!(primera.comision_cents, 1_800);
+        assert_eq!(primera.monto_vendedor_cents, 12_150);
+        assert_eq!(primera.monto_empresario_cents, Some(100_000));
+        assert_eq!(primera.participacion_empresa_cents, 1_050);
         assert_eq!(primera.estado, "acreditada");
         assert!(primera.creado_en.ends_with('Z'));
 
         let mut tx = db.transaccion().await.expect("tx");
         let segunda = comisiones
-            .acreditar_linea(&mut tx, &datos)
+            .acreditar_linea_con_participacion(&mut tx, &datos, 1_050, true)
             .await
             .expect("acreditar de nuevo");
         tx.commit().await.expect("commit");
@@ -116,7 +118,7 @@ async fn debe_acreditar_una_linea_una_sola_vez_y_con_los_montos_de_rn04() {
         .await
         .expect("consulta");
         assert_eq!(filas.len(), 1);
-        assert_eq!(filas[0].1, 13_800);
+        assert_eq!(filas[0].1, 1_800);
 
         db.pool().close().await;
         pool.close().await;
@@ -142,7 +144,8 @@ async fn debe_compensar_una_devolucion_una_sola_vez() {
             tienda_id: Uuid::new_v4().to_string(),
             vendedor_id: Uuid::new_v4().to_string(),
             venta_cents: 10_000,
-            participacion: 50,
+            base_cents: 5_000,
+            participacion_empresa_porcentaje: None,
             cantidad: 1,
         };
         let mut tx = db.transaccion().await.expect("tx");
@@ -174,7 +177,7 @@ async fn debe_compensar_una_devolucion_una_sola_vez() {
         .expect("compensaciones");
         assert_eq!(filas.len(), 1, "una devolucion no duplica la compensacion");
         assert_eq!(filas[0].0, -4_400);
-        assert_eq!(filas[0].1, -4_400);
+        assert_eq!(filas[0].1, -5_000);
         assert_eq!(filas[0].2, "devolucion aprobada");
 
         let estado: (String,) =
@@ -272,8 +275,8 @@ async fn debe_consolidar_el_corte_quincenal_por_vendedor_y_empresa() {
                 "INSERT INTO commissions.comisiones
                     (id, order_id, linea_clave, empresa_id, tienda_id, vendedor_id, venta_cents,
                      comision_cents, monto_vendedor_cents, monto_empresario_cents,
-                     participacion_empresa_cents, participacion_porcentaje, estado, creado_en)
-                 VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 60, 'acreditada', $11::date)",
+                     participacion_empresa_cents, estado, creado_en)
+                 VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'acreditada', $11::date)",
             )
             .bind(Uuid::new_v4())
             .bind(format!("of-{}", Uuid::new_v4()))
@@ -621,7 +624,8 @@ async fn debe_compensar_una_devolucion_parcial_proporcional() {
             tienda_id: Uuid::new_v4().to_string(),
             vendedor_id: Uuid::new_v4().to_string(),
             venta_cents: 40_000,
-            participacion: 50,
+            base_cents: 30_000,
+            participacion_empresa_porcentaje: None,
             cantidad: 4,
         };
         let mut tx = db.transaccion().await.expect("tx");
@@ -684,7 +688,8 @@ async fn debe_tope_la_compensacion_acumulada_a_la_cantidad_original() {
             tienda_id: Uuid::new_v4().to_string(),
             vendedor_id: Uuid::new_v4().to_string(),
             venta_cents: 40_000,
-            participacion: 50,
+            base_cents: 30_000,
+            participacion_empresa_porcentaje: None,
             cantidad: 4,
         };
         let mut tx = db.transaccion().await.expect("tx");
@@ -742,7 +747,8 @@ async fn debe_compensar_la_linea_completa_y_ser_idempotente() {
             tienda_id: Uuid::new_v4().to_string(),
             vendedor_id: Uuid::new_v4().to_string(),
             venta_cents: 10_000,
-            participacion: 50,
+            base_cents: 5_000,
+            participacion_empresa_porcentaje: None,
             cantidad: 2,
         };
         let mut tx = db.transaccion().await.expect("tx");
@@ -812,7 +818,8 @@ async fn debe_consumir_la_devolucion_recibida_y_compensar_por_evento() {
             tienda_id: Uuid::new_v4().to_string(),
             vendedor_id: Uuid::new_v4().to_string(),
             venta_cents: 20_000,
-            participacion: 50,
+            base_cents: 10_000,
+            participacion_empresa_porcentaje: None,
             cantidad: 2,
         };
         let mut tx = db.transaccion().await.expect("tx");
@@ -964,7 +971,8 @@ async fn debe_cerrar_dia_y_pagar_a_vendedor_y_empresa_con_retencion() {
                     tienda_id: Uuid::new_v4().to_string(),
                     vendedor_id: vendedor.clone(),
                     venta_cents: 10_000,
-                    participacion: 60,
+                    base_cents: 5_000,
+                    participacion_empresa_porcentaje: None,
                     cantidad: 1,
                 },
             )
@@ -999,18 +1007,18 @@ async fn debe_cerrar_dia_y_pagar_a_vendedor_y_empresa_con_retencion() {
             .await
             .expect("payouts vendedor");
         let payout_vendedor = payouts_vendedor.first().expect("payout vendedor");
-        assert_eq!(payout_vendedor.monto_cents, 5_280);
-        assert_eq!(payout_vendedor.retencion_cents, 53);
-        assert_eq!(payout_vendedor.monto_neto_cents, 5_227);
+        assert_eq!(payout_vendedor.monto_cents, 4_400);
+        assert_eq!(payout_vendedor.retencion_cents, 44);
+        assert_eq!(payout_vendedor.monto_neto_cents, 4_356);
 
         let payouts_empresa = dispersion
             .listar_payouts_empresa(&empresa, None)
             .await
             .expect("payouts empresa");
         let payout_empresa = payouts_empresa.first().expect("payout empresa");
-        assert_eq!(payout_empresa.monto_cents, 3_520);
-        assert_eq!(payout_empresa.retencion_cents, 35);
-        assert_eq!(payout_empresa.monto_neto_cents, 3_485);
+        assert_eq!(payout_empresa.monto_cents, 5_000);
+        assert_eq!(payout_empresa.retencion_cents, 50);
+        assert_eq!(payout_empresa.monto_neto_cents, 4_950);
 
         let confirmado = dispersion
             .confirmar(&payout_vendedor.id, Some("ext-dispersion-1"))
@@ -1135,7 +1143,8 @@ async fn debe_gestionar_configuracion_cuentas_y_payouts_de_dispersion() {
                     tienda_id: Uuid::new_v4().to_string(),
                     vendedor_id: vendedor.clone(),
                     venta_cents: 10_000,
-                    participacion: 60,
+                    base_cents: 5_000,
+                    participacion_empresa_porcentaje: None,
                     cantidad: 1,
                 },
             )

@@ -34,7 +34,6 @@ impl Empresas {
             "SELECT COALESCE(jsonb_agg(jsonb_build_object(
                         'id', u.id, 'nombre', u.nombre, 'correo', u.correo,
                         'rol', u.rol, 'tenant_id', u.tenant_id,
-                        'participacion_porcentaje', u.participacion_porcentaje,
                         'creado_en', u.creado_en
                     ) ORDER BY u.creado_en), '[]'::jsonb)
                FROM identity.usuarios u WHERE u.tenant_id = $1::uuid",

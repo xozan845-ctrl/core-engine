@@ -1,6 +1,7 @@
 use super::comunes::*;
 use super::prelude::*;
 use super::*;
+use sqlx::Row;
 
 impl Checkout {
     pub(super) async fn resolver_precios(
@@ -69,6 +70,115 @@ impl Checkout {
             }
         }
         Ok(resultado)
+    }
+
+    /// Asigna el porcentaje efectivo de participación empresarial por línea.
+    ///
+    /// Solo aplica a productos con vendedor (reventa). Si la oferta trae un
+    /// override manual válido (7–35 %) se usa; si no, se calcula según las
+    /// unidades vendidas del producto en los últimos 30 días. El resultado se
+    /// congela en `participacion_empresa_bps`.
+    pub(super) async fn asignar_participacion_empresa(
+        &self,
+        items: &mut [ItemOrden],
+        ofertas: &HashMap<String, OfertaExterna>,
+    ) {
+        let mut pendientes: Vec<(String, String)> = Vec::new();
+        let mut vistos: HashSet<(String, String)> = HashSet::new();
+        for item in items.iter() {
+            if item.item_type != "producto" || item.vendedor_id.is_none() {
+                continue;
+            }
+            let override_valido = ofertas
+                .get(&item.oferta_id)
+                .and_then(|oferta| oferta.participacion_empresa_porcentaje)
+                .filter(|valor| {
+                    (money::PARTICIPACION_EMPRESA_PORCENTAJE_MIN
+                        ..=money::PARTICIPACION_EMPRESA_PORCENTAJE_MAX)
+                        .contains(valor)
+                });
+            if override_valido.is_none() {
+                let clave = (item.empresa_id.clone(), item.item_id.clone());
+                if vistos.insert(clave.clone()) {
+                    pendientes.push(clave);
+                }
+            }
+        }
+        let rotacion = if pendientes.is_empty() {
+            HashMap::new()
+        } else {
+            self.rotacion_unidades_30d(&pendientes).await
+        };
+        for item in items.iter_mut() {
+            if item.item_type != "producto" || item.vendedor_id.is_none() {
+                item.participacion_empresa_bps = 0;
+                item.participacion_empresa_cents = 0;
+                continue;
+            }
+            let override_valido = ofertas
+                .get(&item.oferta_id)
+                .and_then(|oferta| oferta.participacion_empresa_porcentaje)
+                .filter(|valor| {
+                    (money::PARTICIPACION_EMPRESA_PORCENTAJE_MIN
+                        ..=money::PARTICIPACION_EMPRESA_PORCENTAJE_MAX)
+                        .contains(valor)
+                });
+            let porcentaje = match override_valido {
+                Some(valor) => valor,
+                None => {
+                    let unidades = rotacion
+                        .get(&(item.empresa_id.clone(), item.item_id.clone()))
+                        .copied()
+                        .unwrap_or(0);
+                    money::porcentaje_participacion_empresa_por_rotacion(unidades)
+                }
+            };
+            item.participacion_empresa_bps = porcentaje * 100;
+        }
+    }
+
+    async fn rotacion_unidades_30d(
+        &self,
+        claves: &[(String, String)],
+    ) -> HashMap<(String, String), i64> {
+        let mut item_ids: Vec<String> = claves.iter().map(|(_, item)| item.clone()).collect();
+        item_ids.sort();
+        item_ids.dedup();
+        let mut salida = HashMap::new();
+        let Ok(mut tx) = self.db.transaccion_servicio().await else {
+            return salida;
+        };
+        let filas = sqlx::query(
+            "SELECT item->>'empresa_id' AS empresa_id,
+                    item->>'item_id' AS item_id,
+                    COALESCE(SUM(CASE
+                      WHEN COALESCE(item->>'cantidad', '0') ~ '^[0-9]+$'
+                      THEN (item->>'cantidad')::bigint ELSE 0 END), 0)::bigint AS unidades
+               FROM orders.orden_vista o
+               CROSS JOIN LATERAL jsonb_array_elements(o.items_json) AS item
+              WHERE o.estado IN ('pagada', 'en_preparacion', 'enviada', 'aceptada', 'entregada')
+                AND o.creado_en >= NOW() - ($1::int * INTERVAL '1 day')
+                AND item->>'item_id' = ANY($2::text[])
+              GROUP BY 1, 2",
+        )
+        .bind(money::ROTACION_VENTANA_DIAS)
+        .bind(&item_ids)
+        .fetch_all(&mut *tx)
+        .await;
+        let filas = match filas {
+            Ok(filas) => filas,
+            Err(_) => return salida,
+        };
+        let _ = tx.commit().await;
+        for fila in filas {
+            let empresa: Option<String> = fila.try_get("empresa_id").ok();
+            let item: Option<String> = fila.try_get("item_id").ok();
+            let unidades: i64 = fila.try_get("unidades").unwrap_or(0);
+            if let (Some(empresa), Some(item)) = (empresa, item) {
+                salida.insert((empresa, item), unidades);
+            }
+        }
+        salida
     }
 
     pub(super) async fn validar_capacidades(
@@ -215,19 +325,13 @@ impl Checkout {
             cupon_restante = (cupon_restante - cupon_linea).max(0);
             let neto_final = (neto - cupon_linea).max(0);
             item.descuento_cupon_cents = cupon_linea;
-            let participacion_empresa_bps =
-                if item.item_type == "producto" && item.vendedor_id.is_some() {
-                    money::PARTICIPACION_EMPRESA_BPS
-                } else {
-                    0
-                };
             let costo_linea = item
                 .precio_base_unitario_cents
                 .saturating_mul(item.cantidad)
                 .max(0);
-            item.participacion_empresa_bps = participacion_empresa_bps;
-            item.participacion_empresa_cents = if participacion_empresa_bps > 0 {
-                money::participacion_empresa_sobre_venta_neta(neto_final, costo_linea)?
+            let margen_linea = neto_final.saturating_sub(costo_linea).max(0);
+            item.participacion_empresa_cents = if item.participacion_empresa_bps > 0 {
+                money::participacion_empresa(margen_linea, item.participacion_empresa_bps)?
             } else {
                 0
             };

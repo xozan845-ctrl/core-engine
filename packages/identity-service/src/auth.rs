@@ -113,8 +113,6 @@ pub struct TokenPayload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub personal_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub participacion_porcentaje: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rol_empresa_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub negocio_id: Option<String>,
@@ -139,7 +137,6 @@ pub struct UsuarioToken {
     pub nombre: String,
     pub tenant_id: Option<String>,
     pub personal_id: Option<String>,
-    pub participacion_porcentaje: Option<i64>,
     pub rol_empresa_id: Option<String>,
     pub negocio_id: Option<String>,
     pub tienda_id: Option<String>,
@@ -156,7 +153,6 @@ impl UsuarioToken {
             rol: rol.into(),
             tenant_id: None,
             personal_id: None,
-            participacion_porcentaje: None,
             rol_empresa_id: None,
             negocio_id: None,
             tienda_id: None,
@@ -175,8 +171,6 @@ pub struct UsuarioSesion {
     pub tenant_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub personal_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub participacion_porcentaje: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rol_empresa_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -209,7 +203,6 @@ fn base_payload(usuario: &UsuarioToken, tipo: &str, ttl_segundos: u64) -> TokenP
         nombre: Some(usuario.nombre.clone()),
         tenant_id: usuario.tenant_id.clone(),
         personal_id: usuario.personal_id.clone(),
-        participacion_porcentaje: usuario.participacion_porcentaje,
         rol_empresa_id: usuario.rol_empresa_id.clone(),
         negocio_id: usuario.negocio_id.clone(),
         tienda_id: usuario.tienda_id.clone(),
@@ -281,7 +274,6 @@ pub fn crear_sesion(
             rol: usuario.rol.clone(),
             tenant_id: usuario.tenant_id.clone(),
             personal_id: usuario.personal_id.clone(),
-            participacion_porcentaje: usuario.participacion_porcentaje,
             rol_empresa_id: usuario.rol_empresa_id.clone(),
             negocio_id: usuario.negocio_id.clone(),
             tienda_id: usuario.tienda_id.clone(),
@@ -312,8 +304,6 @@ pub struct UsuarioContexto {
     pub tenant_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub personal_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub participacion_porcentaje: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rol_empresa_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -346,8 +336,6 @@ impl UsuarioContexto {
             nombre: leer("x-user-nombre"),
             tenant_id: leer("x-tenant"),
             personal_id: leer("x-user-personal"),
-            participacion_porcentaje: leer("x-user-participacion")
-                .and_then(|valor| valor.parse::<i64>().ok()),
             rol_empresa_id: leer("x-user-rol-empresa"),
             negocio_id: leer("x-negocio"),
             tienda_id: leer("x-user-tienda"),
@@ -659,7 +647,6 @@ mod tests {
             nombre: "Usuario".into(),
             tenant_id: Some("22222222-2222-4222-8222-222222222222".into()),
             personal_id: None,
-            participacion_porcentaje: Some(40),
             rol_empresa_id: None,
             negocio_id: Some("33333333-3333-4333-8333-333333333333".into()),
             tienda_id: Some("44444444-4444-4444-8444-444444444444".into()),
@@ -677,7 +664,6 @@ mod tests {
             payload.tenant_id.as_deref(),
             Some("22222222-2222-4222-8222-222222222222")
         );
-        assert_eq!(payload.participacion_porcentaje, Some(40));
         assert_eq!(
             payload.negocio_id.as_deref(),
             Some("33333333-3333-4333-8333-333333333333")
@@ -751,11 +737,9 @@ mod tests {
         headers.insert("x-user-id", "u-1".parse().expect("header"));
         headers.insert("x-user-rol", "empresario".parse().expect("header"));
         headers.insert("x-tenant", "t-1".parse().expect("header"));
-        headers.insert("x-user-participacion", "25".parse().expect("header"));
         let contexto = UsuarioContexto::desde_headers(&headers).expect("contexto");
         assert_eq!(contexto.user_id, "u-1");
         assert_eq!(contexto.tenant_id.as_deref(), Some("t-1"));
-        assert_eq!(contexto.participacion_porcentaje, Some(25));
     }
 
     #[test]

@@ -228,7 +228,6 @@ impl ApiKeys {
             nombre: api_key.nombre.clone(),
             tenant_id: Some(api_key.empresa_id.clone()),
             personal_id: None,
-            participacion_porcentaje: None,
             rol_empresa_id: None,
             negocio_id: None,
             tienda_id: None,

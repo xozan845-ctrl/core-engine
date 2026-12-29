@@ -141,11 +141,6 @@ const VENDEDOR: &[ReglaCampo] = &[
     campo("nombre", true, &[Regla::Texto, Regla::Longitud(2, 120)]),
     campo("correo", true, &[Regla::Correo]),
     campo("contrasena", true, &[Regla::Texto, Regla::MinLongitud(8)]),
-    campo(
-        "participacion_porcentaje",
-        true,
-        &[Regla::Entero, Regla::Min(0.0), Regla::Max(100.0)],
-    ),
 ];
 
 fn created(valor: Value) -> Result<Response, ApiError> {
@@ -550,11 +545,6 @@ pub async fn crear_vendedor(
                     .and_then(Value::as_str)
                     .unwrap_or_default()
                     .to_string(),
-                participacion_porcentaje: dto
-                    .get("participacion_porcentaje")
-                    .and_then(Value::as_i64)
-                    .and_then(|valor| i32::try_from(valor).ok())
-                    .unwrap_or(0),
             },
         )
         .await?;
@@ -619,12 +609,10 @@ mod tests {
             &json!({
                 "nombre": "Vendedor",
                 "correo": "v@test.dev",
-                "contrasena": "ClaveSegura2026!",
-                "participacion_porcentaje": 40
+                "contrasena": "ClaveSegura2026!"
             })
         )
         .is_ok());
-        assert!(validar(VENDEDOR, &json!({"participacion_porcentaje": 101})).is_err());
         assert!(validar(SLUG, &json!({"slug": "mi-empresa"})).is_ok());
         assert!(validar(SLUG, &json!({"slug": "x"})).is_err());
     }

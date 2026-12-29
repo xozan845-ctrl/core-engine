@@ -69,9 +69,9 @@ visible sincronizado por eventos.
 
 | Tabla | Contenido |
 |---|---|
-| `stores.tiendas` | Empresa, negocio, propietario, vendedor, participación, nombre, descripción, contacto público (correo, teléfono, dirección/ciudad/departamento/país y coordenadas), slug, logo, fondos, tema, hero, SEO, contenido |
+| `stores.tiendas` | Empresa, negocio, propietario, vendedor, nombre, descripción, contacto público (correo, teléfono, dirección/ciudad/departamento/país y coordenadas), slug, logo, fondos, tema, hero, SEO, contenido |
 | `stores.tienda_slugs` | Historial de slugs para redirección `301` |
-| `stores.ofertas` | Item publicado: tipo, `item_id`, SKU, nombre, atributos, imagen, margen, precio base/venta, stock, estado, moneda |
+| `stores.ofertas` | Item publicado: tipo, `item_id`, SKU, nombre, atributos, imagen, margen, precio base/venta, participación empresarial de la oferta (override opcional 7–35 %), stock, estado, moneda |
 | `stores.historico_precios` | Precio anterior/nuevo y vigencia (RN-08) |
 | `stores.eventos_procesados` | Idempotencia de `stock.updated` |
 | `stores.eventos_procesados` | Única tabla de eventos (idempotencia de consumo) |
@@ -99,7 +99,7 @@ visible sincronizado por eventos.
 | RN-01 | `precio_venta = round(precio_base × (1 + margen/100))`, enteros en centavos |
 | RN-02 | Publicación rechazada si stock < 1; el consumidor pasa la oferta a `agotada` cuando baja a 0 |
 | RN-08 | Cambio de margen/precio base escribe histórico; no reescribe compras pasadas |
-| Participación | La tienda guarda `participacion_porcentaje` del vendedor; se congela en la oferta |
+| Participación | Sin porcentaje configurable del vendedor; la oferta guarda un override opcional de participación empresarial (7–35 %; el checkout calcula automático por rotación si está vacío) |
 | Propiedad | Solo el propietario o personal asignado a la tienda puede publicar/editar |
 | Herencia visual | `plataforma → empresa → tienda`; cada nivel solo sobrescribe lo definido |
 | Medios | Logo/fondo deben existir en storage, ser públicos, del tenant y del MIME permitido |
@@ -115,8 +115,8 @@ visible sincronizado por eventos.
 
 `POST /api/v2/vendedores/tienda` crea la tienda del vendedor autenticado:
 
-- Si es `empresario`, la participación se toma de su contexto; si es
-  `vendedor`, se valida contra su asignación.
+- Si es `empresario`, la tienda queda sin vendedor asignado; si es `vendedor`,
+  se registra como titular de la tienda.
 - Se asigna el negocio predeterminado si no se indica uno.
 - En la capa gratuita la empresa admite hasta **5 tiendas**; al intentar la
   sexta sin suscripción activa, `identity-service` responde `402
@@ -159,8 +159,8 @@ Modos: `claro`, `oscuro`, `auto`.
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| POST | `/api/v2/vendedores/productos` | Publicar item con margen |
-| PATCH | `/api/v2/vendedores/productos/{id}` | Cambiar margen de una oferta |
+| POST | `/api/v2/vendedores/productos` | Publicar item con precio de reventa y override opcional de participación empresarial |
+| PATCH | `/api/v2/vendedores/productos/{id}` | Cambiar precio de reventa y/o participación empresarial (7–35 %; `null` = automático) |
 | GET | `/api/v2/vendedores/me/ofertas` | Ofertas del vendedor |
 | GET | `/api/v2/empresarios/me/tiendas` | Tiendas de la empresa |
 | GET | `/api/v2/vendedores/me/tienda` | Tienda propia |
