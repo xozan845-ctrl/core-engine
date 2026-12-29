@@ -798,3 +798,65 @@ where
     notifications_service::logs::ejecutar_con_contexto(__core_engine_contexto_pruebas(), futuro)
         .await
 }
+
+#[tokio::test]
+async fn no_debe_procesar_si_falla_el_claim_de_idempotencia() {
+    __core_engine_en_contexto(async {
+        let Some(url) = url() else {
+            eprintln!("TEST_DATABASE_URL no definida: se omite la integración");
+            return;
+        };
+        let (db, pool) = preparar(&url).await;
+        let event_id = Uuid::new_v4();
+        let trigger = format!(
+            "CREATE OR REPLACE FUNCTION notifications.fn_test_fallar_evento_procesado()
+             RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN
+               IF NEW.event_id = '{event_id}'::uuid THEN
+                 RAISE EXCEPTION 'fallo simulado al registrar event_id';
+               END IF;
+               RETURN NEW;
+             END;
+             $$;
+             DROP TRIGGER IF EXISTS fail_evento_procesado ON notifications.eventos_procesados;
+             CREATE TRIGGER fail_evento_procesado
+               BEFORE INSERT ON notifications.eventos_procesados
+               FOR EACH ROW EXECUTE FUNCTION notifications.fn_test_fallar_evento_procesado();"
+        );
+        sqlx::raw_sql(&trigger)
+            .execute(&pool)
+            .await
+            .expect("trigger de fallo");
+        let procesador = Arc::new(Procesador {
+            veces: AtomicUsize::new(0),
+            falla: false,
+        });
+        let consumidor = ConsumidorNotificaciones::nuevo(
+            Arc::clone(&db),
+            Arc::clone(&procesador) as Arc<dyn NotificacionesPort>,
+        );
+        let error = consumidor
+            .manejar(evento(event_id))
+            .await
+            .expect_err("el claim debe fallar");
+        assert!(error.mensaje().contains("fallo simulado"));
+        assert_eq!(
+            procesador.veces.load(Ordering::SeqCst),
+            0,
+            "no debe enviarse notificación si falla la marca de idempotencia"
+        );
+        sqlx::raw_sql(
+            "DROP TRIGGER fail_evento_procesado ON notifications.eventos_procesados;
+             DROP FUNCTION notifications.fn_test_fallar_evento_procesado();",
+        )
+        .execute(&pool)
+        .await
+        .expect("limpiar trigger");
+        consumidor
+            .manejar(evento(event_id))
+            .await
+            .expect("reintento tras limpiar fallo");
+        assert_eq!(procesador.veces.load(Ordering::SeqCst), 1);
+    })
+    .await
+}
