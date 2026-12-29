@@ -248,6 +248,16 @@ impl Auth {
         self.sesion_de(usuario, None, None).await
     }
 
+    /// Reemite la sesión de un usuario existente tras aceptar una invitación.
+    pub async fn crear_sesion_para(&self, usuario_id: &str) -> Result<Sesion, ApiError> {
+        let usuario = self
+            .usuarios
+            .encontrar_por_id(usuario_id)
+            .await?
+            .ok_or_else(|| ApiError::no_encontrado("Usuario", usuario_id))?;
+        self.crear_sesion(&usuario).await
+    }
+
     async fn validar_correo_verificado(&self, usuario: &Usuario) -> Result<(), ApiError> {
         if self.exigir_correo_verificado && !self.usuarios.correo_verificado(&usuario.id).await? {
             return Err(ApiError::nueva(
