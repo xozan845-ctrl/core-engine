@@ -220,7 +220,8 @@ impl OrderViewRepository {
                  FROM orders.orden_vista o,
                       jsonb_array_elements(o.items_json) item
                 WHERE item->>'empresa_id' = $1
-                  AND ($2::uuid IS NULL OR NULLIF(item->>'negocio_id', '')::uuid = $2)
+                  AND o.estado NOT IN ('cancelada', 'devuelta')
+                  AND ($2::uuid IS NULL OR NULLIF(item->>'negocio_id', '')::uuid = $2::uuid)
                   AND ($3::timestamptz IS NULL OR o.creado_en >= $3::timestamptz)
                   AND ($4::timestamptz IS NULL OR o.creado_en <= $4::timestamptz)
              )
@@ -252,6 +253,216 @@ impl OrderViewRepository {
                 }))
             })
             .collect()
+    }
+
+    /// Resumen operativo de la empresa para el Inicio. Ignora el negocio activo
+    /// de la sesión: el ámbito empresa es el valor por defecto y `negocio_id`
+    /// solo se aplica si el cliente lo pide explícitamente.
+    pub async fn resumen_inicio_empresa(
+        &self,
+        db: &crate::db::Db,
+        empresa_id: &str,
+        negocio_id: Option<&str>,
+        desde: Option<&str>,
+        hasta: Option<&str>,
+    ) -> Result<Value, ApiError> {
+        let mut tx = db.transaccion().await.map_err(error_db)?;
+        let estados = sqlx::query(
+            "WITH lineas AS (
+               SELECT o.id AS order_id,
+                      o.estado,
+                      o.comprador_id::text AS comprador_id,
+                      o.creado_en,
+                      COALESCE(
+                        NULLIF((item->>'total_linea_cents')::bigint, 0),
+                        GREATEST(
+                          COALESCE((item->>'cantidad')::bigint, 0)
+                            * COALESCE((item->>'precio_unitario_cents')::bigint, 0)
+                            - COALESCE((item->>'descuento_cents')::bigint, 0)
+                            - COALESCE((item->>'descuento_cupon_cents')::bigint, 0),
+                          0
+                        )
+                      )::bigint AS total_linea_cents
+                 FROM orders.orden_vista o,
+                      jsonb_array_elements(o.items_json) item
+                WHERE item->>'empresa_id' = $1
+                  AND o.tipo_orden = 'compra'
+                  AND ($2::uuid IS NULL OR NULLIF(item->>'negocio_id', '')::uuid = $2::uuid)
+                  AND ($3::timestamptz IS NULL OR o.creado_en >= $3::timestamptz)
+                  AND ($4::timestamptz IS NULL OR o.creado_en <= $4::timestamptz)
+             ),
+             ordenes AS (
+               SELECT order_id,
+                      MIN(estado) AS estado,
+                      MAX(comprador_id) AS comprador_id,
+                      MIN(creado_en) AS creado_en,
+                      COALESCE(SUM(total_linea_cents), 0)::bigint AS total_cents
+                 FROM lineas
+                GROUP BY order_id
+             )
+             SELECT estado,
+                    COUNT(*)::bigint AS ordenes,
+                    COALESCE(SUM(total_cents), 0)::bigint AS total_cents
+               FROM ordenes
+              GROUP BY estado
+              ORDER BY estado",
+        )
+        .bind(empresa_id)
+        .bind(negocio_id)
+        .bind(desde)
+        .bind(hasta)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(error_db)?;
+        tx.commit().await.map_err(error_db)?;
+
+        let mut pedidos = 0i64;
+        let mut pedidos_cobrados = 0i64;
+        let mut pedidos_por_confirmar = 0i64;
+        let mut pedidos_cancelados = 0i64;
+        let mut pedidos_devueltos = 0i64;
+        let mut ventas_cobradas = 0i64;
+        let mut ventas_creadas = 0i64;
+        let mut por_estado = Vec::with_capacity(estados.len());
+        for fila in &estados {
+            let estado: String = fila.try_get("estado").map_err(error_db)?;
+            let ordenes: i64 = fila.try_get("ordenes").map_err(error_db)?;
+            let total: i64 = fila.try_get("total_cents").map_err(error_db)?;
+            pedidos += ordenes;
+            ventas_creadas += total;
+            match estado.as_str() {
+                "pagada" | "en_preparacion" | "enviada" | "entregada" => {
+                    pedidos_cobrados += ordenes;
+                    ventas_cobradas += total;
+                }
+                "creada" | "pendiente" => pedidos_por_confirmar += ordenes,
+                "cancelada" => pedidos_cancelados += ordenes,
+                "devuelta" => pedidos_devueltos += ordenes,
+                _ => {}
+            }
+            por_estado.push(serde_json::json!({
+                "estado": estado,
+                "ordenes": ordenes,
+                "total_cents": total,
+            }));
+        }
+
+        let mut tx = db.transaccion().await.map_err(error_db)?;
+        let clientes_unicos: i64 = sqlx::query_scalar(
+            "WITH lineas AS (
+               SELECT o.id AS order_id, o.estado, o.comprador_id::text AS comprador_id
+                 FROM orders.orden_vista o,
+                      jsonb_array_elements(o.items_json) item
+                WHERE item->>'empresa_id' = $1
+                  AND o.tipo_orden = 'compra'
+                  AND ($2::uuid IS NULL OR NULLIF(item->>'negocio_id', '')::uuid = $2::uuid)
+                  AND ($3::timestamptz IS NULL OR o.creado_en >= $3::timestamptz)
+                  AND ($4::timestamptz IS NULL OR o.creado_en <= $4::timestamptz)
+             ),
+             ordenes AS (
+               SELECT order_id, MIN(estado) AS estado, MAX(comprador_id) AS comprador_id
+                 FROM lineas GROUP BY order_id
+             )
+             SELECT COUNT(DISTINCT comprador_id)::bigint
+               FROM ordenes
+              WHERE comprador_id IS NOT NULL
+                AND estado NOT IN ('cancelada', 'devuelta')",
+        )
+        .bind(empresa_id)
+        .bind(negocio_id)
+        .bind(desde)
+        .bind(hasta)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(error_db)?;
+
+        let serie = sqlx::query(
+            "WITH lineas AS (
+               SELECT o.id AS order_id,
+                      o.estado,
+                      o.creado_en,
+                      COALESCE(
+                        NULLIF((item->>'total_linea_cents')::bigint, 0),
+                        GREATEST(
+                          COALESCE((item->>'cantidad')::bigint, 0)
+                            * COALESCE((item->>'precio_unitario_cents')::bigint, 0)
+                            - COALESCE((item->>'descuento_cents')::bigint, 0)
+                            - COALESCE((item->>'descuento_cupon_cents')::bigint, 0),
+                          0
+                        )
+                      )::bigint AS total_linea_cents
+                 FROM orders.orden_vista o,
+                      jsonb_array_elements(o.items_json) item
+                WHERE item->>'empresa_id' = $1
+                  AND o.tipo_orden = 'compra'
+                  AND ($2::uuid IS NULL OR NULLIF(item->>'negocio_id', '')::uuid = $2::uuid)
+                  AND ($3::timestamptz IS NULL OR o.creado_en >= $3::timestamptz)
+                  AND ($4::timestamptz IS NULL OR o.creado_en <= $4::timestamptz)
+             ),
+             ordenes AS (
+               SELECT order_id,
+                      MIN(estado) AS estado,
+                      MIN(creado_en) AS creado_en,
+                      COALESCE(SUM(total_linea_cents), 0)::bigint AS total_cents
+                 FROM lineas
+                GROUP BY order_id
+             )
+             SELECT TO_CHAR(creado_en AT TIME ZONE 'America/Managua', 'YYYY-MM-DD') AS fecha,
+                    COUNT(*)::bigint AS ordenes,
+                    COALESCE(SUM(CASE
+                      WHEN estado IN ('pagada', 'en_preparacion', 'enviada', 'entregada')
+                      THEN total_cents ELSE 0 END), 0)::bigint AS ventas_cents,
+                    COALESCE(SUM(CASE
+                      WHEN estado IN ('creada', 'pendiente') THEN 1 ELSE 0 END), 0)::bigint
+                      AS por_confirmar
+               FROM ordenes
+              GROUP BY 1
+              ORDER BY 1",
+        )
+        .bind(empresa_id)
+        .bind(negocio_id)
+        .bind(desde)
+        .bind(hasta)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(error_db)?;
+        tx.commit().await.map_err(error_db)?;
+        let serie_diaria = serie
+            .iter()
+            .map(|fila| {
+                Ok(serde_json::json!({
+                    "fecha": fila.try_get::<String, _>("fecha").map_err(error_db)?,
+                    "ordenes": fila.try_get::<i64, _>("ordenes").map_err(error_db)?,
+                    "ventas_cents": fila.try_get::<i64, _>("ventas_cents").map_err(error_db)?,
+                    "por_confirmar": fila.try_get::<i64, _>("por_confirmar").map_err(error_db)?,
+                }))
+            })
+            .collect::<Result<Vec<_>, ApiError>>()?;
+
+        Ok(serde_json::json!({
+            "empresa_id": empresa_id,
+            "negocio_id": negocio_id,
+            "desde": desde,
+            "hasta": hasta,
+            "actualizado_en": chrono::Utc::now().to_rfc3339(),
+            "totales": {
+                "pedidos": pedidos,
+                "pedidos_cobrados": pedidos_cobrados,
+                "pedidos_por_confirmar": pedidos_por_confirmar,
+                "pedidos_cancelados": pedidos_cancelados,
+                "pedidos_devueltos": pedidos_devueltos,
+                "ventas_cobradas_cents": ventas_cobradas,
+                "ventas_creadas_cents": ventas_creadas,
+                "ticket_promedio_cents": if pedidos_cobrados > 0 {
+                    ventas_cobradas / pedidos_cobrados
+                } else {
+                    0
+                },
+                "clientes_unicos": clientes_unicos,
+            },
+            "por_estado": por_estado,
+            "serie_diaria": serie_diaria,
+        }))
     }
 
     pub async fn listar_todo(
