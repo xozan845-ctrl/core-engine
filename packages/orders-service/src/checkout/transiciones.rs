@@ -4,6 +4,9 @@ use super::*;
 
 impl Checkout {
     /// Cambio de estado (logística → orders) con evento + outbox atómicos.
+    /// Envoltorio que abre su propia transacción; los consumidores usan
+    /// `transicionar_en_tx` para incluir el efecto y la marca de idempotencia
+    /// en una sola transacción (R-DI-4).
     pub async fn transicionar(
         &self,
         order_id: &str,
@@ -12,19 +15,53 @@ impl Checkout {
         actor: Option<&str>,
         evento_adicional: Option<(&str, Value)>,
     ) -> Result<OrderView, ApiError> {
+        let mut tx = self.db.transaccion().await.map_err(error_db)?;
+        self.transicionar_en_tx(
+            &mut tx,
+            order_id,
+            estado_nuevo,
+            motivo,
+            actor,
+            evento_adicional,
+        )
+        .await?;
+        tx.commit().await.map_err(error_db)?;
+
+        let vista = self
+            .vistas
+            .encontrar(&self.db, order_id)
+            .await?
+            .ok_or_else(|| ApiError::no_encontrado("Orden", order_id))?;
+        if estado_nuevo == "pagada" {
+            self.acumular_fidelizacion(&vista).await;
+        }
+        Ok(vista)
+    }
+
+    /// Aplica la transición dentro de la transacción del llamador. El llamador
+    /// es responsable del `commit`; así el evento de outbox, el cambio de estado
+    /// y la idempotencia del consumidor comparten una única transacción.
+    pub async fn transicionar_en_tx(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        order_id: &str,
+        estado_nuevo: &str,
+        motivo: Option<&str>,
+        actor: Option<&str>,
+        evento_adicional: Option<(&str, Value)>,
+    ) -> Result<(), ApiError> {
         // Serializa todos los cambios de estado de esta orden. Sin el lock, el
         // barrido de expiración y la confirmación de pago podrían reconstruir
         // ambos `creada`, y el segundo evento podría cancelar una orden ya pagada.
-        let mut tx = self.db.transaccion().await.map_err(error_db)?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
             .bind(order_id)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(error_db)?;
 
         // Leer la historia solo después de tomar el lock; así se valida contra
         // el estado que dejó la transición ganadora.
-        let historia = OrderEventStore.historia_de_en_tx(&mut tx, order_id).await?;
+        let historia = OrderEventStore.historia_de_en_tx(tx, order_id).await?;
         if historia.is_empty() {
             return Err(ApiError::no_encontrado("Orden", order_id));
         }
@@ -37,7 +74,7 @@ impl Checkout {
             ));
         }
         self.tipos
-            .validar_en_tx(&mut tx, &estado.tipo_orden, &estado.estado, estado_nuevo)
+            .validar_en_tx(tx, &estado.tipo_orden, &estado.estado, estado_nuevo)
             .await?;
         let actor_final = actor.unwrap_or("sistema");
         let ocurrido_en = iso_ms(Utc::now());
@@ -46,7 +83,7 @@ impl Checkout {
         let motivo_cancelacion = motivo.unwrap_or("cancelacion");
         OrderEventStore
             .append_en_transaccion(
-                &mut tx,
+                tx,
                 order_id,
                 "OrderStatusUpdatedEvent",
                 &json!({
@@ -72,7 +109,7 @@ impl Checkout {
                 "empresa_ids": empresas_de_items(&estado.items),
             },
         });
-        self.insertar_outbox(&mut tx, &evento).await?;
+        self.insertar_outbox(tx, &evento).await?;
         if liberar_stock {
             // Un pago manual que seguía pendiente ya no puede confirmarse: se
             // rechaza en la misma transacción que la cancelación. Los cargos
@@ -98,7 +135,7 @@ impl Checkout {
             .bind(order_id)
             .bind(motivo_cancelacion)
             .bind(self.pagos.proveedor_default_codigo())
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(error_db)?;
 
@@ -115,7 +152,7 @@ impl Checkout {
                     "motivo": motivo_cancelacion,
                 },
             });
-            self.insertar_outbox(&mut tx, &cancelacion).await?;
+            self.insertar_outbox(tx, &cancelacion).await?;
 
             // Si la orden ya estaba pagada, además corresponde revertir la
             // venta (finanzas y comisiones).
@@ -130,7 +167,7 @@ impl Checkout {
                         "motivo": motivo_cancelacion,
                     },
                 });
-                self.insertar_outbox(&mut tx, &devolucion).await?;
+                self.insertar_outbox(tx, &devolucion).await?;
             }
         }
         if let Some((tipo, data)) = evento_adicional {
@@ -144,20 +181,10 @@ impl Checkout {
                     "ocurrido_en": ocurrido_en,
                     "data": data,
                 });
-                self.insertar_outbox(&mut tx, &extra).await?;
+                self.insertar_outbox(tx, &extra).await?;
             }
         }
-        tx.commit().await.map_err(error_db)?;
-
-        let vista = self
-            .vistas
-            .encontrar(&self.db, order_id)
-            .await?
-            .ok_or_else(|| ApiError::no_encontrado("Orden", order_id))?;
-        if estado_nuevo == "pagada" {
-            self.acumular_fidelizacion(&vista).await;
-        }
-        Ok(vista)
+        Ok(())
     }
 
     /// Acumula puntos de fidelización cuando la orden pasa a `pagada`.
@@ -165,6 +192,17 @@ impl Checkout {
     /// Es *best-effort*: un fallo de fidelización no revierte el pago ya
     /// confirmado. La acumulación es idempotente por `(tarjeta, orden)`, así
     /// que un reintento posterior no duplica puntos.
+    /// Aplica la fidelización best-effort después del commit de una transición
+    /// a `pagada` (p. ej. desde el consumidor de stock).
+    pub(crate) async fn acumular_fidelizacion_de_orden(&self, order_id: &str, estado_nuevo: &str) {
+        if estado_nuevo != "pagada" {
+            return;
+        }
+        if let Ok(Some(vista)) = self.vistas.encontrar(&self.db, order_id).await {
+            self.acumular_fidelizacion(&vista).await;
+        }
+    }
+
     pub(super) async fn acumular_fidelizacion(&self, vista: &OrderView) {
         let Some(parte_id) = vista.parte_id.as_deref() else {
             return;
