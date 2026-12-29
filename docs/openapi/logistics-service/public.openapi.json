@@ -357,6 +357,105 @@
           "Envíos"
         ]
       }
+    },
+    "/api/v2/logistica/configuracion": {
+      "get": {
+        "operationId": "LogisticaConfiguracionController_obtener",
+        "parameters": [
+          {
+            "name": "empresa_id",
+            "required": false,
+            "in": "query",
+            "description": "Empresa a consultar (obligatorio para admin)",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Configuración operativa de logística",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ConfiguracionLogisticaResponseDto"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/MetaRespuesta"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Obtener configuración operativa de logística",
+        "tags": [
+          "Logística"
+        ]
+      },
+      "patch": {
+        "operationId": "LogisticaConfiguracionController_actualizar",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActualizarConfiguracionRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Configuración actualizada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ConfiguracionLogisticaResponseDto"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/MetaRespuesta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validación (VALIDACION)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Actualizar configuración operativa de logística",
+        "tags": [
+          "Logística"
+        ]
+      }
     }
   },
   "components": {
@@ -666,6 +765,90 @@
           "total_cents",
           "estado"
         ]
+      },
+      "ConfiguracionLogisticaResponseDto": {
+        "type": "object",
+        "required": [
+          "empresa_id",
+          "nombre_operacion",
+          "permitir_contraentrega",
+          "notificar_incidencias",
+          "configurada"
+        ],
+        "properties": {
+          "empresa_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nombre_operacion": {
+            "type": "string"
+          },
+          "telefono_contacto": {
+            "type": "string",
+            "nullable": true
+          },
+          "correo_contacto": {
+            "type": "string",
+            "nullable": true
+          },
+          "hora_corte": {
+            "type": "string",
+            "nullable": true,
+            "example": "17:00"
+          },
+          "permitir_contraentrega": {
+            "type": "boolean"
+          },
+          "notificar_incidencias": {
+            "type": "boolean"
+          },
+          "configurada": {
+            "type": "boolean"
+          },
+          "actualizado_en": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "ActualizarConfiguracionRequestDto": {
+        "type": "object",
+        "properties": {
+          "empresa_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Obligatorio para admin; ignorado para empresario"
+          },
+          "nombre_operacion": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "telefono_contacto": {
+            "type": "string",
+            "maxLength": 32,
+            "nullable": true
+          },
+          "correo_contacto": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 160,
+            "nullable": true
+          },
+          "hora_corte": {
+            "type": "string",
+            "nullable": true,
+            "example": "17:00",
+            "description": "Formato HH:MM"
+          },
+          "permitir_contraentrega": {
+            "type": "boolean"
+          },
+          "notificar_incidencias": {
+            "type": "boolean"
+          }
+        }
       }
     }
   }

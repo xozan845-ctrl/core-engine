@@ -78,8 +78,10 @@ pub struct Envios {
     outbox: Outbox,
 }
 
+mod configuracion;
 mod preparacion;
 mod seguimiento;
+pub use configuracion::{CambioConfiguracion, ConfiguracionLogistica};
 
 impl Envios {
     pub fn nueva(
@@ -156,6 +158,17 @@ pub trait EnviosPort: Send + Sync {
     async fn de_orden(&self, order_id: &str) -> Result<Option<Envio>, ApiError>;
 
     async fn listar(&self) -> Result<Vec<EnvioConMonto>, ApiError>;
+
+    async fn obtener_configuracion(
+        &self,
+        empresa_id: &str,
+    ) -> Result<ConfiguracionLogistica, ApiError>;
+
+    async fn actualizar_configuracion(
+        &self,
+        empresa_id: &str,
+        cambio: &CambioConfiguracion,
+    ) -> Result<ConfiguracionLogistica, ApiError>;
 
     async fn avanzar_estado_orden(
         &self,
@@ -257,6 +270,21 @@ impl EnviosPort for Envios {
         Envios::listar(self).await
     }
 
+    async fn obtener_configuracion(
+        &self,
+        empresa_id: &str,
+    ) -> Result<ConfiguracionLogistica, ApiError> {
+        Envios::obtener_configuracion(self, empresa_id).await
+    }
+
+    async fn actualizar_configuracion(
+        &self,
+        empresa_id: &str,
+        cambio: &CambioConfiguracion,
+    ) -> Result<ConfiguracionLogistica, ApiError> {
+        Envios::actualizar_configuracion(self, empresa_id, cambio).await
+    }
+
     async fn avanzar_estado_orden(
         &self,
         order_id: &str,
@@ -343,6 +371,18 @@ impl EnviosPort for EnviosNoDisponible {
     }
 
     async fn listar(&self) -> Result<Vec<EnvioConMonto>, ApiError> {
+        Err(ApiError::servicio_no_disponible("postgres"))
+    }
+
+    async fn obtener_configuracion(&self, _: &str) -> Result<ConfiguracionLogistica, ApiError> {
+        Err(ApiError::servicio_no_disponible("postgres"))
+    }
+
+    async fn actualizar_configuracion(
+        &self,
+        _: &str,
+        _: &CambioConfiguracion,
+    ) -> Result<ConfiguracionLogistica, ApiError> {
         Err(ApiError::servicio_no_disponible("postgres"))
     }
 

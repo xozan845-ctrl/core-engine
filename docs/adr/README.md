@@ -84,3 +84,4 @@ este índice evita mezclar las decisiones nuevas con las ADR históricas.
 - Los cambios estructurales posteriores deben enlazar este ADR y registrar una
   nueva decisión o una enmienda explícita; no se modifica silenciosamente el
   alcance aceptado.
+| [0069](./0069-logistica-configuracion.md) | Aceptado (implementado) | Configuración operativa de logística por empresa (`logistics.configuracion`, RLS y gateway) |

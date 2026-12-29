@@ -3,6 +3,7 @@
 //! Misma composición de capas que el servicio TypeScript: correlación (más
 //! externa) → métricas → envelope → handler.
 
+pub mod configuracion;
 pub mod dead_letters;
 pub mod envelope;
 pub mod envios;
@@ -57,6 +58,10 @@ pub fn build_router(state: AppState) -> Router {
             patch(envios::avanzar_estado_orden),
         )
         .route("/api/v2/admin/envios", get(envios::listar_admin))
+        .route(
+            "/api/v2/logistica/configuracion",
+            get(configuracion::obtener).patch(configuracion::actualizar),
+        )
         .route("/api/v2/empresarios/me/envios", get(envios::listar_empresa))
         .route(
             "/api/v2/empresarios/me/envios/{id}/asignacion",
