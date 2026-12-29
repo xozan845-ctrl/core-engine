@@ -11,6 +11,7 @@ pub mod clientes;
 pub mod config;
 pub mod consumidor;
 pub mod db;
+pub mod dead_letters;
 pub mod email;
 pub mod errors;
 pub mod http;

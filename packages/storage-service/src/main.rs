@@ -44,16 +44,17 @@ async fn main() {
             std::process::exit(1);
         }
     };
-    let rabbit = Arc::new(Rabbit::nueva(
-        config.rabbitmq_url.as_deref().unwrap_or_default(),
-    ));
+    let metrics = Arc::new(Metrics::nueva(servicio.clone()));
+    let rabbit = Arc::new(
+        Rabbit::nueva(config.rabbitmq_url.as_deref().unwrap_or_default())
+            .con_metrics(Arc::clone(&metrics)),
+    );
     if let Err(error) = rabbit.conectar().await {
         eprintln!("No se pudo conectar a RabbitMQ: {error}");
         std::process::exit(1);
     }
     rabbit.iniciar_supervisor();
 
-    let metrics = Arc::new(Metrics::nueva(servicio.clone()));
     let almacen: Arc<dyn AlmacenObjetos> = Arc::new(AlmacenS3::nueva(&config));
     let config = Arc::new(config);
     let buckets = Arc::new(Buckets::nueva(

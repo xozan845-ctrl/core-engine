@@ -69,7 +69,7 @@ export default defineSuite({
 
     test('R-OB-2: outbox y RabbitMQ propagan request_id en payload y header', () => {
       const outbox = readText(join(packagesRoot, 'orders-service', 'src', 'outbox.rs'));
-      const rabbit = readText(join(packagesRoot, 'orders-service', 'src', 'rabbit.rs'));
+      const rabbit = readText(join(packagesRoot, 'orders-service', 'src', 'rabbit', 'mod.rs'));
       assert.match(outbox, /request_id/, 'el outbox no persiste el request_id');
       assert.match(outbox, /json!\(ctx\.request_id\)/, 'el outbox no usa el request_id');
       assert.match(rabbit, /x-request-id/, 'RabbitMQ no publica x-request-id');

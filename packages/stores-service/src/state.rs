@@ -8,6 +8,7 @@ use crate::clients::{
 use crate::config::Config;
 use crate::metrics::Metrics;
 use crate::ofertas::Ofertas;
+use crate::rabbit::Rabbit;
 use crate::tiendas::Tiendas;
 use std::sync::Arc;
 use std::time::Instant;
@@ -16,6 +17,7 @@ use std::time::Instant;
 pub struct AppState {
     pub config: Arc<Config>,
     pub metrics: Arc<Metrics>,
+    pub rabbit: Option<Arc<Rabbit>>,
     pub capacidades: Arc<dyn Capacidades>,
     pub temas: Arc<dyn TemasIdentity>,
     pub storage: Arc<dyn ObjetosStorage>,
@@ -43,6 +45,7 @@ impl AppState {
             db: None,
             tiendas: None,
             ofertas: None,
+            rabbit: None,
             inicio: Instant::now(),
         }
     }
@@ -71,6 +74,7 @@ impl AppState {
             db: Some(db),
             tiendas: Some(tiendas),
             ofertas: Some(ofertas),
+            rabbit: None,
             inicio: Instant::now(),
         }
     }
@@ -83,6 +87,17 @@ impl AppState {
 
     pub fn ofertas(&self) -> Result<&Arc<Ofertas>, crate::errors::ApiError> {
         self.ofertas
+            .as_ref()
+            .ok_or_else(crate::errors::ApiError::interno)
+    }
+
+    pub fn con_rabbit(mut self, rabbit: Arc<Rabbit>) -> Self {
+        self.rabbit = Some(rabbit);
+        self
+    }
+
+    pub fn rabbit(&self) -> Result<&Arc<Rabbit>, crate::errors::ApiError> {
+        self.rabbit
             .as_ref()
             .ok_or_else(crate::errors::ApiError::interno)
     }

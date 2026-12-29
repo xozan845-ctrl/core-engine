@@ -101,8 +101,141 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "La profundidad y el crecimiento de las DLQ se consultan en el tablero **Core Engine - RabbitMQ Overview**, panel **Mensajes en colas DLQ**. La alerta `RabbitMQDLQCrecimientoSostenido` vigila el crecimiento neto en 15 minutos.\n\nEste tablero no duplica esa serie; se enfoca en el backlog del Outbox y en la tasa de publicación/fallo por servicio."
+        "content": "La profundidad de las colas DLQ se expone desde el exporter de RabbitMQ (`rabbitmq_queue_messages{queue=~\".*\\\\.dlq$\"}`) y el parking durable desde `core_engine_dlq_pending_messages`. Las alertas `RabbitMQDLQCrecimientoSostenido`, `RabbitMQDLQProfundidad` y `DLQDeadLettersPendientes` vigilan crecimiento, profundidad y antigüedad sin remediar.\n\nInspeccionar y reprocesar con los endpoints internos `GET /internal/.../dead-letters` y `POST /internal/.../dead-letters/{id}/replay` (requieren `x-internal-key`)."
       }
+    },
+    {
+      "type": "timeseries",
+      "title": "Duración de publicación del Outbox (p95 por instancia)",
+      "description": "Histograma del tiempo de publicación+confirmación de cada evento del Outbox.",
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, instance) (rate(core_engine_outbox_publish_duration_seconds_bucket[5m])))",
+          "legendFormat": "p95 {{instance}}",
+          "refId": "A"
+        },
+        {
+          "expr": "histogram_quantile(0.50, sum by (le, instance) (rate(core_engine_outbox_publish_duration_seconds_bucket[5m])))",
+          "legendFormat": "p50 {{instance}}",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        }
+      },
+      "id": 5
+    },
+    {
+      "type": "timeseries",
+      "title": "Entradas a DLQ y mensajes aparcados (por instancia)",
+      "description": "Mensajes enviados a la DLQ, mensajes muertos aparcados en dead_letters y replays manuales.",
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "sum by (instance) (rate(core_engine_dlq_messages_total[5m]))",
+          "legendFormat": "entradas DLQ {{instance}}",
+          "refId": "A"
+        },
+        {
+          "expr": "sum by (instance) (rate(core_engine_dlq_dead_total[5m]))",
+          "legendFormat": "muertos aparcados {{instance}}",
+          "refId": "B"
+        },
+        {
+          "expr": "sum by (instance) (rate(core_engine_dlq_replayed_total[5m]))",
+          "legendFormat": "replays {{instance}}",
+          "refId": "C"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        }
+      },
+      "id": 6
+    },
+    {
+      "type": "stat",
+      "title": "Mensajes muertos pendientes de remediar",
+      "description": "Profundidad del parking durable dead_letters por instancia (gauge de aplicación).",
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "max by (instance) (core_engine_dlq_pending_messages)",
+          "legendFormat": "{{instance}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "green"
+              },
+              {
+                "value": 1,
+                "color": "red"
+              }
+            ]
+          }
+        }
+      },
+      "id": 7
+    },
+    {
+      "type": "timeseries",
+      "title": "Tasa de publicación/confirmación del Outbox (por instancia)",
+      "description": "Eventos confirmados frente a fallos de publicación del Outbox.",
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "sum by (instance) (rate(core_engine_outbox_published_events_total[5m]))",
+          "legendFormat": "publicados {{instance}}",
+          "refId": "A"
+        },
+        {
+          "expr": "sum by (instance) (rate(core_engine_outbox_publish_failures_total[5m]))",
+          "legendFormat": "fallos {{instance}}",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        }
+      },
+      "id": 8
     }
   ]
 }

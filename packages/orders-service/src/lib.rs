@@ -17,6 +17,7 @@ pub mod config;
 pub mod consumer;
 pub mod contratos;
 pub mod db;
+pub mod dead_letters;
 pub mod devoluciones;
 pub mod entregas;
 pub mod errors;
