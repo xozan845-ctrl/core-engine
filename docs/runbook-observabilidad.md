@@ -38,6 +38,8 @@ Antes de intervenir, registrar la hora, la alerta, el servicio afectado y un
 
 ## RabbitMQ y DLQ
 
+0. Si aparecen efectos duplicados o reprocesos en consumidores, revisar `<schema>.eventos_procesados` y confirmar que el consumidor reclama el `event_id` al inicio de la misma transacción del efecto (`R-DI-4`, ADR-0068); la suite `data-idempotencia-consumidores` lo valida en CI.
+
 1. Identificar la cola, su tasa de publicación/entrega, consumidores y antigüedad del mensaje.
 2. Para una DLQ, inspeccionar `x-error`, `x-intentos`, `x-request-id` y routing key en una muestra.
 3. Revisar el parking durable del servicio (tabla `<schema>.dead_letters`) con
