@@ -33,33 +33,26 @@ impl Reservas {
             .map(Value::Array)
     }
 
-    pub async fn esta_procesado_en_transaccion(
-        tx: &mut Transaction<'_, Postgres>,
-        event_id: &str,
-    ) -> Result<bool, ApiError> {
-        let fila =
-            sqlx::query("SELECT 1 FROM inventory.eventos_procesados WHERE event_id = $1::uuid")
-                .bind(event_id)
-                .fetch_optional(&mut **tx)
-                .await
-                .map_err(interno)?;
-        Ok(fila.is_some())
-    }
-
-    pub async fn registrar_procesado_en_transaccion(
+    /// Reclama el `event_id` al inicio de la transacción del efecto (R-DI-4).
+    /// Si otra entrega ya lo insertó devuelve `false` y el consumidor confirma
+    /// sin aplicar stock/outbox. El conflicto de PK bloquea a entregas
+    /// concurrentes hasta el commit/rollback de la primera.
+    pub async fn reclamar_evento_en_transaccion(
         tx: &mut Transaction<'_, Postgres>,
         event_id: &str,
         tipo: &str,
-    ) -> Result<(), ApiError> {
-        sqlx::query(
+    ) -> Result<bool, ApiError> {
+        let fila: Option<uuid::Uuid> = sqlx::query_scalar(
             "INSERT INTO inventory.eventos_procesados (event_id, tipo, procesado_en)
-             VALUES ($1::uuid, $2, NOW()) ON CONFLICT (event_id) DO NOTHING",
+             VALUES ($1::uuid, $2, NOW())
+             ON CONFLICT (event_id) DO NOTHING
+             RETURNING event_id",
         )
         .bind(event_id)
         .bind(tipo)
-        .execute(&mut **tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(interno)?;
-        Ok(())
+        Ok(fila.is_some())
     }
 }
