@@ -363,7 +363,16 @@ impl Suscripciones {
         let suscripcion_id = validar_uuid(id, "suscripcion")?;
         let mut __rls_tx_5 = self.db.transaccion().await.map_err(error_db)?;
 
-        if self.buscar(empresa_id, suscripcion_id).await?.is_none() {
+        let existe: Option<i32> = sqlx::query_scalar(
+            "SELECT 1 FROM orders.suscripciones
+              WHERE id = $1::uuid AND empresa_id = $2::uuid",
+        )
+        .bind(suscripcion_id)
+        .bind(empresa_id)
+        .fetch_optional(&mut *__rls_tx_5)
+        .await
+        .map_err(error_db)?;
+        if existe.is_none() {
             return Err(ApiError::no_encontrado("Suscripcion", id));
         }
         let filas = sqlx::query(
