@@ -66,6 +66,7 @@ async fn main() {
             routing_keys: vec![
                 "payment.procesado".to_string(),
                 "order.status.updated".to_string(),
+                "field.parada.completada".to_string(),
             ],
         }])
         .await

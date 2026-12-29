@@ -14,6 +14,7 @@ servicio; se regenera con `npm run architecture:report`.
 | `devolucion.recibida` | orders-service | analytics-service, commissions-service, finance-service |
 | `devolucion.reembolsada` | orders-service | finance-service |
 | `devolucion.solicitada` | orders-service | analytics-service, commissions-service, finance-service, inventory-service, notifications-service |
+| `field.parada.completada` | field-service | logistics-service |
 | `order.cancelled` | orders-service | inventory-service |
 | `order.completado` | logistics-service | analytics-service, commissions-service, notifications-service |
 | `order.created` | orders-service | finance-service, inventory-service, notifications-service |
