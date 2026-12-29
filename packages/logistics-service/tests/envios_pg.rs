@@ -6,7 +6,7 @@ use logistics_service::auth::{CapacidadActiva, Capacidades};
 use logistics_service::clients::{OrdenExterna, OrdenItemExterna, Orders, Storage};
 use logistics_service::consumidor::LogisticsConsumer;
 use logistics_service::db::Db;
-use logistics_service::envios::{CambioZona, Envios, FiltroEnvios, NuevaZona};
+use logistics_service::envios::{CambioConfiguracion, CambioZona, Envios, FiltroEnvios, NuevaZona};
 use logistics_service::errors::ApiError;
 use logistics_service::outbox::Outbox;
 use serde_json::json;
@@ -147,6 +147,17 @@ async fn provisionar(url: &str) {
         CREATE UNIQUE INDEX idx_zonas_empresa_codigo
           ON logistics.zonas (empresa_id, lower(codigo))
           WHERE eliminado_en IS NULL;
+        CREATE TABLE logistics.configuracion (
+          empresa_id uuid PRIMARY KEY,
+          nombre_operacion text NOT NULL DEFAULT 'Operación logística',
+          telefono_contacto text,
+          correo_contacto text,
+          hora_corte text,
+          permitir_contraentrega boolean NOT NULL DEFAULT false,
+          notificar_incidencias boolean NOT NULL DEFAULT true,
+          creado_en timestamptz NOT NULL DEFAULT NOW(),
+          actualizado_en timestamptz NOT NULL DEFAULT NOW()
+        );
         CREATE TABLE logistics.dead_letters (
           id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
           cola text NOT NULL,
@@ -1041,6 +1052,87 @@ async fn debe_gestionar_zonas_con_aislamiento_por_empresa() {
             .await
             .expect_err("ya eliminada");
         assert_eq!(no_existe.codigo, "NO_ENCONTRADO");
+    })
+    .await
+}
+
+#[tokio::test]
+async fn debe_gestionar_la_configuracion_logistica_por_empresa() {
+    __core_engine_en_contexto(async {
+        let Some(url) = url() else {
+            eprintln!("TEST_DATABASE_URL no definida: se omite la integración");
+            return;
+        };
+        let _guard = DB_LOCK.lock().await;
+        provisionar(&url).await;
+
+        let db = Arc::new(Db::conectar(&url).await.expect("postgres"));
+        let empresa = Uuid::new_v4().to_string();
+        let otra = Uuid::new_v4().to_string();
+        let envios = Envios::nueva(
+            db,
+            Arc::new(OrdersFake::default()),
+            capacidades(&empresa, true, true),
+            "00000000-0000-0000-0000-000000000001",
+            "logistics.outbox",
+        );
+
+        let inicial = envios
+            .obtener_configuracion(&empresa)
+            .await
+            .expect("configuración por defecto");
+        assert!(!inicial.configurada);
+        assert_eq!(inicial.nombre_operacion, "Operación logística");
+        assert!(!inicial.permitir_contraentrega);
+        assert!(inicial.notificar_incidencias);
+        assert!(inicial.actualizado_en.is_none());
+
+        let guardada = envios
+            .actualizar_configuracion(
+                &empresa,
+                &CambioConfiguracion {
+                    nombre_operacion: Some("Operación Norte".to_string()),
+                    telefono_contacto: Some("+505 8888 1111".to_string()),
+                    correo_contacto: Some("ops@empresa.test".to_string()),
+                    hora_corte: Some("17:00".to_string()),
+                    permitir_contraentrega: Some(true),
+                    notificar_incidencias: Some(false),
+                },
+            )
+            .await
+            .expect("guardar configuración");
+        assert!(guardada.configurada);
+        assert_eq!(guardada.nombre_operacion, "Operación Norte");
+        assert_eq!(
+            guardada.telefono_contacto.as_deref(),
+            Some("+505 8888 1111")
+        );
+        assert_eq!(guardada.hora_corte.as_deref(), Some("17:00"));
+        assert!(guardada.permitir_contraentrega);
+        assert!(!guardada.notificar_incidencias);
+        assert!(guardada.actualizado_en.is_some());
+
+        let parcial = envios
+            .actualizar_configuracion(
+                &empresa,
+                &CambioConfiguracion {
+                    telefono_contacto: Some(String::new()),
+                    ..CambioConfiguracion::default()
+                },
+            )
+            .await
+            .expect("actualización parcial");
+        assert_eq!(parcial.nombre_operacion, "Operación Norte");
+        assert!(parcial.telefono_contacto.is_none());
+        assert_eq!(parcial.hora_corte.as_deref(), Some("17:00"));
+        assert!(parcial.permitir_contraentrega);
+
+        let ajena = envios
+            .obtener_configuracion(&otra)
+            .await
+            .expect("configuración ajena");
+        assert!(!ajena.configurada);
+        assert_eq!(ajena.empresa_id, otra);
     })
     .await
 }
