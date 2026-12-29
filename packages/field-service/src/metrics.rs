@@ -330,6 +330,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn debe_exponer_histogramas_de_negocio() {
+        let metrics = Metrics::nueva("field-service");
+        metrics.observar_histograma("core_engine_outbox_publish_duration_seconds", 0.1);
+        let texto = metrics.texto();
+        assert!(texto.contains("core_engine_outbox_publish_duration_seconds_bucket"));
+        assert!(texto.contains("core_engine_outbox_publish_duration_seconds_sum"));
+        assert!(texto.contains("core_engine_outbox_publish_duration_seconds_count 1"));
+    }
+
+    #[test]
     fn debe_parametrizar_uuids_y_omitir_query() {
         assert_eq!(
             parametrizar_ruta("/api/v2/field/personal/123e4567-e89b-12d3-a456-426614174000?x=1"),
