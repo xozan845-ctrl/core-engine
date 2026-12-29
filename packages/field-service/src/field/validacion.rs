@@ -530,6 +530,23 @@ mod tests {
     }
 
     #[test]
+    fn debe_validar_los_campos_de_vinculo_envio_y_pod_en_parada() {
+        assert!(validar(
+            PARADA,
+            &json!({
+                "nombre": "Cliente",
+                "envioId": "11111111-1111-4111-8111-111111111111",
+                "podReceptor": "Ana",
+                "podFotoObjetoId": "22222222-2222-4222-8222-222222222222",
+                "podFirmaObjetoId": "33333333-3333-4333-8333-333333333333",
+                "podNotas": "ok"
+            })
+        )
+        .is_ok());
+        assert!(validar(PARADA, &json!({"nombre": "Cliente", "envioId": "no-uuid"})).is_err());
+    }
+
+    #[test]
     fn debe_validar_los_objetos_y_arreglos() {
         assert!(validar(SYNC_REQUEST, &json!({"operaciones": []})).is_ok());
         assert!(validar(SYNC_REQUEST, &json!({"operaciones": {}})).is_err());
