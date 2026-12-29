@@ -44,7 +44,7 @@ siendo el límite de datos; el negocio es la unidad de comparación.
 | `INTERNAL_REQUEST_TIMEOUT_MS` | No | `3000` | Timeout interno |
 
 > El resumen de inicio de empresa está en
-> `GET /api/v2/analytics/empresa/inicio` (ADR-0066): ámbito empresa por
+> `GET /api/v2/analytics/empresa/inicio` (ADR-0067): ámbito empresa por
 > defecto, `comercial` + `clientes`/retención, con `evolucion_total` agregada
 > y `totales.clientes_unicos` a nivel empresa. `venta.directa.acreditada` se
 > registra con comisión de plataforma 0 para no mezclarla con comisiones.

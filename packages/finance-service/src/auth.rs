@@ -29,7 +29,7 @@ pub const ROLES_COMERCIO: [&str; 4] = ["super_admin", "platform_admin", "empresa
 pub const ROLES_FINANZAS: [&str; 3] = ["super_admin", "platform_admin", "empresario"];
 
 /// Métricas agregadas y proyecciones de plataforma: no son datos de un tenant
-/// y no deben exponerse al empresario (ADR-0066).
+/// y no deben exponerse al empresario (ADR-0067).
 pub const ROLES_FINANZAS_ADMIN: [&str; 2] = ["super_admin", "platform_admin"];
 
 /// Roles que administran límites de crédito (escritura de cuentas).
