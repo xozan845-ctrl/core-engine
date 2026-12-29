@@ -317,7 +317,9 @@ resuelve el secreto por `kid` y rechaza los desconocidos.
 - `GET/PATCH /empresas/{empresaId}/negocios/{negocioId}/capacidades[/{capacidad}]`
   hace lo propio por negocio.
 - `GET /empresas/{empresaId}/features` devuelve el **manifiesto**: la unión de
-  features de las capacidades activas según `dominio/features.rs`.
+  features de las capacidades activas según `dominio/features.rs`
+  (`analitica_negocios` enciende `analitica.negocios` y `analitica.cohortes`,
+  ver ADR-0066).
 - `GET /empresas/{empresaId}/negocios/{negocioId}/features` devuelve el
   manifiesto del negocio; si no tiene capacidades propias, hereda las de la
   empresa.
