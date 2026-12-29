@@ -39,8 +39,23 @@ Antes de intervenir, registrar la hora, la alerta, el servicio afectado y un
 
 1. Identificar la cola, su tasa de publicación/entrega, consumidores y antigüedad del mensaje.
 2. Para una DLQ, inspeccionar `x-error`, `x-intentos`, `x-request-id` y routing key en una muestra.
-3. Corregir primero la causa; pausar la reinyección si continúa generando mensajes muertos.
-4. Reinyectar de forma controlada y comprobar que backlog y DLQ decrecen sin nuevos errores.
+3. Revisar el parking durable del servicio (tabla `<schema>.dead_letters`) con
+   `GET /internal/<servicio>/dead-letters?estado=pendiente` y el detalle con
+   `GET /internal/<servicio>/dead-letters/{id}` usando `x-internal-key`. El
+   payload original, `headers`, `error` e `intentos` quedan preservados aunque
+   el broker o el proceso se reinicien.
+4. Métricas de apoyo: `core_engine_dlq_messages_total` (entradas a DLQ),
+   `core_engine_dlq_dead_total` (mensajes aparcados), `core_engine_dlq_replayed_total`
+   (replays), `core_engine_dlq_pending_messages` (profundidad pendiente) y
+   `core_engine_outbox_publish_duration_seconds` (latencia de publish+confirm).
+   Alertas: `RabbitMQDLQCrecimientoSostenido`, `RabbitMQDLQProfundidad`
+   (≥ 100 mensajes 10 min), `DLQDeadLettersPendientes` (> 4 h sin remediar) y
+   `OutboxPublicacionLenta`.
+5. Corregir primero la causa; pausar la reinyección si continúa generando mensajes muertos.
+6. Reinyectar de forma controlada con
+   `POST /internal/<servicio>/dead-letters/{id}/replay` (idempotente: una fila
+   `reprocesado` no se vuelve a publicar) y comprobar que backlog, DLQ y
+   `core_engine_dlq_pending_messages` decrecen sin nuevos errores.
 
 ## Errores HTTP
 
