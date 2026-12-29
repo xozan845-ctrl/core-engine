@@ -3,14 +3,15 @@
 
 use crate::auth::{UsuarioContexto, ROLES_ORDEN};
 use crate::clients::OrdenExterna;
-use crate::envios::{envio_json, validar_estado_envio, validar_estado_orden};
+use crate::envios::{envio_json, validar_estado_envio, validar_estado_orden, FiltroEnvios};
 use crate::errors::ApiError;
 use crate::http::Cuerpo;
 use crate::state::AppState;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::Json;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 
 const CAP_FULFILLMENT: &[&str] = &["fulfillment_delivery"];
 const CAP_RUTAS: &[&str] = &["logistica_rutas"];
@@ -28,6 +29,70 @@ const ROLES_EMPRESA: [&str; 1] = ["empresario"];
 
 fn error_campo(campo: &str, restricciones: &[&str]) -> Value {
     json!({ "campo": campo, "restricciones": restricciones })
+}
+
+fn uuid_opcional(
+    params: &HashMap<String, String>,
+    campo: &str,
+    errores: &mut Vec<Value>,
+) -> Option<String> {
+    let valor = params
+        .get(campo)
+        .map(|texto| texto.trim())
+        .filter(|texto| !texto.is_empty())?;
+    if uuid::Uuid::parse_str(valor).is_err() {
+        errores.push(error_campo(campo, &["isUuid"]));
+        return None;
+    }
+    Some(valor.to_string())
+}
+
+fn parsear_filtro(
+    params: &HashMap<String, String>,
+    incluir_empresa: bool,
+) -> Result<FiltroEnvios, ApiError> {
+    let mut errores = Vec::new();
+    let estado = params
+        .get("estado")
+        .map(|texto| texto.trim())
+        .filter(|texto| !texto.is_empty())
+        .map(str::to_string);
+    if estado.as_deref().is_some_and(|valor| {
+        !["en_preparacion", "enviada", "entregada", "cancelada"].contains(&valor)
+    }) {
+        errores.push(error_campo("estado", &["isIn"]));
+    }
+    let empresa_id = if incluir_empresa {
+        uuid_opcional(params, "empresa_id", &mut errores)
+    } else {
+        None
+    };
+    let negocio_id = uuid_opcional(params, "negocio_id", &mut errores);
+    let cursor = uuid_opcional(params, "cursor", &mut errores);
+    let limite = match params
+        .get("limite")
+        .map(|texto| texto.trim())
+        .filter(|texto| !texto.is_empty())
+    {
+        None => 200_i64,
+        Some(valor) => match valor.parse::<i64>() {
+            Ok(numero) if (1..=200).contains(&numero) => numero,
+            _ => {
+                errores.push(error_campo("limite", &["isInt", "min", "max"]));
+                200
+            }
+        },
+    };
+    if !errores.is_empty() {
+        return Err(ApiError::validacion(Value::Array(errores)));
+    }
+    Ok(FiltroEnvios {
+        estado,
+        empresa_id,
+        negocio_id,
+        cursor,
+        limite,
+    })
 }
 
 fn validar_asignar(cuerpo: &Value) -> Result<String, ApiError> {
@@ -209,11 +274,13 @@ pub async fn avanzar_estado_orden(
 pub async fn listar_admin(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiError> {
     let usuario = UsuarioContexto::desde_headers_o_error(&headers)?;
     usuario.exigir_roles(&ROLES_ADMIN, &[])?;
     state.exigir_capacidades(&usuario, CAP_FULFILLMENT).await?;
-    let filas = state.envios.listar().await?;
+    let filtro = parsear_filtro(&params, true)?;
+    let filas = state.envios.listar(&filtro).await?;
     Ok(Json(serde_json::to_value(filas).unwrap_or(Value::Null)))
 }
 
@@ -221,12 +288,14 @@ pub async fn listar_admin(
 pub async fn listar_empresa(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiError> {
     let usuario = UsuarioContexto::desde_headers_o_error(&headers)?;
     usuario.exigir_roles(&ROLES_EMPRESA, &["logistica.envios.leer"])?;
     state.exigir_capacidades(&usuario, CAP_FULFILLMENT).await?;
     let tenant = usuario.tenant()?.to_string();
-    let filas = state.envios.de_empresa(&tenant).await?;
+    let filtro = parsear_filtro(&params, true)?;
+    let filas = state.envios.de_empresa(&tenant, &filtro).await?;
     Ok(Json(serde_json::to_value(filas).unwrap_or(Value::Null)))
 }
 
@@ -324,6 +393,29 @@ mod tests {
             .expect_err("motivo");
         assert_eq!(error.cuerpo()["detalles"][0]["campo"], "motivo");
         assert!(validar_avanzar_envio(&json!({"estado": "entregada"})).is_ok());
+    }
+
+    #[test]
+    fn debe_parsear_filtros_y_rechazar_valores_invalidos() {
+        let mut params = HashMap::new();
+        params.insert("estado".into(), "enviada".into());
+        params.insert("limite".into(), "25".into());
+        params.insert(
+            "empresa_id".into(),
+            "00000000-0000-4000-8000-000000000001".into(),
+        );
+        let filtro = parsear_filtro(&params, true).expect("filtro valido");
+        assert_eq!(filtro.estado.as_deref(), Some("enviada"));
+        assert_eq!(filtro.limite, 25);
+        assert!(filtro.empresa_id.is_some());
+
+        let mut invalidos = HashMap::new();
+        invalidos.insert("estado".into(), "entregada_mal".into());
+        invalidos.insert("limite".into(), "0".into());
+        invalidos.insert("negocio_id".into(), "no-uuid".into());
+        let error = parsear_filtro(&invalidos, true).expect_err("invalido");
+        assert_eq!(error.codigo, "VALIDACION");
+        assert_eq!(error.cuerpo()["detalles"].as_array().map(Vec::len), Some(3));
     }
 
     #[test]
