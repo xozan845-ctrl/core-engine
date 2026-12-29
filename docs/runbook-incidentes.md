@@ -20,7 +20,7 @@
 | Gateway 502/504 | `/ready` y `docker compose ps`; revisar upstream y timeouts |
 | Postgres lento o sin conexiones | conexiones activas, locks, queries largas; bajar tráfico o reiniciar pool |
 | Outbox creciendo | revisar RabbitMQ, confirmaciones y DLQ; **no** borrar filas |
-| DLQ creciendo | inspeccionar `x-error`, `x-intentos`; corregir causa antes de reinyectar |
+| DLQ creciendo | inspeccionar `x-error`, `x-intentos` y `dead_letters` vía `/internal/<servicio>/dead-letters`; corregir causa antes de replay idempotente |
 | Backup > 26 h | revisar sidecar/credenciales; ejecutar backup y restore drill |
 | Cobro/facturación incorrecta | SEV-1: congelar checkout, identificar pagos afectados, no reembolsar a ciegas |
 | Fuga cross-tenant | SEV-1: revocar sesiones/API keys, aislar tenant, preservar evidencia |

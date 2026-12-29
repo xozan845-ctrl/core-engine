@@ -12,6 +12,7 @@ por trimestre; un cambio de SLO exige ADR.
 | Latencia | p95 de `core_engine_http_request_duration_seconds` | **< 1,5 s** | 30 días |
 | Outbox | eventos pendientes por servicio | **< 100** | 5 min |
 | DLQ | crecimiento neto de `.dlq` | **0** | 15 min |
+| Parking DLQ | `core_engine_dlq_pending_messages` sin remediar | **0** | 4 h (ADR-0065) |
 | Backup | último dump correcto | **< 26 h** | diario |
 | Recuperación | restore verificado | **RTO 2 h / RPO 24 h** | por incidente |
 
