@@ -51,16 +51,23 @@ impl LogisticsConsumer {
             .ok_or_else(|| ApiError::dominio("EVENTO_INVALIDO", "El evento no tiene event_id."))?
             .to_string();
 
-        if self.ya_procesado(&event_id).await? {
+        // Reclamo atómico: si otra entrega del mismo evento ya lo tomó, se
+        // ignora. Si el procesamiento falla se libera el claim para que el
+        // reintento pueda volver a ejecutarlo.
+        if !self.reclamar_evento(&event_id, tipo).await? {
             return Ok(());
         }
 
-        if tipo == "payment.procesado" {
-            self.pago_procesado(&evento).await?;
+        let resultado = if tipo == "payment.procesado" {
+            self.pago_procesado(&evento).await
         } else {
-            self.estado_actualizado(&evento).await?;
+            self.estado_actualizado(&evento).await
+        };
+        if let Err(error) = resultado {
+            self.liberar_evento(&event_id).await?;
+            return Err(error);
         }
-        self.marcar_procesado(&event_id, tipo).await
+        Ok(())
     }
 
     async fn pago_procesado(&self, evento: &Value) -> Result<(), ApiError> {
@@ -203,41 +210,43 @@ impl LogisticsConsumer {
         );
     }
 
-    async fn ya_procesado(&self, event_id: &str) -> Result<bool, ApiError> {
+    async fn reclamar_evento(&self, event_id: &str, tipo: &str) -> Result<bool, ApiError> {
         let id = crate::envios::parsear_uuid(event_id)?;
-        let mut __rls_tx_1 = self
+        let mut tx = self
             .db
             .transaccion()
             .await
             .map_err(crate::envios::error_db)?;
 
-        let fila = sqlx::query("SELECT 1 FROM logistics.eventos_procesados WHERE event_id = $1")
-            .bind(id)
-            .fetch_optional(&mut *__rls_tx_1)
-            .await
-            .map_err(crate::envios::error_db)?;
-        __rls_tx_1.commit().await.map_err(crate::envios::error_db)?;
-        Ok(fila.is_some())
-    }
-
-    async fn marcar_procesado(&self, event_id: &str, tipo: &str) -> Result<(), ApiError> {
-        let id = crate::envios::parsear_uuid(event_id)?;
-        let mut __rls_tx_2 = self
-            .db
-            .transaccion()
-            .await
-            .map_err(crate::envios::error_db)?;
-
-        sqlx::query(
+        let fila = sqlx::query(
             "INSERT INTO logistics.eventos_procesados (event_id, tipo, procesado_en)
-             VALUES ($1, $2, NOW()) ON CONFLICT (event_id) DO NOTHING",
+             VALUES ($1, $2, NOW())
+             ON CONFLICT (event_id) DO NOTHING
+             RETURNING event_id",
         )
         .bind(id)
         .bind(tipo)
-        .execute(&mut *__rls_tx_2)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(crate::envios::error_db)?;
-        __rls_tx_2.commit().await.map_err(crate::envios::error_db)?;
+        tx.commit().await.map_err(crate::envios::error_db)?;
+        Ok(fila.is_some())
+    }
+
+    async fn liberar_evento(&self, event_id: &str) -> Result<(), ApiError> {
+        let id = crate::envios::parsear_uuid(event_id)?;
+        let mut tx = self
+            .db
+            .transaccion()
+            .await
+            .map_err(crate::envios::error_db)?;
+
+        sqlx::query("DELETE FROM logistics.eventos_procesados WHERE event_id = $1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(crate::envios::error_db)?;
+        tx.commit().await.map_err(crate::envios::error_db)?;
         Ok(())
     }
 }

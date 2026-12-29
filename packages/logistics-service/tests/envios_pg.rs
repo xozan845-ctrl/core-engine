@@ -267,6 +267,112 @@ async fn debe_preparar_envio_idempotente_y_derivar_la_flota() {
     .await
 }
 
+struct OrdersSinServicio;
+
+#[async_trait]
+impl Orders for OrdersSinServicio {
+    async fn consultar(&self, _order_id: &str) -> Result<Option<OrdenExterna>, ()> {
+        Err(())
+    }
+
+    async fn avanzar(
+        &self,
+        _order_id: &str,
+        _estado: &str,
+        _motivo: Option<&str>,
+        _actor: Option<&str>,
+    ) -> Result<OrdenExterna, ApiError> {
+        Err(ApiError::servicio_no_disponible("orders-service"))
+    }
+}
+
+#[tokio::test]
+async fn debe_procesar_una_sola_vez_un_evento_concurrente() {
+    __core_engine_en_contexto(async {
+        let Some(url) = url() else {
+            eprintln!("TEST_DATABASE_URL no definida: se omite la integración");
+            return;
+        };
+        let _guard = DB_LOCK.lock().await;
+        provisionar(&url).await;
+
+        let db = Arc::new(Db::conectar(&url).await.expect("postgres"));
+        let empresa = Uuid::new_v4().to_string();
+        let order_id = Uuid::new_v4().to_string();
+        let orders = Arc::new(OrdersFake::default());
+        *orders.orden.lock().await = Some(orden(&order_id, &[&empresa]));
+        let envios = Arc::new(Envios::nueva(
+            db.clone(),
+            orders,
+            capacidades(&empresa, true, false),
+            "00000000-0000-0000-0000-000000000001",
+            "logistics.outbox",
+        ));
+        let consumidor = Arc::new(LogisticsConsumer::nuevo(
+            db.clone(),
+            envios,
+            Outbox::nueva("logistics.outbox"),
+        ));
+        let evento = json!({
+            "event_id": Uuid::new_v4().to_string(),
+            "tipo": "payment.procesado",
+            "ocurrido_en": "2026-11-13T00:00:00.000Z",
+            "data": {"order_id": order_id, "monto_cents": 1500, "estado": "procesado", "metodo": "simulado"}
+        });
+        let (primero, segundo) = tokio::join!(
+            consumidor.manejar(evento.clone()),
+            consumidor.manejar(evento.clone())
+        );
+        primero.expect("primer consumo");
+        segundo.expect("segundo consumo");
+
+        let outbox: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM logistics.outbox WHERE tipo = 'shipment.started'",
+        )
+        .fetch_one(db.pool())
+        .await
+        .expect("outbox");
+        assert_eq!(outbox, 1);
+        let envios_creados: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM logistics.envios WHERE order_id = $1")
+                .bind(Uuid::parse_str(&order_id).expect("uuid"))
+                .fetch_one(db.pool())
+                .await
+                .expect("envios");
+        assert_eq!(envios_creados, 1);
+    })
+    .await
+}
+
+#[tokio::test]
+async fn debe_devolver_503_cuando_orders_no_esta_disponible() {
+    __core_engine_en_contexto(async {
+        let Some(url) = url() else {
+            eprintln!("TEST_DATABASE_URL no definida: se omite la integración");
+            return;
+        };
+        let _guard = DB_LOCK.lock().await;
+        provisionar(&url).await;
+
+        let db = Arc::new(Db::conectar(&url).await.expect("postgres"));
+        let empresa = Uuid::new_v4().to_string();
+        let envios = Envios::nueva(
+            db,
+            Arc::new(OrdersSinServicio),
+            capacidades(&empresa, true, false),
+            "00000000-0000-0000-0000-000000000001",
+            "logistics.outbox",
+        );
+        let error = envios
+            .preparar_envios_de_orden("00000000-0000-4000-8000-000000000011")
+            .await
+            .expect_err("orders caido");
+        assert_eq!(error.codigo, "SERVICIO_NO_DISPONIBLE");
+        assert_eq!(error.status, axum::http::StatusCode::SERVICE_UNAVAILABLE);
+    })
+    .await
+}
+
 #[tokio::test]
 async fn debe_consumir_payment_procesado_y_emitir_shipment_started() {
     __core_engine_en_contexto(async {

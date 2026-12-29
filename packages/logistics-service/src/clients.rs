@@ -102,8 +102,11 @@ impl Orders for OrdersHttp {
             .send()
             .await
             .map_err(|_| ())?;
-        if !respuesta.status().is_success() {
+        if respuesta.status() == reqwest::StatusCode::NOT_FOUND {
             return Ok(None);
+        }
+        if !respuesta.status().is_success() {
+            return Err(());
         }
         respuesta
             .json::<OrdenExterna>()
