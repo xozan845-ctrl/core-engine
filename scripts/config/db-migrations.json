@@ -150,6 +150,7 @@
   "99_tenant_eliminacion.sql": "67aa6b4b2f3f343d795604f5e5eafec346fcf48f84b3b751fd842386872e30a3",
   "99_usuario_telefono.sql": "11f12aa56c5e3e54d385f8ed3fc7518e6244f48b1ca62f58f4bd85808d574750",
   "99_wishlist_verificadas.sql": "1b37314815829a283c35c44a18280694f84ec2f315a3d5179ef5f45c98e508f9",
+  "99b_logistica_zonas.sql": "134b7c96ec355ff274008ed89f16830d4d7ee1f65f878157e9eb304297f456fd",
   "99y_pasarelas_tipos.sql": "1aa4dd08c58c429bab59a6d9ae8a836499ec279579a88495a53133f8fe61c6c9",
   "99z_append_only.sql": "548c3b383409e222b2edcdd4fe317ae8e8387fe36c3801898b575c1f70f76ae1",
   "99z_dispersion_diaria.sql": "570f8945197b9e5db8646740a3ce9f641638fc768dcf3811535b1379535f20dd",
@@ -194,5 +195,6 @@
   "20261229_01_dead_letters_dlq.sql": "6f6c5857a9e5fb65385188ce2f1f7acc5186a9e2514954f51d6f6bbd9e51aacf",
   "20261229_02_participacion_sin_vendedor.sql": "50440774526051e5d5fd814b310466188c8f50343ab3f6a2c89915626f64fc9b",
   "20261229_03_participacion_empresa_dinamica.sql": "29c36ed529d9415cf9325201d9bd9976868d6ba215ebcc321df32703a58c747d",
-  "20261229_04_participacion_empresa_max_35.sql": "36b7441ba6952dd55ef4f690ca9d8978b274d5f2bcaf1a6ee1bc4d5cff41a6fa"
+  "20261229_04_participacion_empresa_max_35.sql": "36b7441ba6952dd55ef4f690ca9d8978b274d5f2bcaf1a6ee1bc4d5cff41a6fa",
+  "20261229_06_logistica_zonas.sql": "a5f1db1fb8d22f84f376b9b0f25ba2233f28ade57db687ef8077e5c1ed46fd98"
 }
