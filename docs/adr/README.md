@@ -90,3 +90,4 @@ este índice evita mezclar las decisiones nuevas con las ADR históricas.
 | [0072](./0072-logistica-validacion-pod-storage.md) | Aceptado (implementado) | Validación tenant-safe de evidencia POD contra `storage-service` antes de registrar la entrega |
 | [0074](./0074-logistica-zonas-cobertura.md) | Aceptado (implementado) | Zonas de cobertura logística (`logistics.zonas`, CRUD tenant-safe con RLS y gateway) |
 | [0075](./0075-logistica-configuracion.md) | Aceptado (implementado) | Configuración operativa logística por empresa (`logistics.configuracion`, GET/PATCH tenant-safe con RLS y gateway) |
+| [0076](./0076-logistica-ciclo-envio.md) | Aceptado (implementado) | Máquina de estados del envío, historial auditable en `logistics.envio_eventos` y orden `entregada` solo con envíos entregados |
