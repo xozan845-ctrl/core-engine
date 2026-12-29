@@ -80,6 +80,8 @@ pub struct Envios {
 
 mod preparacion;
 mod seguimiento;
+mod zonas;
+pub use zonas::{CambioZona, NuevaZona, Zona};
 
 impl Envios {
     pub fn nueva(
@@ -156,6 +158,16 @@ pub trait EnviosPort: Send + Sync {
     async fn de_orden(&self, order_id: &str) -> Result<Option<Envio>, ApiError>;
 
     async fn listar(&self) -> Result<Vec<EnvioConMonto>, ApiError>;
+
+    async fn listar_zonas(&self, empresa_id: Option<&str>) -> Result<Vec<Zona>, ApiError>;
+    async fn crear_zona(&self, datos: &NuevaZona) -> Result<Zona, ApiError>;
+    async fn actualizar_zona(
+        &self,
+        id: &str,
+        empresa_id: Option<&str>,
+        cambio: &CambioZona,
+    ) -> Result<Zona, ApiError>;
+    async fn eliminar_zona(&self, id: &str, empresa_id: Option<&str>) -> Result<(), ApiError>;
 
     async fn avanzar_estado_orden(
         &self,
@@ -257,6 +269,27 @@ impl EnviosPort for Envios {
         Envios::listar(self).await
     }
 
+    async fn listar_zonas(&self, empresa_id: Option<&str>) -> Result<Vec<Zona>, ApiError> {
+        Envios::listar_zonas(self, empresa_id).await
+    }
+
+    async fn crear_zona(&self, datos: &NuevaZona) -> Result<Zona, ApiError> {
+        Envios::crear_zona(self, datos).await
+    }
+
+    async fn actualizar_zona(
+        &self,
+        id: &str,
+        empresa_id: Option<&str>,
+        cambio: &CambioZona,
+    ) -> Result<Zona, ApiError> {
+        Envios::actualizar_zona(self, id, empresa_id, cambio).await
+    }
+
+    async fn eliminar_zona(&self, id: &str, empresa_id: Option<&str>) -> Result<(), ApiError> {
+        Envios::eliminar_zona(self, id, empresa_id).await
+    }
+
     async fn avanzar_estado_orden(
         &self,
         order_id: &str,
@@ -343,6 +376,27 @@ impl EnviosPort for EnviosNoDisponible {
     }
 
     async fn listar(&self) -> Result<Vec<EnvioConMonto>, ApiError> {
+        Err(ApiError::servicio_no_disponible("postgres"))
+    }
+
+    async fn listar_zonas(&self, _: Option<&str>) -> Result<Vec<Zona>, ApiError> {
+        Err(ApiError::servicio_no_disponible("postgres"))
+    }
+
+    async fn crear_zona(&self, _: &NuevaZona) -> Result<Zona, ApiError> {
+        Err(ApiError::servicio_no_disponible("postgres"))
+    }
+
+    async fn actualizar_zona(
+        &self,
+        _: &str,
+        _: Option<&str>,
+        _: &CambioZona,
+    ) -> Result<Zona, ApiError> {
+        Err(ApiError::servicio_no_disponible("postgres"))
+    }
+
+    async fn eliminar_zona(&self, _: &str, _: Option<&str>) -> Result<(), ApiError> {
         Err(ApiError::servicio_no_disponible("postgres"))
     }
 

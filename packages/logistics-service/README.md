@@ -143,6 +143,8 @@ hasta que todas lo estén.
 | PATCH | `/api/v2/orders/{id}/estado` | logística/empresario/admin |
 | GET | `/api/v2/admin/envios` | admin (últimas 200 guías) |
 | GET | `/api/v2/empresarios/me/envios` | empresario de la empresa activa |
+| GET/POST | `/api/v2/logistica/zonas` | admin/empresario (zonas de cobertura) |
+| PATCH/DELETE | `/api/v2/logistica/zonas/{id}` | admin/empresario (edición/borrado lógico) |
 | POST | `/api/v2/empresarios/me/envios/{id}/asignacion` | empresario (modo híbrido) |
 | PATCH | `/api/v2/envios/{id}/estado` | flota activa (según `proveedor_tenant_id`) |
 

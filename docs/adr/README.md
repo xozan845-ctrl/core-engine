@@ -83,3 +83,4 @@ este índice evita mezclar las decisiones nuevas con las ADR históricas.
 - Los cambios estructurales posteriores deben enlazar este ADR y registrar una
   nueva decisión o una enmienda explícita; no se modifica silenciosamente el
   alcance aceptado.
+| [0068](./0068-logistica-zonas-cobertura.md) | Aceptado (implementado) | Zonas de cobertura logística (`logistics.zonas`, CRUD tenant-safe con RLS y gateway) |
