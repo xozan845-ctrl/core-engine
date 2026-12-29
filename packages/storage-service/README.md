@@ -70,7 +70,7 @@ cuotas, ciclo de vida de objetos y servicio de **media pública** con soporte de
 | `storage/pagination.rs` | Paginación de objetos |
 | `http/storage.rs` | Rutas públicas, autenticadas, admin e internas |
 | `auth.rs` | Tenant, roles y clave interna |
-| `outbox.rs` / `rabbit.rs` | Eventos de objeto |
+| `outbox.rs` / `rabbit/mod.rs` + `rabbit/protocolo.rs` | Eventos de objeto |
 
 El dominio depende de `AlmacenObjetos`; cambiar de proveedor S3-compatible solo
 toca `almacen.rs` (ACL, R-AR-6).

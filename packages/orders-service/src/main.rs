@@ -9,6 +9,7 @@ use orders_service::config::Config;
 use orders_service::consumer::PedidosConsumer;
 use orders_service::contratos::Contratos;
 use orders_service::db::Db;
+use orders_service::dead_letters::DeadLetters;
 use orders_service::entregas::EntregasDigitales;
 use orders_service::expiracion::ExpiracionOrdenes;
 use orders_service::fidelizacion::Fidelizacion;
@@ -61,9 +62,13 @@ async fn main() {
         }
     };
 
-    let rabbit = Arc::new(Rabbit::nueva(
-        config.rabbitmq_url.as_deref().unwrap_or_default(),
-    ));
+    let metrics = Arc::new(Metrics::nueva(servicio.clone()));
+    let dead_letters = Arc::new(DeadLetters::nueva(Arc::clone(&db), Arc::clone(&metrics)));
+    let rabbit = Arc::new(
+        Rabbit::nueva(config.rabbitmq_url.as_deref().unwrap_or_default())
+            .con_metrics(Arc::clone(&metrics))
+            .con_parking(dead_letters.parking()),
+    );
     if let Err(error) = rabbit.conectar().await {
         eprintln!("No se pudo conectar a RabbitMQ: {error}");
         std::process::exit(1);
@@ -127,7 +132,6 @@ async fn main() {
     rabbit.iniciar_supervisor();
     rabbit.activar_reintento(Duration::from_secs(10));
 
-    let metrics = Arc::new(Metrics::nueva(servicio.clone()));
     let tarea_outbox = iniciar_outbox(
         Outbox::nueva(&outbox_tabla),
         Arc::clone(&db),
@@ -172,7 +176,8 @@ async fn main() {
         pagos,
         tipos,
         fulfillments,
-    );
+    )
+    .con_rabbit(Arc::clone(&rabbit));
     let app = build_router(estado);
 
     let listener = match tokio::net::TcpListener::bind(("0.0.0.0", puerto)).await {

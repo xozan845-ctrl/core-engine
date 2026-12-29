@@ -10,6 +10,7 @@ pub mod config;
 pub mod consumidor;
 pub mod contabilidad;
 pub mod db;
+pub mod dead_letters;
 pub mod errors;
 pub mod facturacion;
 pub mod finanzas;

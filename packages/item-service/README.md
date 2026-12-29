@@ -63,7 +63,7 @@ No posee precios ni stock: desde
 | `proyecciones.rs` | Clientes internos a pricing/inventory para precio y stock |
 | `http/` | Router, handlers, envelope, validación tipo `class-validator` |
 | `auth.rs` | Contexto, permisos (`catalogo.leer`/`catalogo.escribir`), capacidades |
-| `outbox.rs` / `rabbit.rs` | Infraestructura de eventos |
+| `outbox.rs` / `rabbit/mod.rs` + `rabbit/protocolo.rs` | Infraestructura de eventos |
 
 **Nota de estado:** el outbox está implementado y corriendo, pero hoy el
 servicio **no inserta eventos de negocio** en él (solo quedó la infraestructura

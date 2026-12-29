@@ -7,6 +7,7 @@ pub mod clients;
 pub mod config;
 pub mod consumidor;
 pub mod db;
+pub mod dead_letters;
 pub mod errors;
 pub mod http;
 pub mod lifecycle;

@@ -1,5 +1,6 @@
 //! Router HTTP y middlewares transversales.
 
+pub mod dead_letters;
 pub mod envelope;
 pub mod favoritos;
 pub mod internal;
@@ -127,6 +128,7 @@ pub fn build_router(state: AppState) -> Router {
         )
         .merge(resenas::rutas())
         .merge(favoritos::rutas())
+        .merge(dead_letters::rutas())
         .fallback(no_encontrado)
         .with_state(state.clone());
     aplicar_capas(router, state)

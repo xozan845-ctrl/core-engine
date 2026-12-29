@@ -106,6 +106,19 @@ groups:
           description: "Hay fallos sostenidos al publicar eventos; revisar broker y DLQ."
           runbook_url: "https://github.com/xozan845-ctrl/core-engine/blob/develop/docs/runbook-observabilidad.md"
 
+      - alert: OutboxPublicacionLenta
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le, instance) (rate(core_engine_outbox_publish_duration_seconds_bucket[5m]))
+          ) > 1.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Publicación del Outbox lenta en {{ $labels.instance }} (p95 {{ $value }} s)"
+          description: "El p95 de publicación/confirmación del Outbox supera 1,5 s durante 10 minutos; revisar latencia del broker, confirmaciones y timeouts."
+          runbook_url: "https://github.com/xozan845-ctrl/core-engine/blob/develop/docs/runbook-observabilidad.md"
+
   - name: core-engine-rabbitmq
     rules:
       - alert: RabbitMQQueueBacklog
@@ -136,6 +149,36 @@ groups:
         annotations:
           summary: "Menos de 3 consumidores activos"
           description: "Solo {{ $value }} consumidores; los eventos no se están procesando."
+          runbook_url: "https://github.com/xozan845-ctrl/core-engine/blob/develop/docs/runbook-observabilidad.md"
+
+      - alert: RabbitMQDLQProfundidad
+        expr: max by (queue) (rabbitmq_queue_messages{queue=~".*\\.dlq$"}) >= 100
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "DLQ {{ $labels.queue }} con profundidad {{ $value }}"
+          description: "La DLQ supera 100 mensajes durante 10 minutos; inspeccionar x-error/x-intentos y el parking durable dead_letters antes de reinyectar."
+          runbook_url: "https://github.com/xozan845-ctrl/core-engine/blob/develop/docs/runbook-observabilidad.md"
+
+      - alert: DLQDeadLettersMuertos
+        expr: sum by (instance) (rate(core_engine_dlq_dead_total[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Mensajes muertos aparcados en {{ $labels.instance }}"
+          description: "El servicio está aparcando mensajes en dead_letters; inspeccionar payload/error en el endpoint interno /internal/.../dead-letters y corregir la causa antes del replay."
+          runbook_url: "https://github.com/xozan845-ctrl/core-engine/blob/develop/docs/runbook-observabilidad.md"
+
+      - alert: DLQDeadLettersPendientes
+        expr: max by (instance) (core_engine_dlq_pending_messages) > 0
+        for: 4h
+        labels:
+          severity: critical
+        annotations:
+          summary: "Mensajes muertos sin remediar en {{ $labels.instance }}"
+          description: "Hay mensajes en dead_letters pendientes durante más de 4 horas; inspeccionar y reprocesar de forma idempotente o justificar la retención."
           runbook_url: "https://github.com/xozan845-ctrl/core-engine/blob/develop/docs/runbook-observabilidad.md"
 
   - name: core-engine-postgres
