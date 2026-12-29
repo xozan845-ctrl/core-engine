@@ -704,9 +704,19 @@
             "description": "Precio unitario de venta en centavos",
             "example": 115000
           },
+          "precio_base_unitario_cents": {
+            "type": "integer",
+            "description": "Precio base unitario del principal en centavos",
+            "example": 100000
+          },
           "descuento_cents": {
             "type": "number",
             "description": "Descuento aplicado por promoción en centavos",
+            "example": 0
+          },
+          "descuento_cupon_cents": {
+            "type": "integer",
+            "description": "Descuento de cupón asignado a la línea en centavos",
             "example": 0
           },
           "impuesto_cents": {
@@ -716,6 +726,11 @@
           "tasa_impuesto_bps": {
             "type": "integer",
             "description": "Tasa de IVA en puntos base"
+          },
+          "impuesto_codigo": {
+            "type": "string",
+            "description": "Código de tasa fiscal aplicado a la línea",
+            "nullable": true
           },
           "total_linea_cents": {
             "type": "integer",
@@ -737,6 +752,27 @@
             "type": "string",
             "description": "Id de la tienda",
             "format": "uuid"
+          },
+          "empresa_id": {
+            "type": "string",
+            "description": "Id de la empresa propietaria",
+            "format": "uuid"
+          },
+          "negocio_id": {
+            "type": "string",
+            "description": "Negocio de la tienda",
+            "format": "uuid",
+            "nullable": true
+          },
+          "participacion_empresa_bps": {
+            "type": "integer",
+            "description": "Participación efectiva del principal sobre el margen en puntos base (700–3500 = 7–35 %)",
+            "example": 700
+          },
+          "participacion_empresa_cents": {
+            "type": "integer",
+            "description": "Monto congelado de participación empresarial de la línea en centavos",
+            "example": 1050
           },
           "comision": {
             "type": "boolean",
@@ -841,8 +877,8 @@
           },
           "comision_cents": {
             "type": "number",
-            "description": "Comisión en centavos",
-            "example": 27600
+            "description": "Comisión de plataforma sobre el margen de reventa, en centavos",
+            "example": 3600
           },
           "moneda": {
             "type": "string",

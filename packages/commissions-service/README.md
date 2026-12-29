@@ -1,9 +1,9 @@
 # commissions-service · comisiones y liquidaciones
 
 `commissions-service` calcula y acredita la **comisión de la plataforma** por
-línea de venta, reparte el neto entre vendedor y empresario según participación,
-compensa devoluciones y ejecuta el **cierre diario** con su libro de
-liquidaciones y payouts al negocio y al vendedor.
+línea de venta, reparte el neto entre vendedor y empresario (precio base más
+participación empresarial), compensa devoluciones y ejecuta el **cierre diario**
+con su libro de liquidaciones y payouts al negocio y al vendedor.
 
 Es el motor económico del marketplace (RN-04 / RN-06 / RN-07). Se despliega en
 **dev, stage y producción** desde ADR-0053: la plataforma cobra centralizado y
@@ -77,7 +77,7 @@ dispersa diariamente.
 
 | Tabla | Contenido |
 |---|---|
-| `commissions.comisiones` | `order_id`, `linea_clave`, empresa/negocio/tienda/vendedor, venta, comisión, montos vendedor/empresario, participación, estado (`acreditada`/`compensada`) |
+| `commissions.comisiones` | `order_id`, `linea_clave`, empresa/negocio/tienda/vendedor, venta, comisión, montos vendedor/empresario, participación empresarial, estado (`acreditada`/`compensada`) |
 | `commissions.pagos` | Pago por orden con fee de pasarela, impuestos y neto liquidado |
 | `commissions.liquidaciones` | Corte por vendedor y periodo |
 | `commissions.liquidaciones_empresas` | Corte por empresa/negocio |
@@ -93,7 +93,6 @@ dispersa diariamente.
 
 - `0 <= COMMISSION_RATE < 1`; fuera de rango → `TASA_INVALIDA` al calcular.
   La tasa `0` es válida y desactiva la comisión de plataforma (venta directa).
-- Participación entre 0 y 100 (`PARTICIPACION_INVALIDA`).
 - Una comisión por `(order_id, linea_clave)`: reintentos no duplican.
 - Una comisión `compensada` no vuelve a acreditarse.
 - El neto nunca es negativo; el reparto siempre suma exactamente el neto.
@@ -104,23 +103,25 @@ dispersa diariamente.
 ## 4. Cálculo (RN-04 / RN-06)
 
 ```
-comision      = round(venta × COMMISSION_RATE)          // 12 % por defecto
-neto          = venta − comision
-vendedor      = round(neto × participacion / 100)
-empresario    = neto − vendedor
+margen_reventa          = max(0, venta_neta − precio_base_línea)
+comision                = round(margen_reventa × COMMISSION_RATE)   // 12 % por defecto
+remanente_margen        = margen_reventa − comision
+participacion_empresa   = round(margen_reventa × porcentaje / 100)   // 7–35 %, por oferta
+vendedor                = remanente_margen − participacion_empresa
+empresario              = venta − comision − participacion_empresa − vendedor
 ```
 
-Casos límite:
-
-| Participación | Resultado |
-|---|---|
-| 100 % | El vendedor recibe todo el neto; empresario 0 |
-| 0 % | El vendedor recibe 0; empresario todo el neto |
-| 0 < x < 100 | Redondeo como `Math.round`; el residuo va al empresario |
+En el caso normal el empresario recibe el **precio base** de la línea más la
+participación empresarial del margen de reventa (7–35 % según rotación/override
+de la oferta) y el vendedor el remanente del margen después de la comisión de
+plataforma. Si la venta no supera el precio base, no hay margen: comisión y
+participación son 0 y el empresario recibe lo cobrado, sin montos negativos.
+El margen de reventa se calcula después de descuentos y cupones y antes de
+impuestos.
 
 Cada línea de la orden se acredita por separado (`linea_clave`), con su propio
-`vendedor_id`, `tienda_id` y participación. Así una orden multi-vendedor genera
-varias comisiones.
+`vendedor_id`, `tienda_id`, `precio_base_unitario_cents` y participación
+empresarial. Así una orden multi-vendedor genera varias comisiones.
 
 ### Devoluciones
 
@@ -245,7 +246,7 @@ Idempotencia por `event_id` en `commissions.eventos_procesados` y por
 
 | Síntoma | Causa |
 |---|---|
-| Comisión no aparece | `order.completado` no consumido o línea sin participación |
+| Comisión no aparece | `order.completado` no consumido o línea sin vendedor/tienda |
 | Comisión duplicada | Se ignoró `(order_id, linea_clave)` (no debería ocurrir) |
 | Corte no ejecutado | Fecha/hora fuera de 00:05 o ya ejecutado hoy |
 | `TASA_INVALIDA` | `COMMISSION_RATE` fuera de `[0,1)` |

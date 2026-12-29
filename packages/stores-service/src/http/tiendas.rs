@@ -49,14 +49,6 @@ pub async fn crear(
         .as_deref()
         .ok_or_else(|| ApiError::no_encontrado("Empresa", "activa"))?;
     let es_empresario = usuario.rol == "empresario";
-    let participacion = if es_empresario {
-        None
-    } else {
-        usuario.participacion_porcentaje
-    };
-    if !es_empresario && participacion.is_none() {
-        return Err(ApiError::no_encontrado("Participacion", "del vendedor"));
-    }
     let vendedor_id = if es_empresario {
         None
     } else {
@@ -68,7 +60,6 @@ pub async fn crear(
             tenant,
             usuario.negocio_id.as_deref(),
             &usuario.user_id,
-            participacion,
             &cadena(&cuerpo, "nombre").unwrap_or_default(),
             cadena(&cuerpo, "descripcion").as_deref(),
             cadena(&cuerpo, "slug").as_deref(),

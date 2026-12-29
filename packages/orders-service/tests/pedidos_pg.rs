@@ -54,6 +54,7 @@ struct ClientesFake {
     cupon: Option<CuponValidado>,
     fiscal: Option<ConfiguracionFiscal>,
     nota_credito: Option<String>,
+    participacion_empresa_porcentaje: Option<i64>,
 }
 
 #[async_trait]
@@ -109,7 +110,7 @@ impl ClientesPort for ClientesFake {
             },
             empresa_id: EMPRESA.to_string(),
             negocio_id: None,
-            participacion_porcentaje: Some(10),
+            participacion_empresa_porcentaje: self.participacion_empresa_porcentaje,
             item_type: "producto".to_string(),
             item_id: "66666666-6666-6666-6666-666666666666".to_string(),
             sku: "SKU-1".to_string(),
@@ -710,7 +711,9 @@ fn infra_con_directo(
     cupon: Option<CuponValidado>,
     fiscal: Option<ConfiguracionFiscal>,
 ) -> (Arc<Checkout>, Arc<Carrito>, Arc<Pedidos>) {
-    infra_con_base(db, stock, tasa, directo, promocion, cupon, fiscal, None)
+    infra_con_base(
+        db, stock, tasa, directo, promocion, cupon, fiscal, None, None,
+    )
 }
 
 fn infra_con_proveedor(
@@ -718,7 +721,35 @@ fn infra_con_proveedor(
     stock: i64,
     proveedor: Arc<dyn ProveedorPagos>,
 ) -> (Arc<Checkout>, Arc<Carrito>, Arc<Pedidos>) {
-    infra_con_base(db, stock, None, false, None, None, None, Some(proveedor))
+    infra_con_base(
+        db,
+        stock,
+        None,
+        false,
+        None,
+        None,
+        None,
+        Some(proveedor),
+        None,
+    )
+}
+
+fn infra_con_participacion(
+    db: Arc<Db>,
+    stock: i64,
+    participacion_empresa_porcentaje: Option<i64>,
+) -> (Arc<Checkout>, Arc<Carrito>, Arc<Pedidos>) {
+    infra_con_base(
+        db,
+        stock,
+        None,
+        false,
+        None,
+        None,
+        None,
+        None,
+        participacion_empresa_porcentaje,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -731,6 +762,7 @@ fn infra_con_base(
     cupon: Option<CuponValidado>,
     fiscal: Option<ConfiguracionFiscal>,
     proveedor: Option<Arc<dyn ProveedorPagos>>,
+    participacion_empresa_porcentaje: Option<i64>,
 ) -> (Arc<Checkout>, Arc<Carrito>, Arc<Pedidos>) {
     let clientes: Arc<dyn ClientesPort> = Arc::new(ClientesFake {
         stock,
@@ -740,6 +772,7 @@ fn infra_con_base(
         cupon,
         fiscal,
         nota_credito: Some("99999999-9999-4999-8999-999999999999".to_string()),
+        participacion_empresa_porcentaje,
         capacidades: vec![
             Capacidad {
                 empresa_id: EMPRESA.to_string(),
@@ -2784,6 +2817,7 @@ async fn router_completo(db: Arc<Db>, stock: i64) -> axum::Router {
         cupon: None,
         fiscal: None,
         nota_credito: Some("99999999-9999-4999-8999-999999999999".to_string()),
+        participacion_empresa_porcentaje: None,
         capacidades: vec![
             Capacidad {
                 empresa_id: EMPRESA.to_string(),
@@ -5042,6 +5076,55 @@ async fn debe_comprar_desde_el_carrito_por_http_y_rechazar_stock_insuficiente() 
             .as_array()
             .expect("items")
             .is_empty());
+    })
+    .await
+}
+
+#[tokio::test]
+async fn debe_aplicar_participacion_empresarial_manual_y_automatica_por_rotacion() {
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(db) = con_bd().await else { return };
+
+        let (checkout_manual, _, _) = infra_con_participacion(Arc::clone(&db), 10, Some(22));
+        let manual = checkout_manual
+            .ejecutar(&compra(1), COMPRADOR)
+            .await
+            .expect("orden manual");
+        assert_eq!(manual.items[0].participacion_empresa_bps, 2_200);
+        assert_eq!(manual.items[0].participacion_empresa_cents, 308);
+        assert_eq!(manual.comision_cents, 168);
+
+        // 10 unidades vendidas en los últimos 30 días → tramo 8–16 → 14 %.
+        let items_previos = json!([{
+            "oferta_id": "77777777-7777-4777-8777-777777777777",
+            "empresa_id": EMPRESA,
+            "item_id": "66666666-6666-6666-6666-666666666666",
+            "item_type": "producto",
+            "cantidad": 10
+        }]);
+        sqlx::query(
+            "INSERT INTO orders.orden_vista
+               (id, comprador_id, tienda_id, estado, total_cents, comision_cents, moneda,
+                items_json, creado_en, tipo_orden, metodo_pago)
+             VALUES (gen_random_uuid(), $1::uuid, $2::uuid, 'pagada', 100000, 0, 'NIO',
+                     $3::jsonb, NOW(), 'compra', 'simulado')",
+        )
+        .bind(COMPRADOR)
+        .bind(TIENDA)
+        .bind(items_previos.to_string())
+        .execute(db.pool())
+        .await
+        .expect("venta previa");
+
+        let (checkout_auto, _, _) = infra_con_participacion(Arc::clone(&db), 10, None);
+        let auto = checkout_auto
+            .ejecutar(&compra(1), COMPRADOR)
+            .await
+            .expect("orden auto");
+        assert_eq!(auto.items[0].participacion_empresa_bps, 1_400);
+        assert_eq!(auto.items[0].participacion_empresa_cents, 196);
+        assert_eq!(auto.comision_cents, 168);
     })
     .await
 }

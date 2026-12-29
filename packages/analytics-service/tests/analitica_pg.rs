@@ -53,7 +53,6 @@ fn item(empresa: Uuid, negocio: Uuid, tienda: Uuid, oferta: &str, cantidad: i64)
         empresa_id: Some(empresa.to_string()),
         negocio_id: Some(negocio.to_string()),
         tienda_id: Some(tienda.to_string()),
-        participacion_porcentaje: Some(60),
         precio_unitario_cents: 1000,
         cantidad,
     }
@@ -258,8 +257,7 @@ async fn debe_proyectar_eventos_de_orden_y_comision_una_sola_vez() {
                 "vendedor_id": Uuid::new_v4().to_string(),
                 "monto_cents": 120,
                 "monto_vendedor_cents": 1080,
-                "monto_empresario_cents": 800,
-                "participacion_porcentaje": 60
+                "monto_empresario_cents": 800
             }
         });
         consumidor
@@ -481,8 +479,7 @@ async fn debe_netear_devoluciones_y_cancelaciones_en_ventas_y_comisiones() {
                     "vendedor_id": Uuid::new_v4().to_string(),
                     "monto_cents": 120,
                     "monto_vendedor_cents": 1080,
-                    "monto_empresario_cents": 800,
-                    "participacion_porcentaje": 60
+                    "monto_empresario_cents": 800
                 }
             }))
             .await

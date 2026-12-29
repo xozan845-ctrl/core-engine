@@ -12,7 +12,8 @@ pub struct ItemOrden {
     pub empresa_id: Option<String>,
     pub negocio_id: Option<String>,
     pub tienda_id: Option<String>,
-    pub participacion_porcentaje: Option<i64>,
+    #[serde(default)]
+    pub precio_base_unitario_cents: i64,
     #[serde(default = "comision_por_defecto")]
     pub comision: bool,
     pub precio_unitario_cents: i64,
@@ -222,14 +223,14 @@ mod tests {
                 "vendedor_id": "ven-1",
                 "empresa_id": "emp-1",
                 "tienda_id": "tie-1",
-                "participacion_porcentaje": 70,
+                "precio_base_unitario_cents": 350,
                 "precio_unitario_cents": 500,
                 "cantidad": 2
             }]
         }))
         .expect("orden");
         assert_eq!(orden.items.len(), 1);
-        assert_eq!(orden.items[0].participacion_porcentaje, Some(70));
+        assert_eq!(orden.items[0].precio_base_unitario_cents, 350);
     }
 
     #[test]

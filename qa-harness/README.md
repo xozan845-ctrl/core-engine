@@ -42,8 +42,9 @@ El runner prepara el contexto multitenant antes de las suites:
 1. Login del `super_admin` sembrado.
 2. Registro/login de un **empresario** QA y alta (o recuperación) de la empresa
    `qa-harness` con el pack `pack_retail`.
-3. Alta del **vendedor** dentro de esa empresa (participación 10 %) y creación de
-   su tienda. Así el JWT lleva `tenant_id` y `participacion_porcentaje`.
+3. Alta del **vendedor** dentro de esa empresa y creación de su tienda. Así el
+   JWT lleva `tenant_id` y el contexto de rol/empresa; la participación
+   configurable del vendedor se retiró en ADR-0069.
 4. Registro del comprador y login del usuario de logística sembrado por DB.
 
 El registro público solo admite `empresario` y `comprador`; un `vendedor` por esa

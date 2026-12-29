@@ -52,16 +52,7 @@ impl Personal {
         }
         validar_alcance_negocio(negocio_id.as_deref(), rol_negocio.as_deref(), "rol")?;
         validar_alcance_negocio(negocio_id.as_deref(), puesto_negocio.as_deref(), "puesto")?;
-        let participacion = datos
-            .participacion_porcentaje
-            .map(validar_participacion)
-            .transpose()?;
-        let mut metadata = datos.metadata.clone().unwrap_or_else(|| json!({}));
-        if let Some(porcentaje) = participacion {
-            if let Some(objeto) = metadata.as_object_mut() {
-                objeto.insert("participacion_porcentaje".into(), json!(porcentaje));
-            }
-        }
+        let metadata = datos.metadata.clone().unwrap_or_else(|| json!({}));
         let token = token_aleatorio();
         let expira = Utc::now() + Duration::hours(TOKEN_TTL_HORAS);
         let tipo = datos.tipo.as_deref().unwrap_or("invitacion");
@@ -138,7 +129,7 @@ impl Personal {
         let fila = fila
             .ok_or_else(|| ApiError::conflicto("No se pudo generar el enlace de incorporación."))?;
         let datos_invitacion: Value = fila.try_get("datos").map_err(interno)?;
-        let mut datos_invitacion = con_participacion_invitacion(datos_invitacion);
+        let mut datos_invitacion = datos_invitacion;
         let url = format!("{}/incorporacion/{token}", self.frontend_url);
         if canal == "email" {
             self.enviar_invitacion(&datos_invitacion, &url).await;
@@ -180,7 +171,6 @@ impl Personal {
             .iter()
             .map(|fila| {
                 let datos: Value = fila.try_get("datos").map_err(interno)?;
-                let datos = con_participacion_invitacion(datos);
                 Ok(normalizar_fechas(datos, &["expira_en", "creada_en"]))
             })
             .collect()
@@ -376,24 +366,7 @@ impl Personal {
             puesto_negocio.as_deref(),
             "puesto",
         )?;
-        let mut metadata = metadata_actual;
-        if !metadata.is_object() {
-            metadata = json!({});
-        }
-        if let Some(cambio) = datos.participacion_porcentaje {
-            if let Some(objeto) = metadata.as_object_mut() {
-                match cambio {
-                    Some(valor) => {
-                        let valor = validar_participacion(valor)?;
-                        objeto.insert("participacion_porcentaje".into(), json!(valor));
-                    }
-                    None => {
-                        objeto.remove("participacion_porcentaje");
-                    }
-                }
-            }
-        }
-        let participacion = participacion_metadata(&metadata);
+        let metadata = metadata_actual;
         let fila = sqlx::query(
             "WITH actualizada AS (
                UPDATE identity.invitaciones_personal
@@ -435,13 +408,11 @@ impl Personal {
                 "correo": correo,
                 "rol_empresa_id": rol_deseado_id,
                 "tipo": tipo,
-                "participacion_porcentaje": participacion,
             }),
         )
         .await?;
         tx.commit().await.map_err(interno)?;
         let datos: Value = fila.try_get("datos").map_err(interno)?;
-        let datos = con_participacion_invitacion(datos);
         Ok(normalizar_fechas(datos, &["expira_en", "creada_en"]))
     }
 
@@ -572,7 +543,6 @@ impl Personal {
             .get("metadata")
             .cloned()
             .unwrap_or_else(|| json!({}));
-        let participacion = participacion_metadata(&metadata);
         let permisos = invitacion
             .get("rol_permisos")
             .and_then(|valor| valor.get("acciones"))
@@ -587,15 +557,14 @@ impl Personal {
             .unwrap_or_default();
         let fila = sqlx::query(
             "INSERT INTO identity.usuarios
-               (nombre, correo, contrasena_hash, rol, tenant_id, participacion_porcentaje)
-             VALUES ($1, $2, $3, 'operativo', $4::uuid, $5)
+               (nombre, correo, contrasena_hash, rol, tenant_id)
+             VALUES ($1, $2, $3, 'operativo', $4::uuid)
              RETURNING id, nombre, correo, rol, tenant_id, creado_en",
         )
         .bind(nombre)
         .bind(&correo)
         .bind(hash)
         .bind(&empresa_id)
-        .bind(participacion)
         .fetch_one(&mut *tx)
         .await
         .map_err(interno)?;
@@ -603,9 +572,9 @@ impl Personal {
         sqlx::query(
             "INSERT INTO identity.asignaciones_personal AS a
                (empresa_id, usuario_id, rol_empresa_id, tienda_id, puesto_id,
-                negocio_id, participacion_porcentaje, metadata, creado_por)
+                negocio_id, metadata, creado_por)
              VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid,
-                     $7, COALESCE($8::jsonb, '{}'::jsonb), $2::uuid)",
+                     COALESCE($7::jsonb, '{}'::jsonb), $2::uuid)",
         )
         .bind(&empresa_id)
         .bind(usuario_id.to_string())
@@ -613,7 +582,6 @@ impl Personal {
         .bind(tienda_id.as_deref())
         .bind(puesto_id.as_deref())
         .bind(negocio_id.as_deref())
-        .bind(participacion)
         .bind(metadata)
         .execute(&mut *tx)
         .await
@@ -650,7 +618,6 @@ impl Personal {
             rol: "operativo".to_string(),
             tenant_id: Some(empresa_id),
             personal_id: None,
-            participacion_porcentaje: participacion.map(i64::from),
             rol_empresa_id: Some(rol_empresa_id.clone()),
             negocio_id: negocio_id.clone(),
             tienda_id: tienda_id.clone(),

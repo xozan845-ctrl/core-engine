@@ -15,8 +15,6 @@ pub struct ItemOrden {
     pub negocio_id: Option<String>,
     #[serde(default)]
     pub tienda_id: Option<String>,
-    #[serde(default)]
-    pub participacion_porcentaje: Option<i64>,
     pub precio_unitario_cents: i64,
     pub cantidad: i64,
 }
@@ -89,8 +87,7 @@ mod tests {
                 "tienda_id": "55555555-5555-5555-5555-555555555555",
                 "vendedor_id": "22222222-2222-2222-2222-222222222222",
                 "precio_unitario_cents": 1000,
-                "cantidad": 2,
-                "participacion_porcentaje": 60
+                "cantidad": 2
             }]
         }))
         .expect("orden");

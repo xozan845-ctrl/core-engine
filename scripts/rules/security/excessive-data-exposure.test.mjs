@@ -26,7 +26,7 @@ const CATALOGO_DTO = join(
 const SENSIBLES_STOREFRONT = [
   'margen',
   'precio_base',
-  'participacion_porcentaje',
+  'participacion_empresa_porcentaje',
   'propietario_usuario_id',
   'vendedor_id',
   'empresa_id',

@@ -17,6 +17,7 @@ pub struct Calculo {
     pub comision_cents: i64,
     pub monto_vendedor_cents: i64,
     pub monto_empresario_cents: i64,
+    pub participacion_empresa_cents: i64,
 }
 
 pub struct Comision {
@@ -34,7 +35,8 @@ pub struct Comision {
     /// Transferencia separada de la comisión de plataforma, calculada sobre
     /// el margen de reventa neto de descuentos y antes de impuestos.
     pub participacion_empresa_cents: i64,
-    pub participacion_porcentaje: Option<i64>,
+    /// Porcentaje efectivo aplicado al margen de reventa (7–35 %).
+    pub participacion_empresa_porcentaje: Option<i64>,
     pub estado: String,
     pub creado_en: String,
 }
@@ -81,7 +83,10 @@ pub struct DatosLinea {
     pub tienda_id: String,
     pub vendedor_id: String,
     pub venta_cents: i64,
-    pub participacion: i64,
+    /// Precio base del principal por toda la línea (unitario × cantidad).
+    pub base_cents: i64,
+    /// Porcentaje efectivo de participación empresarial congelado en la línea.
+    pub participacion_empresa_porcentaje: Option<i64>,
     pub cantidad: i64,
 }
 
@@ -105,8 +110,8 @@ impl Comision {
                 .try_get::<Option<i32>, _>("participacion_empresa_cents")?
                 .unwrap_or(0)
                 .into(),
-            participacion_porcentaje: fila
-                .try_get::<Option<i32>, _>("participacion_porcentaje")?
+            participacion_empresa_porcentaje: fila
+                .try_get::<Option<i32>, _>("participacion_empresa_porcentaje")?
                 .map(i64::from),
             estado: fila.try_get::<String, _>("estado")?,
             creado_en: timestamp(fila, "creado_en")?,
@@ -134,32 +139,36 @@ impl Pago {
     }
 }
 
-/// Cálculo puro de la comisión y el reparto (RN-04).
+/// Cálculo puro del reparto económico (RN-04).
+///
+/// La comisión de plataforma se cobra primero sobre el **margen de reventa**
+/// (`venta − precio base`). El empresario recibe el precio base más la
+/// participación empresarial del margen; el vendedor recibe el remanente del
+/// margen. Si la venta no supera el precio base, se reparte lo cobrado sin
+/// montos negativos.
 pub fn calcular_con_tasa(
     venta_cents: i64,
-    participacion: i64,
+    base_cents: i64,
+    participacion_empresa_cents: i64,
     tasa: f64,
 ) -> Result<Calculo, ApiError> {
-    if !(0..=100).contains(&participacion) {
-        return Err(ApiError::dominio(
-            "PARTICIPACION_INVALIDA",
-            "La participacion debe estar entre 0 y 100 %.",
-        ));
-    }
     let venta = money::validar_centavos(venta_cents)?;
-    let comision = money::comision(venta, tasa)?;
-    let neto = money::restar(venta, comision)?;
-    let vendedor = if participacion == 100 {
-        neto
-    } else if participacion == 0 {
-        0
-    } else {
-        money::comision(neto, participacion as f64 / 100.0)?
-    };
+    let base = money::validar_centavos(base_cents)?;
+    let participacion_solicitada = money::validar_centavos(participacion_empresa_cents)?;
+    let margen = venta.saturating_sub(base);
+    let comision = money::comision(margen, tasa)?;
+    let remanente_margen = margen.saturating_sub(comision);
+    let participacion_empresa = participacion_solicitada.min(remanente_margen);
+    let vendedor = remanente_margen - participacion_empresa;
+    let empresario = venta
+        .saturating_sub(comision)
+        .saturating_sub(participacion_empresa)
+        .saturating_sub(vendedor);
     Ok(Calculo {
         comision_cents: comision,
         monto_vendedor_cents: vendedor,
-        monto_empresario_cents: money::restar(neto, vendedor)?,
+        monto_empresario_cents: empresario,
+        participacion_empresa_cents: participacion_empresa,
     })
 }
 
@@ -175,7 +184,12 @@ fn proporcional(total: i64, parte: i64, total_parte: i64) -> i64 {
 
 #[async_trait]
 pub trait ComisionesPort: Send + Sync {
-    fn calcular(&self, venta_cents: i64, participacion: i64) -> Result<Calculo, ApiError>;
+    fn calcular(
+        &self,
+        venta_cents: i64,
+        base_cents: i64,
+        participacion_empresa_cents: i64,
+    ) -> Result<Calculo, ApiError>;
     fn tasa(&self) -> f64;
     async fn comisiones_de(&self, vendedor_id: &str) -> Result<Vec<Comision>, ApiError>;
     async fn comisiones_por_orden(&self, order_id: &str) -> Result<Vec<Comision>, ApiError>;
@@ -191,8 +205,18 @@ impl Comisiones {
         Self { db, tasa }
     }
 
-    pub fn calcular(&self, venta_cents: i64, participacion: i64) -> Result<Calculo, ApiError> {
-        calcular_con_tasa(venta_cents, participacion, self.tasa)
+    pub fn calcular(
+        &self,
+        venta_cents: i64,
+        base_cents: i64,
+        participacion_empresa_cents: i64,
+    ) -> Result<Calculo, ApiError> {
+        calcular_con_tasa(
+            venta_cents,
+            base_cents,
+            participacion_empresa_cents,
+            self.tasa,
+        )
     }
 
     /// TC-08: registra la comisión de una línea entregada. None si ya existía.
@@ -215,15 +239,13 @@ impl Comisiones {
         aplicar_comision: bool,
     ) -> Result<Option<Comision>, ApiError> {
         let tasa = if aplicar_comision { self.tasa } else { 0.0 };
-        let calculo = calcular_con_tasa(datos.venta_cents, datos.participacion, tasa)?;
-        let transferencia = participacion_empresa_cents.max(0);
-        if transferencia > calculo.monto_vendedor_cents {
-            return Err(ApiError::dominio(
-                "PARTICIPACION_EMPRESA_EXCEDE_VENTA",
-                "La participación del principal supera el monto disponible para el revendedor.",
-            ));
-        }
-        let monto_vendedor_cents = calculo.monto_vendedor_cents - transferencia;
+        let calculo = calcular_con_tasa(
+            datos.venta_cents,
+            datos.base_cents,
+            participacion_empresa_cents,
+            tasa,
+        )?;
+        let transferencia = calculo.participacion_empresa_cents;
         let order_id = parsear_uuid(&datos.order_id)?;
         let existente = sqlx::query(
             "SELECT * FROM commissions.comisiones WHERE order_id = $1 AND linea_clave = $2",
@@ -241,7 +263,7 @@ impl Comisiones {
             "INSERT INTO commissions.comisiones
                 (id, order_id, linea_clave, empresa_id, negocio_id, tienda_id, vendedor_id, venta_cents,
                  comision_cents, monto_vendedor_cents, monto_empresario_cents,
-                 participacion_empresa_cents, participacion_porcentaje, cantidad, estado)
+                 participacion_empresa_cents, participacion_empresa_porcentaje, cantidad, estado)
              VALUES (gen_random_uuid(), $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'acreditada')
              RETURNING *",
         )
@@ -259,10 +281,10 @@ impl Comisiones {
         .bind(parsear_uuid(&datos.vendedor_id)?)
         .bind(centavos_i32(datos.venta_cents)?)
         .bind(centavos_i32(calculo.comision_cents)?)
-        .bind(centavos_i32(monto_vendedor_cents)?)
+        .bind(centavos_i32(calculo.monto_vendedor_cents)?)
         .bind(centavos_i32(calculo.monto_empresario_cents)?)
         .bind(centavos_i32(transferencia)?)
-        .bind(centavos_i32(datos.participacion)?)
+        .bind(datos.participacion_empresa_porcentaje)
         .bind(datos.cantidad as i32)
         .fetch_optional(&mut **tx)
         .await
@@ -497,8 +519,13 @@ impl Comisiones {
 
 #[async_trait]
 impl ComisionesPort for Comisiones {
-    fn calcular(&self, venta_cents: i64, participacion: i64) -> Result<Calculo, ApiError> {
-        Comisiones::calcular(self, venta_cents, participacion)
+    fn calcular(
+        &self,
+        venta_cents: i64,
+        base_cents: i64,
+        participacion_empresa_cents: i64,
+    ) -> Result<Calculo, ApiError> {
+        Comisiones::calcular(self, venta_cents, base_cents, participacion_empresa_cents)
     }
 
     fn tasa(&self) -> f64 {
@@ -509,7 +536,7 @@ impl ComisionesPort for Comisiones {
         self.listar(
             "SELECT id, order_id, linea_clave, empresa_id, negocio_id, tienda_id, vendedor_id, venta_cents,
                     comision_cents, monto_vendedor_cents, monto_empresario_cents,
-                    participacion_empresa_cents, participacion_porcentaje, estado, creado_en
+                    participacion_empresa_cents, participacion_empresa_porcentaje, estado, creado_en
              FROM commissions.comisiones WHERE vendedor_id = $1
              ORDER BY creado_en DESC LIMIT 200",
             vendedor_id,
@@ -521,7 +548,7 @@ impl ComisionesPort for Comisiones {
         self.listar(
             "SELECT id, order_id, linea_clave, empresa_id, negocio_id, tienda_id, vendedor_id, venta_cents,
                     comision_cents, monto_vendedor_cents, monto_empresario_cents,
-                    participacion_empresa_cents, participacion_porcentaje, estado, creado_en
+                    participacion_empresa_cents, participacion_empresa_porcentaje, estado, creado_en
              FROM commissions.comisiones WHERE order_id = $1",
             order_id,
         )
@@ -534,8 +561,13 @@ pub struct ComisionesNoDisponible;
 
 #[async_trait]
 impl ComisionesPort for ComisionesNoDisponible {
-    fn calcular(&self, venta_cents: i64, participacion: i64) -> Result<Calculo, ApiError> {
-        calcular_con_tasa(venta_cents, participacion, 0.12)
+    fn calcular(
+        &self,
+        venta_cents: i64,
+        base_cents: i64,
+        participacion_empresa_cents: i64,
+    ) -> Result<Calculo, ApiError> {
+        calcular_con_tasa(venta_cents, base_cents, participacion_empresa_cents, 0.12)
     }
 
     fn tasa(&self) -> f64 {
@@ -556,71 +588,85 @@ mod tests {
     use super::*;
 
     #[test]
-    fn debe_cobrar_plataforma_primero_y_repartir_el_neto() {
+    fn debe_cobrar_plataforma_sobre_margen_y_repartir_base_mas_participacion() {
         assert_eq!(
-            calcular_con_tasa(10_000, 60, 0.12).expect("calculo"),
+            calcular_con_tasa(115_000, 100_000, 1_050, 0.12).expect("calculo"),
             Calculo {
-                comision_cents: 1_200,
-                monto_vendedor_cents: 5_280,
-                monto_empresario_cents: 3_520,
+                comision_cents: 1_800,
+                monto_vendedor_cents: 12_150,
+                monto_empresario_cents: 100_000,
+                participacion_empresa_cents: 1_050,
             }
         );
     }
 
     #[test]
-    fn debe_asignar_todo_el_neto_al_vendedor_con_100() {
+    fn debe_asignar_todo_lo_cobrado_al_empresario_si_no_alcanza_la_base() {
         assert_eq!(
-            calcular_con_tasa(10_000, 100, 0.12).expect("calculo"),
+            calcular_con_tasa(10_000, 10_000, 0, 0.12).expect("calculo"),
             Calculo {
-                comision_cents: 1_200,
-                monto_vendedor_cents: 8_800,
-                monto_empresario_cents: 0,
-            }
-        );
-    }
-
-    #[test]
-    fn debe_asignar_todo_el_neto_al_empresario_con_0() {
-        assert_eq!(
-            calcular_con_tasa(10_000, 0, 0.12).expect("calculo"),
-            Calculo {
-                comision_cents: 1_200,
+                comision_cents: 0,
                 monto_vendedor_cents: 0,
-                monto_empresario_cents: 8_800,
+                monto_empresario_cents: 10_000,
+                participacion_empresa_cents: 0,
             }
         );
     }
 
     #[test]
-    fn debe_rechazar_participaciones_fuera_de_rango() {
-        for participacion in [-1_i64, 101, 1_000] {
-            let error = calcular_con_tasa(10_000, participacion, 0.12).expect_err("participacion");
-            assert_eq!(error.codigo, "PARTICIPACION_INVALIDA");
+    fn debe_cubrir_base_y_participacion_sin_montos_negativos() {
+        // Venta mínima del 115 %: margen 15 %, comisión 12 % del margen y 7 % del margen.
+        let calculo = calcular_con_tasa(115_000, 100_000, 1_050, 0.12).expect("calculo");
+        assert_eq!(calculo.comision_cents, 1_800);
+        assert_eq!(calculo.monto_vendedor_cents, 12_150);
+        assert_eq!(calculo.monto_empresario_cents, 100_000);
+        assert_eq!(calculo.participacion_empresa_cents, 1_050);
+        assert_eq!(
+            calculo.comision_cents
+                + calculo.monto_vendedor_cents
+                + calculo.monto_empresario_cents
+                + calculo.participacion_empresa_cents,
+            115_000
+        );
+    }
+
+    #[test]
+    fn debe_limitar_la_participacion_al_neto_disponible() {
+        let calculo = calcular_con_tasa(1, 0, 1, 0.12).expect("calculo");
+        assert_eq!(calculo.comision_cents, 0);
+        assert_eq!(calculo.monto_vendedor_cents, 0);
+        assert_eq!(calculo.monto_empresario_cents, 0);
+        assert_eq!(calculo.participacion_empresa_cents, 1);
+    }
+
+    #[test]
+    fn debe_mantener_la_suma_del_reparto_igual_al_neto() {
+        for venta in [1_i64, 2, 99, 100, 10_000, 115_000, 1_000_000] {
+            for base in [0_i64, venta / 2, venta] {
+                for participacion in [0_i64, 1, 7, 700, 5_000] {
+                    for tasa in [0.05_f64, 0.12, 0.25, 0.5, 0.9] {
+                        let calculo =
+                            calcular_con_tasa(venta, base, participacion, tasa).expect("calculo");
+                        let neto = venta - calculo.comision_cents;
+                        assert_eq!(
+                            calculo.monto_vendedor_cents
+                                + calculo.monto_empresario_cents
+                                + calculo.participacion_empresa_cents,
+                            neto
+                        );
+                        assert!(calculo.monto_vendedor_cents >= 0);
+                        assert!(calculo.monto_empresario_cents >= 0);
+                    }
+                }
+            }
         }
     }
 
     #[test]
-    fn debe_ser_estable_para_ventas_de_un_centavo() {
-        for participacion in 0..=100 {
-            let calculo = calcular_con_tasa(1, participacion, 0.12).expect("calculo");
-            assert_eq!(
-                1 - calculo.comision_cents,
-                calculo.monto_vendedor_cents + calculo.monto_empresario_cents
-            );
-        }
-    }
-
-    #[test]
-    fn debe_conservar_el_reparto_en_todo_el_rango_de_participacion() {
-        for participacion in 0..=100 {
-            let calculo = calcular_con_tasa(115_000, participacion, 0.12).expect("calculo");
-            let neto = 115_000 - calculo.comision_cents;
-            assert_eq!(
-                calculo.monto_vendedor_cents + calculo.monto_empresario_cents,
-                neto
-            );
-            assert!(calculo.monto_vendedor_cents >= 0);
-            assert!(calculo.monto_empresario_cents >= 0);
-        }
+    fn debe_rechazar_montos_negativos() {
+        let error = calcular_con_tasa(10_000, -1, 0, 0.12).expect_err("base invalida");
+        assert_eq!(error.codigo, "MONTO_INVALIDO");
+        let error = calcular_con_tasa(10_000, 0, -1, 0.12).expect_err("participacion invalida");
+        assert_eq!(error.codigo, "MONTO_INVALIDO");
     }
 }

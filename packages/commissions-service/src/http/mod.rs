@@ -464,8 +464,13 @@ mod tests {
 
     #[async_trait]
     impl ComisionesPort for ComisionesFake {
-        fn calcular(&self, venta_cents: i64, participacion: i64) -> Result<Calculo, ApiError> {
-            calcular_con_tasa(venta_cents, participacion, 0.12)
+        fn calcular(
+            &self,
+            venta_cents: i64,
+            base_cents: i64,
+            participacion_empresa_cents: i64,
+        ) -> Result<Calculo, ApiError> {
+            calcular_con_tasa(venta_cents, base_cents, participacion_empresa_cents, 0.12)
         }
 
         fn tasa(&self) -> f64 {

@@ -304,22 +304,27 @@ pub const PUBLICAR_ITEM: &[ReglaCampo] = &[
         &[Regla::Texto, Regla::Longitud(1, 32)],
     ),
     campo("moneda", false, &[Regla::Coincide("moneda_iso")]),
-];
-
-pub const CAMBIAR_PRECIO: &[ReglaCampo] = &[campo(
-    "precio_venta",
-    true,
-    &[Regla::Texto, Regla::Longitud(1, 32)],
-)];
-
-pub const ASIGNAR_VENDEDOR: &[ReglaCampo] = &[
-    campo("usuario_id", true, &[Regla::Uuid]),
     campo(
-        "participacion",
-        true,
-        &[Regla::Entero, Regla::Min(0.0), Regla::Max(100.0)],
+        "participacion_empresa_porcentaje",
+        false,
+        &[Regla::Entero, Regla::Min(7.0), Regla::Max(35.0)],
     ),
 ];
+
+pub const CAMBIAR_PRECIO: &[ReglaCampo] = &[
+    campo(
+        "precio_venta",
+        true,
+        &[Regla::Texto, Regla::Longitud(1, 32)],
+    ),
+    campo(
+        "participacion_empresa_porcentaje",
+        false,
+        &[Regla::Entero, Regla::Min(7.0), Regla::Max(35.0)],
+    ),
+];
+
+pub const ASIGNAR_VENDEDOR: &[ReglaCampo] = &[campo("usuario_id", true, &[Regla::Uuid])];
 
 pub const DESASIGNAR_VENDEDOR: &[ReglaCampo] = &[campo("usuario_id", true, &[Regla::Uuid])];
 
@@ -401,19 +406,41 @@ mod tests {
     }
 
     #[test]
-    fn debe_validar_participacion_y_uuid_interno() {
+    fn debe_validar_uuid_interno_de_asignacion() {
         assert!(validar(
             ASIGNAR_VENDEDOR,
-            &json!({
-                "usuario_id": "130c07c6-7e10-4f91-9c13-e17ca6be6eea",
-                "participacion": 40
-            })
+            &json!({"usuario_id": "130c07c6-7e10-4f91-9c13-e17ca6be6eea"})
+        )
+        .is_ok());
+        assert!(validar(ASIGNAR_VENDEDOR, &json!({"usuario_id": "x"})).is_err());
+    }
+
+    #[test]
+    fn debe_validar_participacion_empresarial_entre_7_y_35() {
+        assert!(validar(
+            PUBLICAR_ITEM,
+            &json!({"item_id": "i-1", "participacion_empresa_porcentaje": 15})
         )
         .is_ok());
         assert!(validar(
-            ASIGNAR_VENDEDOR,
-            &json!({"usuario_id": "x", "participacion": 101})
+            PUBLICAR_ITEM,
+            &json!({"item_id": "i-1", "participacion_empresa_porcentaje": 35})
+        )
+        .is_ok());
+        assert!(validar(
+            PUBLICAR_ITEM,
+            &json!({"item_id": "i-1", "participacion_empresa_porcentaje": 6})
         )
         .is_err());
+        assert!(validar(
+            PUBLICAR_ITEM,
+            &json!({"item_id": "i-1", "participacion_empresa_porcentaje": 36})
+        )
+        .is_err());
+        assert!(validar(
+            CAMBIAR_PRECIO,
+            &json!({"precio_venta": "1150.00", "participacion_empresa_porcentaje": null})
+        )
+        .is_ok());
     }
 }
