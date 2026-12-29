@@ -8,7 +8,7 @@ use crate::db::Db;
 use crate::errors::ApiError;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sqlx::Row;
+use sqlx::{Postgres, Row, Transaction};
 use std::sync::Arc;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -123,37 +123,54 @@ impl TiposOrden {
     /// Valida una transición contra la matriz configurada. Permite transicionar
     /// órdenes históricas cuyo tipo quedó inactivo (p. ej. `reserva`, ADR-0060).
     pub async fn validar(&self, tipo: &str, desde: &str, hasta: &str) -> Result<(), ApiError> {
-        let codigo = tipo.trim().to_lowercase();
-        let Some(tipo) = self.obtener(&codigo).await? else {
-            return Err(ApiError::dominio(
-                "TIPO_ORDEN_INVALIDO",
-                "El tipo de orden no es valido.",
-            ));
-        };
-        let tipo = tipo.codigo;
         let mut tx = self
             .db
             .transaccion()
             .await
             .map_err(crate::event_store::error_db)?;
+        let resultado = self.validar_en_tx(&mut tx, tipo, desde, hasta).await;
+        tx.commit().await.map_err(crate::event_store::error_db)?;
+        resultado
+    }
+
+    /// Valida la transición dentro de la transacción del llamador, sin abrir
+    /// otra conexión del pool (R-DB-8).
+    pub async fn validar_en_tx(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        tipo: &str,
+        desde: &str,
+        hasta: &str,
+    ) -> Result<(), ApiError> {
+        let codigo = tipo.trim().to_lowercase();
+        let existe_tipo = sqlx::query("SELECT 1 FROM orders.tipos_orden WHERE codigo = $1")
+            .bind(&codigo)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(crate::event_store::error_db)?;
+        if existe_tipo.is_none() {
+            return Err(ApiError::dominio(
+                "TIPO_ORDEN_INVALIDO",
+                "El tipo de orden no es valido.",
+            ));
+        }
         let existe = sqlx::query(
             "SELECT 1 FROM orders.transiciones_orden
               WHERE tipo_codigo = $1 AND desde = $2 AND hasta = $3",
         )
-        .bind(&tipo)
+        .bind(&codigo)
         .bind(desde)
         .bind(hasta)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(crate::event_store::error_db)?;
-        tx.commit().await.map_err(crate::event_store::error_db)?;
         if existe.is_some() {
             return Ok(());
         }
         Err(ApiError::dominio(
             "TRANSICION_INVALIDA",
             format!(
-                "Transicion invalida de estado \"{desde}\" a \"{hasta}\" para orden \"{tipo}\"."
+                "Transicion invalida de estado \"{desde}\" a \"{hasta}\" para orden \"{codigo}\"."
             ),
         ))
     }

@@ -112,18 +112,28 @@ impl OrderEventStore {
         db: &crate::db::Db,
         order_id: &str,
     ) -> Result<Vec<EventoDeOrden>, ApiError> {
-        let order_uuid = parsear_uuid(order_id)?;
-        let mut __rls_tx_2 = db.transaccion().await.map_err(error_db)?;
+        let mut tx = db.transaccion().await.map_err(error_db)?;
+        let historia = self.historia_de_en_tx(&mut tx, order_id).await?;
+        tx.commit().await.map_err(error_db)?;
+        Ok(historia)
+    }
 
+    /// Lee la historia usando la misma conexión/transacción del llamador.
+    /// No abre una segunda conexión del pool (R-DB-8).
+    pub async fn historia_de_en_tx(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        order_id: &str,
+    ) -> Result<Vec<EventoDeOrden>, ApiError> {
+        let order_uuid = parsear_uuid(order_id)?;
         let filas = sqlx::query(
             "SELECT event_id, aggregate_id, aggregate_type, tipo, payload, metadata, version, creado_en
              FROM orders.eventos WHERE aggregate_id = $1 ORDER BY version ASC",
         )
         .bind(order_uuid)
-        .fetch_all(&mut *__rls_tx_2)
+        .fetch_all(&mut **tx)
         .await
         .map_err(error_db)?;
-        __rls_tx_2.commit().await.map_err(error_db)?;
         filas
             .iter()
             .map(evento_de_fila)

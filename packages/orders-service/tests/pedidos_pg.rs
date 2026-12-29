@@ -4972,3 +4972,93 @@ where
 {
     orders_service::logs::ejecutar_con_contexto(__core_engine_contexto_pruebas(), futuro).await
 }
+
+#[tokio::test]
+async fn debe_completar_cuatro_transiciones_concurrentes_con_pool_de_cuatro() {
+    __core_engine_en_contexto(async {
+        let _guard = DB_LOCK.lock().await;
+        let Some(url) = url() else {
+            return;
+        };
+        provisionar(&url).await;
+        let previo = std::env::var("DATABASE_POOL_MAX").ok();
+        std::env::set_var("DATABASE_POOL_MAX", "4");
+        let db = Arc::new(Db::conectar(&url).await.expect("db pool=4"));
+        match previo {
+            Some(valor) => std::env::set_var("DATABASE_POOL_MAX", valor),
+            None => std::env::remove_var("DATABASE_POOL_MAX"),
+        }
+        let (checkout, _, _) = infra(Arc::clone(&db), 10);
+        let mut ids = Vec::new();
+        for _ in 0..4 {
+            let orden = checkout
+                .ejecutar(&compra(1), COMPRADOR)
+                .await
+                .expect("orden");
+            ids.push(orden.id);
+        }
+        // La cuarta orden ya está pagada para probar la transición logística.
+        checkout
+            .transicionar(
+                &ids[3],
+                "pagada",
+                Some("pago_confirmado"),
+                Some("test"),
+                None,
+            )
+            .await
+            .expect("orden logistica pagada");
+
+        let inicio = std::time::Instant::now();
+        let resultado = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            tokio::join!(
+                checkout.transicionar(
+                    &ids[0],
+                    "pagada",
+                    Some("pago_confirmado"),
+                    Some("pago"),
+                    None
+                ),
+                checkout.transicionar(
+                    &ids[1],
+                    "cancelada",
+                    Some("expirada_por_ttl"),
+                    Some("sistema"),
+                    None
+                ),
+                checkout.transicionar(
+                    &ids[2],
+                    "cancelada",
+                    Some("stock_insuficiente"),
+                    Some("inventario"),
+                    None
+                ),
+                checkout.transicionar(
+                    &ids[3],
+                    "en_preparacion",
+                    Some("preparando_envio"),
+                    Some("logistica"),
+                    None
+                ),
+            )
+        })
+        .await
+        .expect("4 transiciones simultaneas no deben bloquearse con pool=4");
+        let esperados = ["pagada", "cancelada", "cancelada", "en_preparacion"];
+        for (indice, (vista, esperado)) in [resultado.0, resultado.1, resultado.2, resultado.3]
+            .into_iter()
+            .zip(esperados)
+            .enumerate()
+        {
+            let vista =
+                vista.unwrap_or_else(|error| panic!("transicion {indice}: {}", error.mensaje));
+            assert_eq!(vista.estado, esperado);
+        }
+        assert!(
+            inicio.elapsed() < std::time::Duration::from_secs(5),
+            "las transiciones tardaron {:?}",
+            inicio.elapsed()
+        );
+    })
+    .await
+}

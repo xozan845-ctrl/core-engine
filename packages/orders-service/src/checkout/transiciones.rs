@@ -24,7 +24,7 @@ impl Checkout {
 
         // Leer la historia solo después de tomar el lock; así se valida contra
         // el estado que dejó la transición ganadora.
-        let historia = OrderEventStore.historia_de(&self.db, order_id).await?;
+        let historia = OrderEventStore.historia_de_en_tx(&mut tx, order_id).await?;
         if historia.is_empty() {
             return Err(ApiError::no_encontrado("Orden", order_id));
         }
@@ -37,7 +37,7 @@ impl Checkout {
             ));
         }
         self.tipos
-            .validar(&estado.tipo_orden, &estado.estado, estado_nuevo)
+            .validar_en_tx(&mut tx, &estado.tipo_orden, &estado.estado, estado_nuevo)
             .await?;
         let actor_final = actor.unwrap_or("sistema");
         let ocurrido_en = iso_ms(Utc::now());
