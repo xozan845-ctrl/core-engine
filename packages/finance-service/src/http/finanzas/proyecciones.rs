@@ -5,7 +5,14 @@ pub async fn proyecciones_crear(
     headers: HeaderMap,
     Cuerpo(cuerpo): Cuerpo,
 ) -> Result<Json<Proyeccion>, ApiError> {
-    contexto(&state, &headers, &ROLES_FINANZAS, &[], &[CAP_FACTURACION]).await?;
+    contexto(
+        &state,
+        &headers,
+        &ROLES_FINANZAS_ADMIN,
+        &[],
+        &[CAP_FACTURACION],
+    )
+    .await?;
     let dto: CrearProyeccionRequest = serde_json::from_value(cuerpo).map_err(validacion_body)?;
     if dto.nombre.trim().len() < 3 {
         return Err(ApiError::validacion(json!([
@@ -28,7 +35,14 @@ pub async fn proyecciones_listar(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<ProyeccionResumen>>, ApiError> {
-    contexto(&state, &headers, &ROLES_FINANZAS, &[], &[CAP_FACTURACION]).await?;
+    contexto(
+        &state,
+        &headers,
+        &ROLES_FINANZAS_ADMIN,
+        &[],
+        &[CAP_FACTURACION],
+    )
+    .await?;
     Ok(Json(state.proyecciones.listar().await?))
 }
 
@@ -37,7 +51,14 @@ pub async fn proyeccion_detalle(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<Json<Proyeccion>, ApiError> {
-    contexto(&state, &headers, &ROLES_FINANZAS, &[], &[CAP_FACTURACION]).await?;
+    contexto(
+        &state,
+        &headers,
+        &ROLES_FINANZAS_ADMIN,
+        &[],
+        &[CAP_FACTURACION],
+    )
+    .await?;
     state
         .proyecciones
         .obtener(&id)
@@ -103,7 +124,14 @@ pub async fn kpis(
     headers: HeaderMap,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<KpisFinancieros>, ApiError> {
-    contexto(&state, &headers, &ROLES_FINANZAS, &[], &[CAP_FACTURACION]).await?;
+    contexto(
+        &state,
+        &headers,
+        &ROLES_FINANZAS_ADMIN,
+        &[],
+        &[CAP_FACTURACION],
+    )
+    .await?;
     Ok(Json(
         state
             .kpis
@@ -117,7 +145,14 @@ pub async fn tablero(
     headers: HeaderMap,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<Tablero>, ApiError> {
-    contexto(&state, &headers, &ROLES_FINANZAS, &[], &[CAP_FACTURACION]).await?;
+    contexto(
+        &state,
+        &headers,
+        &ROLES_FINANZAS_ADMIN,
+        &[],
+        &[CAP_FACTURACION],
+    )
+    .await?;
     let costo = query
         .get("costo_entrega_por_pedido_cents")
         .and_then(|valor| valor.parse::<i64>().ok());
