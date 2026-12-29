@@ -461,3 +461,76 @@ where
     )
     .await
 }
+
+#[tokio::test]
+async fn no_debe_agregar_venta_si_falla_el_registro_de_idempotencia() {
+    __core_engine_en_contexto(async {
+        let Some(url) = url() else {
+            eprintln!("TEST_DATABASE_URL no definida: se omite la integración");
+            return;
+        };
+        let _guard = DB_LOCK.lock().await;
+        provisionar(&url).await;
+        let db = Arc::new(Db::conectar(&url).await.expect("postgres"));
+        let inteligencia = Inteligencia::nueva(db.clone());
+        let agregador: Arc<dyn AgregadorPort> = Arc::new(inteligencia.clone());
+        let metrics = Arc::new(Metrics::nueva("market-intelligence-service"));
+        let calidad = Arc::new(CalidadDatos::nueva(metrics, db.clone()));
+        let consumidor = InteligenciaConsumer::nuevo(db.clone(), agregador, calidad);
+        let event_id = Uuid::new_v4().to_string();
+        let trigger = format!(
+            "CREATE OR REPLACE FUNCTION intelligence.fn_test_fallar_evento_procesado()
+             RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN
+               IF NEW.event_id = '{event_id}'::uuid THEN
+                 RAISE EXCEPTION 'fallo simulado al registrar event_id';
+               END IF;
+               RETURN NEW;
+             END;
+             $$;
+             DROP TRIGGER IF EXISTS fail_evento_procesado ON intelligence.eventos_procesados;
+             CREATE TRIGGER fail_evento_procesado
+               BEFORE INSERT ON intelligence.eventos_procesados
+               FOR EACH ROW EXECUTE FUNCTION intelligence.fn_test_fallar_evento_procesado();"
+        );
+        sqlx::raw_sql(&trigger)
+            .execute(db.pool())
+            .await
+            .expect("trigger de fallo");
+        let evento = json!({
+            "event_id": event_id,
+            "tipo": "venta.geolocalizada",
+            "data": {
+                "order_id": Uuid::new_v4().to_string(),
+                "vendedor_id": Uuid::new_v4().to_string(),
+                "skus": ["SKU-1", "SKU-2"],
+                "monto_cents": 1000
+            }
+        });
+        let _error = consumidor
+            .manejar_venta(evento.clone())
+            .await
+            .expect_err("el claim debe fallar");
+        assert_eq!(
+            contar(&db, "SELECT COUNT(*) FROM intelligence.hechos_venta").await,
+            0,
+            "no deben agregarse hechos si falla la marca de idempotencia"
+        );
+        sqlx::raw_sql(
+            "DROP TRIGGER fail_evento_procesado ON intelligence.eventos_procesados;
+             DROP FUNCTION intelligence.fn_test_fallar_evento_procesado();",
+        )
+        .execute(db.pool())
+        .await
+        .expect("limpiar trigger");
+        consumidor
+            .manejar_venta(evento)
+            .await
+            .expect("reintento tras limpiar fallo");
+        assert_eq!(
+            contar(&db, "SELECT COUNT(*) FROM intelligence.hechos_venta").await,
+            2
+        );
+    })
+    .await
+}
