@@ -7,6 +7,7 @@
 mod asignaciones;
 mod comunes;
 mod contexto;
+mod incorporaciones;
 mod invitaciones;
 mod roles;
 
