@@ -7,7 +7,6 @@ use crate::logs::contexto_actual;
 use serde_json::json;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
-use uuid::Uuid;
 
 /// Conexiones máximas por servicio. El presupuesto total (servicios x pool)
 /// debe caber en `max_connections` de PostgreSQL o pasar por PgBouncer.
@@ -112,31 +111,6 @@ impl Db {
     /// `transaccion()`, `transaccion_servicio()` o `transaccion_publica()`.
     pub fn pool(&self) -> &sqlx::PgPool {
         &self.pool
-    }
-
-    pub async fn evento_procesado(&self, event_id: Uuid) -> Result<bool, sqlx::Error> {
-        let mut tx = self.transaccion_servicio().await?;
-        let fila =
-            sqlx::query("SELECT 1 FROM notifications.eventos_procesados WHERE event_id = $1")
-                .bind(event_id)
-                .fetch_optional(&mut *tx)
-                .await?;
-        tx.commit().await?;
-        Ok(fila.is_some())
-    }
-
-    pub async fn marcar_evento(&self, event_id: Uuid, tipo: &str) -> Result<(), sqlx::Error> {
-        let mut tx = self.transaccion_servicio().await?;
-        sqlx::query(
-            "INSERT INTO notifications.eventos_procesados (event_id, tipo)
-             VALUES ($1, $2) ON CONFLICT (event_id) DO NOTHING",
-        )
-        .bind(event_id)
-        .bind(tipo)
-        .execute(&mut *tx)
-        .await?;
-        tx.commit().await?;
-        Ok(())
     }
 
     pub async fn cerrar(&self) {
