@@ -117,6 +117,20 @@ async fn provisionar(url: &str) {
           creado_en timestamptz NOT NULL DEFAULT NOW(),
           publicado_en timestamptz
         );
+        CREATE TABLE logistics.dead_letters (
+          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          cola text NOT NULL,
+          routing_key text NOT NULL,
+          payload bytea NOT NULL,
+          headers jsonb NOT NULL DEFAULT '{}'::jsonb,
+          error text NOT NULL,
+          intentos integer NOT NULL CHECK (intentos >= 0),
+          estado text NOT NULL DEFAULT 'pendiente'
+            CHECK (estado IN ('pendiente', 'reprocesado')),
+          creado_en timestamptz NOT NULL DEFAULT NOW(),
+          reprocesado_en timestamptz,
+          reprocesado_por text
+        );
         "#,
     )
     .execute(&pool)
@@ -441,18 +455,53 @@ async fn debe_exportar_y_purgar_el_tenant() {
         let _guard = DB_LOCK.lock().await;
         provisionar(&url).await;
         let db = Db::conectar(&url).await.expect("db");
+        let empresa_id = Uuid::new_v4().to_string();
         let req = logistics_service::lifecycle::TenantRequest {
-            empresa_id: Uuid::new_v4().to_string(),
+            empresa_id: empresa_id.clone(),
             negocio_ids: vec![],
             usuario_ids: vec![],
         };
+        let payload = format!(
+            "{{\"tipo\":\"order.completado\",\"data\":{{\"empresa_id\":\"{empresa_id}\",\"order_id\":\"{empresa_id}\"}}}}"
+        );
+        sqlx::query(
+            "INSERT INTO logistics.outbox (event_id, tipo, payload)
+             VALUES ($1, 'order.completado', $2::jsonb)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(&payload)
+        .execute(db.pool())
+        .await
+        .expect("outbox");
+        sqlx::query(
+            "INSERT INTO logistics.dead_letters (cola, routing_key, payload, error, intentos)
+             VALUES ('logistics.pagos', 'payment.procesado', convert_to($1, 'UTF8'), 'fallo', 3)",
+        )
+        .bind(&payload)
+        .execute(db.pool())
+        .await
+        .expect("dead_letter");
         let datos = logistics_service::lifecycle::exportar(&db, &req)
             .await
             .expect("exportar");
         assert!(datos["envios"].is_array());
+        assert!(datos["asignaciones"].is_array());
+        assert_eq!(datos["outbox"].as_array().map(Vec::len), Some(1));
+        assert_eq!(datos["dead_letters"].as_array().map(Vec::len), Some(1));
         logistics_service::lifecycle::purgar(&db, &req)
             .await
             .expect("purgar");
+        let outbox: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM logistics.outbox")
+            .fetch_one(db.pool())
+            .await
+            .expect("outbox restante");
+        let dead_letters: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM logistics.dead_letters")
+                .fetch_one(db.pool())
+                .await
+                .expect("dlq restante");
+        assert_eq!(outbox, 0);
+        assert_eq!(dead_letters, 0);
     })
     .await
 }
