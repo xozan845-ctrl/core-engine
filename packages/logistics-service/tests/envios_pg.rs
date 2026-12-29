@@ -864,6 +864,67 @@ async fn debe_validar_evidencia_pod_contra_storage() {
     .await
 }
 
+#[tokio::test]
+async fn debe_calcular_el_resumen_de_envios_por_empresa() {
+    __core_engine_en_contexto(async {
+        let Some(url) = url() else {
+            eprintln!("TEST_DATABASE_URL no definida: se omite la integración");
+            return;
+        };
+        let _guard = DB_LOCK.lock().await;
+        provisionar(&url).await;
+
+        let db = Arc::new(Db::conectar(&url).await.expect("postgres"));
+        let empresa_a = Uuid::new_v4();
+        let empresa_b = Uuid::new_v4();
+        for (guia, estado, monto, empresa) in [
+            ("G-R1", "en_preparacion", 1000, empresa_a),
+            ("G-R2", "entregada", 2500, empresa_a),
+            ("G-R3", "cancelada", 500, empresa_a),
+            ("G-R4", "entregada", 4000, empresa_b),
+        ] {
+            sqlx::query(
+                "INSERT INTO logistics.envios (id, guia, order_id, monto_cents, estado, empresa_id)
+                 VALUES ($1, $2, $3, $4, $5, $6)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(guia)
+            .bind(Uuid::new_v4())
+            .bind(monto)
+            .bind(estado)
+            .bind(empresa)
+            .execute(db.pool())
+            .await
+            .expect("envio");
+        }
+        let envios = Envios::nueva(
+            db,
+            Arc::new(OrdersFake::default()),
+            capacidades(&empresa_a.to_string(), true, false),
+            "00000000-0000-0000-0000-000000000001",
+            "logistics.outbox",
+        );
+        let resumen = envios
+            .resumen(Some(&empresa_a.to_string()))
+            .await
+            .expect("resumen empresa");
+        assert_eq!(resumen.total_envios, 3);
+        assert_eq!(resumen.en_preparacion, 1);
+        assert_eq!(resumen.enviada, 0);
+        assert_eq!(resumen.entregada, 1);
+        assert_eq!(resumen.cancelada, 1);
+        assert_eq!(resumen.monto_total, "40.00");
+        assert_eq!(resumen.monto_entregado, "25.00");
+
+        let global = envios.resumen(None).await.expect("resumen global");
+        assert_eq!(global.total_envios, 4);
+        assert_eq!(global.entregada, 2);
+        assert_eq!(global.monto_total, "80.00");
+        assert_eq!(global.monto_entregado, "65.00");
+    })
+    .await
+}
+
 fn __core_engine_contexto_pruebas() -> logistics_service::logs::ContextoCorrelacion {
     logistics_service::logs::ContextoCorrelacion {
         request_id: "pruebas".to_string(),

@@ -299,6 +299,42 @@ pub async fn listar_empresa(
     Ok(Json(serde_json::to_value(filas).unwrap_or(Value::Null)))
 }
 
+/// `GET /api/v2/logistica/reportes`: resumen agregado de envíos.
+pub async fn reportes(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> Result<Json<Value>, ApiError> {
+    let usuario = UsuarioContexto::desde_headers_o_error(&headers)?;
+    let es_admin = ROLES_ADMIN.contains(&usuario.rol.as_str());
+    if !es_admin {
+        usuario.exigir_roles(&ROLES_EMPRESA, &["logistica.envios.leer"])?;
+        state.exigir_capacidades(&usuario, CAP_FULFILLMENT).await?;
+    }
+    let empresa = if es_admin {
+        match params
+            .get("empresa_id")
+            .map(|texto| texto.trim())
+            .filter(|texto| !texto.is_empty())
+        {
+            None => None,
+            Some(valor) => {
+                if uuid::Uuid::parse_str(valor).is_err() {
+                    return Err(ApiError::validacion(Value::Array(vec![error_campo(
+                        "empresa_id",
+                        &["isUuid"],
+                    )])));
+                }
+                Some(valor.to_string())
+            }
+        }
+    } else {
+        Some(usuario.tenant()?.to_string())
+    };
+    let resumen = state.envios.resumen(empresa.as_deref()).await?;
+    Ok(Json(serde_json::to_value(resumen).unwrap_or(Value::Null)))
+}
+
 /// `POST /api/v2/empresarios/me/envios/{id}/asignacion`: elige la flota de un
 /// envío híbrido.
 pub async fn asignar(
