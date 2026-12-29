@@ -52,7 +52,7 @@ impl Personal {
         }
         validar_alcance_negocio(negocio_id.as_deref(), rol_negocio.as_deref(), "rol")?;
         validar_alcance_negocio(negocio_id.as_deref(), puesto_negocio.as_deref(), "puesto")?;
-        let metadata = datos.metadata.clone().unwrap_or_else(|| json!({}));
+        let mut metadata = datos.metadata.clone().unwrap_or_else(|| json!({}));
         let token = token_aleatorio();
         let expira = Utc::now() + Duration::hours(TOKEN_TTL_HORAS);
         let tipo = datos.tipo.as_deref().unwrap_or("invitacion");
