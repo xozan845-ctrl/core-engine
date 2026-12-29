@@ -185,6 +185,22 @@ mod tests {
     }
 
     #[test]
+    fn debe_fallar_el_arranque_sin_rabbitmq_url() {
+        let config =
+            Config::from_pairs([("DATABASE_URL", "postgres://localhost/core")]).expect("config");
+        assert_eq!(
+            config.validar_arranque(),
+            Err(ConfigError::Faltante("RABBITMQ_URL"))
+        );
+    }
+
+    #[test]
+    fn debe_leer_outbox_tabla_desde_entorno() {
+        let config = Config::from_pairs([("OUTBOX_TABLA", "field.outbox.custom")]).expect("config");
+        assert_eq!(config.outbox_tabla, "field.outbox.custom");
+    }
+
+    #[test]
     fn debe_aceptar_el_arranque_con_database_url() {
         let config = Config::from_pairs([
             ("DATABASE_URL", "postgres://localhost/core"),
