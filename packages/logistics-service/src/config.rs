@@ -8,10 +8,11 @@ use std::collections::HashMap;
 use std::env;
 
 /// Destinos cuyas claves internas usa este servicio (R-DS-5).
-pub const INTERNAL_KEY_VARS: [(&str, &str); 3] = [
+pub const INTERNAL_KEY_VARS: [(&str, &str); 4] = [
     ("identity", "INTERNAL_API_KEY_IDENTITY"),
     ("logistics", "INTERNAL_API_KEY_LOGISTICS"),
     ("orders", "INTERNAL_API_KEY_ORDERS"),
+    ("storage", "INTERNAL_API_KEY_STORAGE"),
 ];
 
 pub const NOMBRE_SERVICIO: &str = "logistics-service";
@@ -31,6 +32,7 @@ pub struct Config {
     pub identidad_firma_obligatoria: bool,
     pub orders_service_url: String,
     pub identity_service_url: String,
+    pub storage_service_url: String,
     pub internal_request_timeout_ms: u64,
     pub platform_logistics_tenant_id: String,
     pub outbox_tabla: String,
@@ -107,6 +109,10 @@ impl Config {
                 .unwrap_or_else(|| "http://identity-service:3001".to_string())
                 .trim_end_matches('/')
                 .to_string(),
+            storage_service_url: leer("STORAGE_SERVICE_URL")
+                .unwrap_or_else(|| "http://storage-service:3010".to_string())
+                .trim_end_matches('/')
+                .to_string(),
             internal_request_timeout_ms: match leer("INTERNAL_REQUEST_TIMEOUT_MS") {
                 Some(valor) => match valor.parse::<u64>() {
                     Ok(numero) if numero > 0 => numero,
@@ -157,6 +163,7 @@ mod tests {
         assert_eq!(config.servicio, NOMBRE_SERVICIO);
         assert_eq!(config.orders_service_url, "http://orders-service:3004");
         assert_eq!(config.identity_service_url, "http://identity-service:3001");
+        assert_eq!(config.storage_service_url, "http://storage-service:3010");
         assert_eq!(
             config.internal_request_timeout_ms,
             TIMEOUT_INTERNO_DEFAULT_MS
@@ -178,6 +185,7 @@ mod tests {
             ("RABBITMQ_URL", "amqp://localhost"),
             ("ORDERS_SERVICE_URL", "http://orders:3004/"),
             ("IDENTITY_SERVICE_URL", "http://identity:3001/"),
+            ("STORAGE_SERVICE_URL", "http://storage:3010/"),
             ("INTERNAL_REQUEST_TIMEOUT_MS", "1500"),
             (
                 "PLATFORM_LOGISTICS_TENANT_ID",
@@ -194,6 +202,7 @@ mod tests {
         );
         assert_eq!(config.orders_service_url, "http://orders:3004");
         assert_eq!(config.identity_service_url, "http://identity:3001");
+        assert_eq!(config.storage_service_url, "http://storage:3010");
         assert_eq!(config.internal_request_timeout_ms, 1500);
         assert_eq!(
             config.platform_logistics_tenant_id,
