@@ -91,29 +91,49 @@ impl PedidosConsumer {
                 .await
                 .map_err(|e| e.to_string())?
                 .unwrap_or(false);
+                let pago_confirmado: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (
+                       SELECT 1 FROM orders.pagos
+                        WHERE order_id = $1::uuid AND estado = 'confirmado'
+                     )",
+                )
+                .bind(parsear_uuid(&order_id).map_err(|e| e.mensaje)?)
+                .fetch_one(&mut *__rls_tx_2)
+                .await
+                .map_err(|e| e.to_string())?;
                 __rls_tx_2.commit().await.map_err(|e| e.to_string())?;
-                if requiere_confirmacion {
+                if requiere_confirmacion && !pago_confirmado {
                     self.marcar_procesado(evento).await?;
                     return Ok(());
                 }
                 let es_credito = metodo == "credito";
                 let items: Value = actual.try_get("items_json").map_err(|e| e.to_string())?;
+                let metodo_evento = if es_credito {
+                    "credito"
+                } else if metodo == "simulado" {
+                    "simulado"
+                } else {
+                    metodo.as_str()
+                };
+                let motivo = if es_credito {
+                    "pago_credito_aprobado"
+                } else if metodo != "simulado" {
+                    "pago_confirmado"
+                } else {
+                    "pago_simulado_aprobado"
+                };
                 let pago = serde_json::json!({
                     "order_id": order_id,
                     "monto_cents": total,
                     "estado": "procesado",
-                    "metodo": if es_credito { "credito" } else { "simulado" },
+                    "metodo": metodo_evento,
                     "items": items,
                 });
                 self.checkout
                     .transicionar(
                         &order_id,
                         "pagada",
-                        Some(if es_credito {
-                            "pago_credito_aprobado"
-                        } else {
-                            "pago_simulado_aprobado"
-                        }),
+                        Some(motivo),
                         Some("inventario"),
                         Some((PAYMENT_PROCESADO, pago)),
                     )
