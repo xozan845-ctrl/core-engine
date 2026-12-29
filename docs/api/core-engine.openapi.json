@@ -572,6 +572,150 @@
         ]
       }
     },
+    "/api/v2/analytics/empresa/inicio": {
+      "get": {
+        "operationId": "AnalyticsController_empresaInicio",
+        "parameters": [
+          {
+            "name": "empresaId",
+            "required": false,
+            "in": "query",
+            "description": "Solo admin/super_admin; el empresario usa su tenant",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "negocioId",
+            "required": false,
+            "in": "query",
+            "description": "Opcional; por defecto el resumen es de toda la empresa",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "desde",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "hasta",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resumen de inicio de empresa",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "empresa_id",
+                        "actualizado_en",
+                        "comercial",
+                        "clientes"
+                      ],
+                      "properties": {
+                        "empresa_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "negocio_id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "nullable": true
+                        },
+                        "desde": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "hasta": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "actualizado_en": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "comercial": {
+                          "type": "object",
+                          "properties": {
+                            "totales": {
+                              "type": "object"
+                            },
+                            "evolucion": {
+                              "type": "array",
+                              "items": {
+                                "type": "object"
+                              }
+                            },
+                            "negocios": {
+                              "type": "array",
+                              "items": {
+                                "type": "object"
+                              }
+                            }
+                          }
+                        },
+                        "clientes": {
+                          "type": "object",
+                          "properties": {
+                            "totales": {
+                              "type": "object"
+                            },
+                            "retencion": {
+                              "type": "object"
+                            },
+                            "cohortes": {
+                              "type": "array",
+                              "items": {
+                                "type": "object"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/MetaRespuesta"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Resumen de inicio de la empresa",
+        "tags": [
+          "Analytics"
+        ]
+      }
+    },
     "/api/v2/analytics/plataforma": {
       "get": {
         "operationId": "AnalyticsController_plataforma",
@@ -21171,11 +21315,23 @@
               "type": "string",
               "format": "date"
             }
+          },
+          {
+            "name": "formato",
+            "required": false,
+            "in": "query",
+            "description": "Con `inicio` devuelve el resumen global de la empresa para el dashboard (objeto en vez de arreglo)",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "inicio"
+              ]
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Resumen de ventas por negocio",
+            "description": "Resumen de ventas por negocio (o resumen global de inicio con formato=inicio)",
             "content": {
               "application/json": {
                 "schema": {

@@ -8,7 +8,7 @@ plataforma que usa **CQRS + Event Sourcing**. El historial append-only
 El resumen operativo de empresa para el Inicio vive en
 `GET /api/v2/orders/empresa/resumen?formato=inicio`: totales cobrados/creados,
 desglose por estado, serie diaria y clientes únicos, con ámbito empresa por
-defecto (ADR-0066). Las ventas directas con método inmediato registran el pago
+defecto (ADR-0067). Las ventas directas con método inmediato registran el pago
 confirmado y avanzan al confirmarse la reserva de stock.
 
 Además del checkout, el servicio concentra: carrito, métodos y registros de
