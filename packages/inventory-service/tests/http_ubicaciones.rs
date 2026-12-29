@@ -518,6 +518,100 @@ async fn debe_cubrir_validaciones_de_la_superficie_publica() {
         .await
 }
 
+#[tokio::test]
+async fn debe_listar_y_crear_movimientos_por_http() {
+    __core_engine_en_contexto(async {
+        let (_guard, state, db) = estado().await;
+        crear_item(&db, ITEM, "SKU-MOV-HTTP", 10, 1000).await;
+        let app = build_router(state);
+
+        let sin_empresa = app
+            .clone()
+            .oneshot(
+                request_admin("GET", "/api/v2/catalog/inventario/movimientos")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(sin_empresa.status(), StatusCode::BAD_REQUEST);
+
+        let query_invalida = app
+            .clone()
+            .oneshot(
+                request_admin(
+                    "GET",
+                    &format!("/api/v2/catalog/inventario/movimientos?empresa_id={EMPRESA}&limite=0"),
+                )
+                .body(Body::empty())
+                .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(query_invalida.status(), StatusCode::BAD_REQUEST);
+
+        let lineas_vacias = app
+            .clone()
+            .oneshot(
+                request_admin(
+                    "POST",
+                    &format!("/api/v2/catalog/inventario/movimientos?empresa_id={EMPRESA}"),
+                )
+                .body(Body::from(
+                    json!({"tipo": "entrada", "lineas": []}).to_string(),
+                ))
+                .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(lineas_vacias.status(), StatusCode::BAD_REQUEST);
+
+        let creado = app
+            .clone()
+            .oneshot(
+                request_admin(
+                    "POST",
+                    &format!("/api/v2/catalog/inventario/movimientos?empresa_id={EMPRESA}"),
+                )
+                .body(Body::from(
+                    json!({
+                        "tipo": "entrada",
+                        "motivo": "compra inicial",
+                        "lineas": [{"sku": "SKU-MOV-HTTP", "cantidad": 5}]
+                    })
+                    .to_string(),
+                ))
+                .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(creado.status(), StatusCode::CREATED);
+        let movimiento = json(creado).await;
+        assert_eq!(movimiento["data"]["tipo"], "entrada");
+
+        let listado = app
+            .clone()
+            .oneshot(
+                request_admin(
+                    "GET",
+                    &format!(
+                        "/api/v2/catalog/inventario/movimientos?empresa_id={EMPRESA}&tipo=entrada&pagina=1&limite=10"
+                    ),
+                )
+                .body(Body::empty())
+                .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(listado.status(), StatusCode::OK);
+        let cuerpo = json(listado).await;
+        assert!(cuerpo["data"]["items"]
+            .as_array()
+            .is_some_and(|filas| !filas.is_empty()));
+    })
+    .await
+}
+
 fn __core_engine_contexto_pruebas() -> inventory_service::logs::ContextoCorrelacion {
     inventory_service::logs::ContextoCorrelacion {
         request_id: "pruebas".to_string(),
