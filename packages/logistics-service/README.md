@@ -69,6 +69,7 @@ También expone las transiciones logísticas de la orden
 | Tabla | Contenido |
 |---|---|
 | `logistics.envios` | `guia`, `order_id`, `empresa_id`, `negocio_id`, `parte_id`, `proveedor_tipo`, `proveedor_tenant_id`, `monto_cents`, `estado`, evidencia POD (`pod_receptor`, `pod_notas`, `pod_foto_objeto_id`, `pod_firma_objeto_id`, `pod_capturado_en`) |
+| `logistics.envio_eventos` | Historial auditable de transiciones: estado anterior/nuevo, motivo, actor y fecha (ADR-0076) |
 | `logistics.asignaciones_envio` | Historial: proveedor anterior/nuevo, tenant, origen (`automatica`/`empresario`), actor |
 | `logistics.eventos_procesados` | Idempotencia de eventos |
 | `logistics.outbox` | Eventos pendientes |
@@ -85,7 +86,11 @@ También expone las transiciones logísticas de la orden
   solo el modo híbrido deja elegir.
 - Solo el tenant proveedor puede avanzar el estado de su envío.
 - Estados de envío: `en_preparacion` (inicial), `enviada`, `entregada`,
-  `cancelada`.
+  `cancelada`. Transiciones válidas (ADR-0066): `en_preparacion → enviada | cancelada`
+  y `enviada → entregada | cancelada`; los estados terminales no se revierten.
+- `logistics.envio_eventos` registra cada transición con motivo y actor.
+- Una orden solo puede pasar a `entregada` cuando todos sus envíos están
+  `entregada` (o la orden no genera envíos logísticos); si no, `ENVIOS_PENDIENTES`.
 - La capacidad `logistica_pod` exige receptor y foto/firma antes de `entregada`.
   `POST /api/v2/envios/{id}/prueba-entrega` guarda la evidencia una sola vez por
   envío: un duplicado responde `POD_YA_REGISTRADO` y un envío en estado final

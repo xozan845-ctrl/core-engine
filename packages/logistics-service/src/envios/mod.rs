@@ -146,6 +146,15 @@ pub fn estados_aceptados(estado: &str) -> Vec<String> {
     }
 }
 
+/// Transiciones válidas del envío (ADR-0066): `entregada` y `cancelada` son
+/// terminales y no se puede saltar de `en_preparacion` a `entregada`.
+pub fn transicion_envio_valida(actual: &str, nuevo: &str) -> bool {
+    matches!(
+        (actual, nuevo),
+        ("en_preparacion", "enviada" | "cancelada") | ("enviada", "entregada" | "cancelada")
+    )
+}
+
 #[async_trait]
 pub trait EnviosPort: Send + Sync {
     async fn preparar_envio(
@@ -647,6 +656,18 @@ mod tests {
         assert_eq!(estados_aceptados("enviada"), vec!["enviada", "entregada"]);
         assert_eq!(estados_aceptados("entregada"), vec!["entregada"]);
         assert_eq!(estados_aceptados("cancelada"), vec!["cancelada"]);
+    }
+
+    #[test]
+    fn debe_validar_las_transiciones_del_envio() {
+        assert!(transicion_envio_valida("en_preparacion", "enviada"));
+        assert!(transicion_envio_valida("en_preparacion", "cancelada"));
+        assert!(transicion_envio_valida("enviada", "entregada"));
+        assert!(transicion_envio_valida("enviada", "cancelada"));
+        assert!(!transicion_envio_valida("en_preparacion", "entregada"));
+        assert!(!transicion_envio_valida("entregada", "cancelada"));
+        assert!(!transicion_envio_valida("cancelada", "entregada"));
+        assert!(!transicion_envio_valida("enviada", "enviada"));
     }
 
     #[test]
