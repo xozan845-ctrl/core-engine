@@ -21,6 +21,7 @@
     "schema": "logistics",
     "outboxTable": "logistics.outbox",
     "capabilities": [
+      "fulfillment_delivery",
       "logistica_rutas",
       "logistica_pod"
     ],
