@@ -189,6 +189,15 @@ impl Envios {
         })?;
         __rls_tx_3.commit().await.map_err(error_db)?;
         let actual = fila_envio(&actual)?;
+        if !transicion_envio_valida(&actual.estado, estado) {
+            return Err(ApiError::dominio(
+                "TRANSICION_INVALIDA",
+                format!(
+                    "Transicion invalida de estado \"{}\" a \"{}\" para envio.",
+                    actual.estado, estado
+                ),
+            ));
+        }
         let mut __rls_tx_4 = self.db.transaccion().await.map_err(error_db)?;
 
         if estado == "entregada"
@@ -219,6 +228,23 @@ impl Envios {
                 "El envío no pertenece a la flota activa.",
             )
         })?;
+        let actor = match actor_usuario_id {
+            Some(valor) => Some(parsear_uuid(valor)?),
+            None => None,
+        };
+        sqlx::query(
+            "INSERT INTO logistics.envio_eventos
+                (envio_id, estado_anterior, estado_nuevo, motivo, actor_usuario_id)
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(parsear_uuid(envio_id)?)
+        .bind(&actual.estado)
+        .bind(estado)
+        .bind(motivo)
+        .bind(actor)
+        .execute(&mut *__rls_tx_4)
+        .await
+        .map_err(error_db)?;
         __rls_tx_4.commit().await.map_err(error_db)?;
         let envio = fila_envio(&fila)?;
 
@@ -297,6 +323,12 @@ impl Envios {
             __rls_tx_8.commit().await.map_err(error_db)?;
             for envio in &envios {
                 let envio = fila_envio(envio)?;
+                if envio.estado != "entregada" {
+                    return Err(ApiError::dominio(
+                        "ENVIOS_PENDIENTES",
+                        "La orden tiene envios pendientes de entrega.",
+                    ));
+                }
                 if envio.pod_capturado_en.is_none()
                     && self
                         .pod_requerido(&envio.empresa_id, envio.negocio_id.as_deref())
