@@ -12,8 +12,21 @@ use crate::logs;
 const TENANT_PLATAFORMA_DEFAULT: &str = "00000000-0000-4000-8000-000000000001";
 
 pub async fn sembrar(usuarios: &Usuarios, db: &Db, config: &Config) {
-    sembrar_admin(usuarios, config).await;
-    sembrar_tenant_plataforma(db, config).await;
+    // El seed corre en el arranque, fuera de una petición HTTP: debe fijar un
+    // contexto de servicio explícito para que Db::transaccion() no falle cerrado.
+    let contexto = logs::ContextoCorrelacion {
+        request_id: "identity-seed".to_string(),
+        servicio: "identity-seed".to_string(),
+        usuario_id: Some("00000000-0000-0000-0000-000000000000".to_string()),
+        rol: Some("super_admin".to_string()),
+        tenant_id: None,
+        negocio_id: None,
+    };
+    logs::ejecutar_con_contexto(contexto, async {
+        sembrar_admin(usuarios, config).await;
+        sembrar_tenant_plataforma(db, config).await;
+    })
+    .await;
 }
 
 async fn sembrar_admin(usuarios: &Usuarios, config: &Config) {

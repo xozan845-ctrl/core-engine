@@ -4866,16 +4866,27 @@ async fn debe_sembrar_administrador_y_tenant_de_plataforma() {
         };
         let url = std::env::var("TEST_DATABASE_URL").expect("url");
         let admin_email = format!("seed-{}@core-engine.test", Uuid::new_v4());
-        let config = Config::from_pairs([
-            ("DATABASE_URL", url.as_str()),
-            ("JWT_SECRET", "secreto-de-prueba"),
-            ("ADMIN_EMAIL", admin_email.as_str()),
-            ("ADMIN_PASSWORD", "AdminSeed2026!"),
-        ])
-        .expect("config");
+        let config = Arc::new(
+            Config::from_pairs([
+                ("DATABASE_URL", url.as_str()),
+                ("JWT_SECRET", "secreto-de-prueba"),
+                ("ADMIN_EMAIL", admin_email.as_str()),
+                ("ADMIN_PASSWORD", "AdminSeed2026!"),
+            ])
+            .expect("config"),
+        );
 
         let ya_habia_admin = ctx.usuarios.existe_admin().await.expect("admin previo");
-        identity_service::seed::sembrar(&ctx.usuarios, &ctx.db, &config).await;
+        // El arranque real ejecuta el seed en una tarea sin task-local HTTP;
+        // `tokio::spawn` reproduce esa condición y detecta un seed no fail-safe.
+        let usuarios_seed = Arc::clone(&ctx.usuarios);
+        let db_seed = Arc::clone(&ctx.db);
+        let config_seed = Arc::clone(&config);
+        tokio::spawn(async move {
+            identity_service::seed::sembrar(&usuarios_seed, &db_seed, &config_seed).await;
+        })
+        .await
+        .expect("tarea de seed");
         assert!(ctx.usuarios.existe_admin().await.expect("platform_admin"));
         if !ya_habia_admin {
             let admin = ctx
@@ -4884,7 +4895,7 @@ async fn debe_sembrar_administrador_y_tenant_de_plataforma() {
                 .await
                 .expect("buscar")
                 .expect("admin creado");
-            assert_eq!(admin.usuario.rol, "super_admin");
+            assert_eq!(admin.usuario.rol, "platform_admin");
         }
 
         let tenant = identity_service::seed::tenant_por_defecto();
