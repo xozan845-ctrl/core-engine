@@ -24,7 +24,8 @@ Antes de intervenir, registrar la hora, la alerta, el servicio afectado y un
 1. Revisar conexiones activas, consultas largas, locks, cache hit y espacio disponible.
 2. Identificar el servicio y despliegue que originan el cambio; no terminar sesiones a ciegas.
 3. Para dead tuples, validar autovacuum y programar mantenimiento fuera del pico.
-4. Escalar al responsable de datos si hay bloqueos, saturación o riesgo de capacidad.
+4. Si hay saturación del pool con transacciones esperando conexión, revisar `pg_stat_activity` (sesiones `idle in transaction` / locks) y buscar conexiones anidadas dentro de una transacción (R-DB-8); no aumentar el pool como primera medida.
+5. Escalar al responsable de datos si hay bloqueos, saturación o riesgo de capacidad.
 
 ## Outbox
 
