@@ -4,6 +4,7 @@
 //! externa) → métricas → envelope → handler.
 
 pub mod comercio;
+pub mod dead_letters;
 pub mod envelope;
 pub mod finanzas;
 pub mod interno;

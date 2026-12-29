@@ -1,5 +1,6 @@
 //! Router HTTP y middlewares transversales del servicio de inventario.
 
+pub mod dead_letters;
 pub mod envelope;
 pub mod internal;
 pub mod inventario;
@@ -119,6 +120,7 @@ pub fn build_router(state: AppState) -> Router {
             "/internal/inventory/tenant/purgar",
             post(internal::purgar_tenant),
         )
+        .merge(dead_letters::rutas())
         .fallback(no_encontrado)
         .with_state(state.clone());
     aplicar_capas(router, state)

@@ -6,6 +6,7 @@ use crate::db::Db;
 use crate::envios::{EnviosNoDisponible, EnviosPort};
 use crate::errors::ApiError;
 use crate::metrics::Metrics;
+use crate::rabbit::Rabbit;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -13,6 +14,7 @@ use std::time::Instant;
 pub struct AppState {
     pub config: Arc<Config>,
     pub metrics: Arc<Metrics>,
+    pub rabbit: Option<Arc<Rabbit>>,
     pub envios: Arc<dyn EnviosPort>,
     pub capacidades: Arc<dyn Capacidades>,
     pub db: Option<Arc<Db>>,
@@ -28,6 +30,7 @@ impl AppState {
             envios: Arc::new(EnviosNoDisponible),
             capacidades: Arc::new(CapacidadesNoDisponible),
             db: None,
+            rabbit: None,
             inicio: Instant::now(),
         }
     }
@@ -44,6 +47,7 @@ impl AppState {
             envios,
             capacidades,
             db: None,
+            rabbit: None,
             inicio: Instant::now(),
         }
     }
@@ -51,6 +55,15 @@ impl AppState {
     pub fn con_db(mut self, db: Arc<Db>) -> Self {
         self.db = Some(db);
         self
+    }
+
+    pub fn con_rabbit(mut self, rabbit: Arc<Rabbit>) -> Self {
+        self.rabbit = Some(rabbit);
+        self
+    }
+
+    pub fn rabbit(&self) -> Result<&Arc<Rabbit>, ApiError> {
+        self.rabbit.as_ref().ok_or_else(ApiError::interno)
     }
 
     pub fn db(&self) -> Result<&Arc<Db>, ApiError> {
