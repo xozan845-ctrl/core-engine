@@ -9,7 +9,9 @@ use crate::logs;
 use crate::logs::{ejecutar_con_contexto, ContextoCorrelacion};
 use crate::rabbit::Rabbit;
 use serde_json::Value;
+use sqlx::{Postgres, Transaction};
 use std::sync::Arc;
+use uuid::Uuid;
 
 pub const COLA_GEO: &str = "intelligence.venta_geo";
 pub const COLA_ORDERS: &str = "intelligence.order_completado";
@@ -52,11 +54,17 @@ impl InteligenciaConsumer {
             return Ok(());
         }
         let event_id = event_id(&evento)?;
-        if self.ya_procesado(&event_id).await? {
+        let data = evento.get("data").cloned().unwrap_or(Value::Null);
+        let mut tx = self.db.transaccion_servicio().await.map_err(error_db)?;
+        if !reclamar_evento_en_tx(&mut tx, &event_id, "venta.geolocalizada").await? {
+            tx.commit().await.map_err(error_db)?;
+            logs::warn(
+                "inteligencia.consumer",
+                crate::campos! { "msg": "Evento duplicado ignorado", "event_id": event_id },
+            );
             return Ok(());
         }
 
-        let data = evento.get("data").cloned().unwrap_or(Value::Null);
         let calidad = self.calidad.validar(&data);
         if !calidad.is_valid {
             logs::error(
@@ -68,15 +76,15 @@ impl InteligenciaConsumer {
                 },
             );
             self.calidad
-                .registrar_invalido(
+                .registrar_invalido_en_tx(
+                    &mut tx,
                     Some(&event_id),
                     "venta.geolocalizada",
                     &calidad.errors,
                     &data,
                 )
                 .await;
-            self.marcar_procesado(&event_id, "venta.geolocalizada")
-                .await?;
+            tx.commit().await.map_err(error_db)?;
             return Ok(());
         }
 
@@ -84,10 +92,9 @@ impl InteligenciaConsumer {
             ApiError::dominio("EVENTO_INVALIDO", format!("Evento invalido: {error}"))
         })?;
         self.agregador
-            .procesar_venta_geolocalizada(&venta, Some(&event_id))
+            .procesar_venta_geolocalizada_en_tx(&mut tx, &venta)
             .await?;
-        self.marcar_procesado(&event_id, "venta.geolocalizada")
-            .await?;
+        tx.commit().await.map_err(error_db)?;
         logs::info(
             "inteligencia.consumer",
             crate::campos! {
@@ -106,17 +113,18 @@ impl InteligenciaConsumer {
             return Ok(());
         }
         let event_id = event_id(&evento)?;
-        if self.ya_procesado(&event_id).await? {
-            return Ok(());
-        }
         let data = evento.get("data").cloned().unwrap_or(Value::Null);
         let order_id = texto_requerido(&data, "order_id")?;
         let vendedor_id = texto_requerido(&data, "vendedor_id")?;
+        let mut tx = self.db.transaccion_servicio().await.map_err(error_db)?;
+        if !reclamar_evento_en_tx(&mut tx, &event_id, "comision.acreditada").await? {
+            tx.commit().await.map_err(error_db)?;
+            return Ok(());
+        }
         self.agregador
-            .procesar_orden_completada(&order_id, &vendedor_id)
+            .procesar_orden_completada_en_tx(&mut tx, &order_id, &vendedor_id)
             .await?;
-        self.marcar_procesado(&event_id, "comision.acreditada")
-            .await?;
+        tx.commit().await.map_err(error_db)?;
         logs::info(
             "inteligencia.consumer",
             crate::campos! { "msg": "comision.acreditada procesada", "event_id": event_id },
@@ -129,15 +137,17 @@ impl InteligenciaConsumer {
             return Ok(());
         }
         let event_id = event_id(&evento)?;
-        if self.ya_procesado(&event_id).await? {
-            return Ok(());
-        }
         let data = evento.get("data").cloned().unwrap_or(Value::Null);
         let items = data
             .get("items")
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
+        let mut tx = self.db.transaccion_servicio().await.map_err(error_db)?;
+        if !reclamar_evento_en_tx(&mut tx, &event_id, "stock.updated").await? {
+            tx.commit().await.map_err(error_db)?;
+            return Ok(());
+        }
         for item in &items {
             let empresa_id = texto_requerido(item, "empresa_id")?;
             let sku = texto_requerido(item, "sku")?;
@@ -148,52 +158,37 @@ impl InteligenciaConsumer {
                     ApiError::dominio("EVENTO_INVALIDO", "El item no tiene stock_restante.")
                 })?;
             self.agregador
-                .procesar_stock_actualizado(&empresa_id, &sku, stock as i32, None)
+                .procesar_stock_actualizado_en_tx(&mut tx, &empresa_id, &sku, stock as i32, None)
                 .await?;
         }
-        self.marcar_procesado(&event_id, "stock.updated").await?;
+        tx.commit().await.map_err(error_db)?;
         logs::info(
             "inteligencia.consumer",
             crate::campos! { "msg": "stock.updated procesado", "event_id": event_id },
         );
         Ok(())
     }
+}
 
-    async fn ya_procesado(&self, event_id: &str) -> Result<bool, ApiError> {
-        let id = parsear_uuid(event_id)?;
-        let mut __rls_tx_1 = self.db.transaccion().await.map_err(error_db)?;
-
-        let fila = sqlx::query("SELECT 1 FROM intelligence.eventos_procesados WHERE event_id = $1")
-            .bind(id)
-            .fetch_optional(&mut *__rls_tx_1)
-            .await
-            .map_err(error_db)?;
-        __rls_tx_1.commit().await.map_err(error_db)?;
-        if fila.is_some() {
-            logs::warn(
-                "inteligencia.consumer",
-                crate::campos! { "msg": "Evento duplicado ignorado", "event_id": event_id },
-            );
-        }
-        Ok(fila.is_some())
-    }
-
-    async fn marcar_procesado(&self, event_id: &str, tipo: &str) -> Result<(), ApiError> {
-        let id = parsear_uuid(event_id)?;
-        let mut __rls_tx_2 = self.db.transaccion().await.map_err(error_db)?;
-
-        sqlx::query(
-            "INSERT INTO intelligence.eventos_procesados (event_id, tipo, procesado_en)
-             VALUES ($1, $2, NOW()) ON CONFLICT (event_id) DO NOTHING",
-        )
-        .bind(id)
-        .bind(tipo)
-        .execute(&mut *__rls_tx_2)
-        .await
-        .map_err(error_db)?;
-        __rls_tx_2.commit().await.map_err(error_db)?;
-        Ok(())
-    }
+/// Reclama el `event_id` dentro de la transacción del efecto (R-DI-4).
+async fn reclamar_evento_en_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    event_id: &str,
+    tipo: &str,
+) -> Result<bool, ApiError> {
+    let id = parsear_uuid(event_id)?;
+    let insertado: Option<Uuid> = sqlx::query_scalar(
+        "INSERT INTO intelligence.eventos_procesados (event_id, tipo, procesado_en)
+         VALUES ($1, $2, NOW())
+         ON CONFLICT (event_id) DO NOTHING
+         RETURNING event_id",
+    )
+    .bind(id)
+    .bind(tipo)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(error_db)?;
+    Ok(insertado.is_some())
 }
 
 fn event_id(evento: &Value) -> Result<String, ApiError> {
