@@ -148,6 +148,7 @@ hasta que todas lo estén.
 | GET | `/api/v2/admin/envios` | admin (filtros `estado`, `empresa_id`, `negocio_id`, `limite`, paginación keyset con `cursor`) |
 | GET | `/api/v2/empresarios/me/envios` | empresario de la empresa activa (mismos filtros de estado/negocio/cursor) |
 | GET | `/api/v2/logistica/reportes` | admin/empresario (resumen agregado de envíos y montos) |
+| GET/PATCH | `/api/v2/logistica/configuracion` | admin/empresario (configuración operativa por empresa) |
 | GET/POST | `/api/v2/logistica/zonas` | admin/empresario (zonas de cobertura) |
 | PATCH/DELETE | `/api/v2/logistica/zonas/{id}` | admin/empresario (edición/borrado lógico) |
 | POST | `/api/v2/empresarios/me/envios/{id}/asignacion` | empresario (modo híbrido) |
