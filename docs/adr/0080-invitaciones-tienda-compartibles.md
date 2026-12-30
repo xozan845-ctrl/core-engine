@@ -1,4 +1,4 @@
-# ADR-0079: Enlace compartible para que otras personas creen tiendas
+# ADR-0080: Enlace compartible para que otras personas creen tiendas
 
 - **Fecha**: 2026-12-30
 - **Estado**: Aceptado (implementado)
