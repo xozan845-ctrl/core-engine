@@ -174,7 +174,7 @@ pub fn politicas() -> &'static [Politica] {
             p(r"^/api/v2/orders$", &["GET"], Some(vec![COMPRADOR])),
             p(r"^/api/v2/orders/cotizaciones$", &["POST"], Some(vec![EMPRESARIO, VENDEDOR])),
             p(r"^/api/v2/orders/vendedor$", &["POST"], Some(vec![EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
-            p(r"^/api/v2/orders/[^/]+/estado$", &["PATCH", "POST"], Some(vec![SUPER_ADMIN, EMPRESARIO, VENDEDOR, PLATFORM_ADMIN, LOGISTICA])),
+            p(r"^/api/v2/orders/[^/]+/estado$", &["PATCH", "POST"], Some(vec![SUPER_ADMIN, EMPRESARIO, VENDEDOR, PLATFORM_ADMIN, LOGISTICA, COORDINADOR, SUPERVISOR, OPERATIVO])),
             p(r"^/api/v2/orders/[^/]+/cotizacion/enviar$", &["POST"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO, VENDEDOR])),
             p(r"^/api/v2/orders/[^/]+/cotizacion/(aceptar|rechazar)$", &["POST"], Some(vec![COMPRADOR])),
             p(r"^/api/v2/orders/admin/todas$", &["GET"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN])),
@@ -184,8 +184,8 @@ pub fn politicas() -> &'static [Politica] {
             p(r"^/api/v2/orders/empresa/resumen$", &["GET"], Some(vec![SUPER_ADMIN, EMPRESARIO, PLATFORM_ADMIN])),
             p(r"^/api/v2/orders/empresa$", &["GET"], Some(vec![SUPER_ADMIN, EMPRESARIO, PLATFORM_ADMIN])),
             p(r"^/api/v2/orders/empresa$", &["POST"], Some(vec![EMPRESARIO])),
-            p(r"^/api/v2/orders/[^/]+/timeline$", &["GET"], Some(vec![SUPER_ADMIN, EMPRESARIO, COMPRADOR, VENDEDOR, PLATFORM_ADMIN])),
-            p(r"^/api/v2/orders/[^/]+$", &["GET"], Some(vec![SUPER_ADMIN, EMPRESARIO, COMPRADOR, VENDEDOR, PLATFORM_ADMIN])),
+            p(r"^/api/v2/orders/[^/]+/timeline$", &["GET"], Some(vec![SUPER_ADMIN, EMPRESARIO, COMPRADOR, VENDEDOR, PLATFORM_ADMIN, COORDINADOR, SUPERVISOR, OPERATIVO])),
+            p(r"^/api/v2/orders/[^/]+$", &["GET"], Some(vec![SUPER_ADMIN, EMPRESARIO, COMPRADOR, VENDEDOR, PLATFORM_ADMIN, COORDINADOR, SUPERVISOR, OPERATIVO])),
             p(r"^/api/v2/carrito", &["GET", "POST", "PATCH", "DELETE"], Some(vec![COMPRADOR])),
             p(r"^/api/v2/storage/public/objetos/[^/]+$", &["GET", "HEAD"], None),
             p(r"^/api/v2/storage/bucket$", &["POST"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN])),
@@ -197,6 +197,9 @@ pub fn politicas() -> &'static [Politica] {
             p(r"^/api/v2/admin/inventario(/|$)", &["*"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN])),
             p(r"^/api/v2/admin/ubicaciones(/|$)", &["*"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
             p(r"^/api/v2/admin/", &["*"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN])),
+            // Cartera de clientes del POS: el personal de tienda con
+            // `ordenes.leer` opera sobre el ámbito de su tienda (finance-service).
+            p(r"^/api/v2/comercio/clientes(/|$)", &["GET", "POST", "PATCH", "DELETE"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
             p(r"^/api/v2/comercio/", &["*"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO, VENDEDOR])),
             p(r"^/api/v2/finanzas/comprobantes$", &["GET"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
             p(r"^/api/v2/finanzas/comprobantes$", &["POST"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
@@ -552,6 +555,34 @@ mod tests {
         let tienda_publica =
             encontrar_politica("/api/v2/tiendas/t-1", "GET").expect("tienda pública");
         assert!(tienda_publica.roles.is_none());
+    }
+
+    #[test]
+    fn debe_habilitar_cartera_pos_y_detalle_de_pedido_para_personal_de_tienda() {
+        let clientes =
+            encontrar_politica("/api/v2/comercio/clientes", "GET").expect("cartera de clientes");
+        for rol in [COORDINADOR, SUPERVISOR, OPERATIVO] {
+            assert!(clientes
+                .roles
+                .as_deref()
+                .is_some_and(|roles| roles.contains(&rol)));
+        }
+        for ruta in [
+            "/api/v2/orders/o-1",
+            "/api/v2/orders/o-1/timeline",
+            "/api/v2/orders/o-1/estado",
+        ] {
+            let metodo = if ruta.ends_with("/estado") {
+                "PATCH"
+            } else {
+                "GET"
+            };
+            let politica = encontrar_politica(ruta, metodo).expect("pedido");
+            assert!(politica
+                .roles
+                .as_deref()
+                .is_some_and(|roles| roles.contains(&OPERATIVO)));
+        }
     }
 
     #[test]
