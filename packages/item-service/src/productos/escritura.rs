@@ -195,9 +195,15 @@ impl Productos {
             }
         }
 
-        self.encontrar_por_id(&padre_id.to_string(), Some(&empresa_id), true)
+        let creado = self
+            .encontrar_por_id(&padre_id.to_string(), Some(&empresa_id), true)
             .await?
-            .ok_or_else(|| ApiError::no_encontrado("Producto", &padre_id.to_string()))
+            .ok_or_else(|| ApiError::no_encontrado("Producto", &padre_id.to_string()))?;
+        if creado.get("estado").and_then(Value::as_str) == Some("activo") {
+            self.avisar_tiendas(&empresa_id, &padre_id.to_string())
+                .await;
+        }
+        Ok(creado)
     }
 
     /// Agrega una variante a un producto padre (ADR-28).
@@ -442,9 +448,19 @@ impl Productos {
                 .await?;
         }
 
-        self.encontrar_por_id(id, empresa_id, true)
+        let actualizado = self
+            .encontrar_por_id(id, empresa_id, true)
             .await?
-            .ok_or_else(|| ApiError::no_encontrado("Producto", id))
+            .ok_or_else(|| ApiError::no_encontrado("Producto", id))?;
+        if actualizado.get("estado").and_then(Value::as_str) == Some("activo") {
+            let empresa = actualizado
+                .get("empresa_id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            self.avisar_tiendas(&empresa, id).await;
+        }
+        Ok(actualizado)
     }
 
     pub async fn eliminar(&self, id: &str, empresa_id: Option<&str>) -> Result<(), ApiError> {

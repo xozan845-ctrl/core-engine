@@ -281,6 +281,7 @@ pub fn catalogo(precio: &str, stock: Option<i64>, track: bool) -> Arc<dyn Catalo
     Arc::new(CatalogoFijo(Some(ItemExterno {
         item_id: ITEM.to_string(),
         empresa_id: EMPRESA.to_string(),
+        negocio_id: None,
         tipo: "producto".to_string(),
         codigo: "SKU-1".to_string(),
         nombre: "Producto QA".to_string(),
