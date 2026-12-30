@@ -16,6 +16,7 @@ export const requiredSuites = [
   { id: 'database-rls', file: 'rules/db/rls.test.mjs' },
   { id: 'database-transactions', file: 'rules/db/transacciones.test.mjs' },
   { id: 'data-idempotencia-consumidores', file: 'rules/data/idempotencia-consumidores.test.mjs' },
+  { id: 'data-idempotencia-http', file: 'rules/data/idempotencia-http.test.mjs' },
   { id: 'delivery-compose', file: 'rules/delivery/compose.test.mjs' },
   { id: 'services-monorepo', file: 'rules/microservices/structure.test.mjs' },
   {
