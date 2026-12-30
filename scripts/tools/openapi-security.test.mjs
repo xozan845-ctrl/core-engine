@@ -12,7 +12,9 @@ import { repoRoot } from '../engine/lib/paths.mjs';
 const RUTAS_PUBLICAS = new Set([
   'GET /api/v2/configuracion/sitio',
   'GET /api/v2/incorporaciones/{token}',
+  'GET /api/v2/incorporaciones/tienda/{token}',
   'POST /api/v2/incorporaciones/{token}/aceptar',
+  'POST /api/v2/incorporaciones/tienda/{token}/aceptar',
   'GET /api/v2/tiendas/{id}',
   'GET /api/v2/tienda/items/{item_id}/resenas',
   'GET /api/v2/storage/public/objetos/{id}',
