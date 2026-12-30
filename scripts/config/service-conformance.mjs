@@ -170,7 +170,6 @@ export function collectConformance() {
     // ── Artefactos mínimos ────────────────────────────────────────────────
     const requiredFiles = [
       'Cargo.toml',
-      'Cargo.lock',
       'Dockerfile',
       'README.md',
       'service.json',

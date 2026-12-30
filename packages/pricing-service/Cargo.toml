@@ -2,7 +2,7 @@
 name = "pricing-service"
 version = "1.0.9"
 edition = "2021"
-rust-version = "1.89"
+rust-version.workspace = true
 description = "Motor de precios: listas, escalas, tarifas, cotizaciones y promociones (ADR-0018)"
 publish = false
 

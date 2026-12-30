@@ -2,6 +2,7 @@ node_modules
 dist
 coverage
 packages/*/target
+/target
 .git
 .env
 *.md
