@@ -143,6 +143,31 @@ impl Productos {
         self.timeout_identidad_ms = config.internal_request_timeout_ms;
         self
     }
+
+    /// Avisa a stores-service para crear/actualizar las ofertas automáticas del
+    /// producto en todas las tiendas del negocio.
+    pub(super) async fn avisar_tiendas(&self, empresa_id: &str, item_id: &str) {
+        if self.clave_stores.is_empty() || item_id.is_empty() {
+            return;
+        }
+        let Ok(cliente) = reqwest::Client::builder()
+            .timeout(Duration::from_millis(self.timeout_identidad_ms.max(1)))
+            .build()
+        else {
+            return;
+        };
+        let url = format!(
+            "{}/internal/ofertas/empresa/{}/item/{}/asegurar",
+            self.stores_url,
+            urlencoding::encode(empresa_id),
+            urlencoding::encode(item_id)
+        );
+        let _ = cliente
+            .post(url)
+            .header("x-internal-key", &self.clave_stores)
+            .send()
+            .await;
+    }
 }
 
 mod consultas;

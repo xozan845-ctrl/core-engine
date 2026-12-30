@@ -70,6 +70,55 @@ pub async fn item_por_id_v2(
     ok(sin_proyecciones(item))
 }
 
+/// `GET /internal/v2/items/empresa/:empresa_id/productos`.
+///
+/// Catálogo activo de productos del negocio (enriquecido con precio y stock)
+/// para que stores-service genere las ofertas automáticas de cada tienda.
+pub async fn productos_para_tiendas(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(empresa_id): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Response, ApiError> {
+    exigir_clave(&state, &headers)?;
+    let negocio_id = query
+        .get("negocio_id")
+        .map(String::as_str)
+        .map(str::trim)
+        .filter(|valor| !valor.is_empty());
+    let mut salida = Vec::new();
+    let mut pagina = 1i64;
+    loop {
+        let mut filtros = json!({
+            "empresa_id": empresa_id,
+            "tipo": "producto",
+            "pagina": pagina.to_string(),
+            "limite": "100",
+        });
+        if let Some(negocio_id) = negocio_id {
+            filtros["negocio_id"] = json!(negocio_id);
+        }
+        let respuesta = state.items()?.listar_enriquecido(&filtros).await?;
+        let items = respuesta
+            .get("items")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let total = respuesta.get("total").and_then(Value::as_i64).unwrap_or(0);
+        let recibidos = items.len() as i64;
+        salida.extend(items.into_iter().filter(|item| {
+            item.get("precio")
+                .and_then(Value::as_str)
+                .is_some_and(|precio| !precio.trim().is_empty())
+        }));
+        if recibidos == 0 || pagina * 100 >= total || pagina >= 100 {
+            break;
+        }
+        pagina += 1;
+    }
+    ok(Value::Array(salida))
+}
+
 /// POST /internal/item/tenant/exportar
 pub async fn exportar_tenant(
     State(state): State<AppState>,
