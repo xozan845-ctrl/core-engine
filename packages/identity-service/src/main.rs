@@ -65,6 +65,13 @@ async fn main() {
         }
     };
 
+    let tarea_idempotencia = idempotencia_http::programar_limpieza(
+        Arc::new(idempotencia_http::Idempotencia::nueva(
+            Arc::clone(&db),
+            "identity-service",
+        )),
+        std::time::Duration::from_secs(3600),
+    );
     let metrics = Arc::new(Metrics::nueva(servicio.clone()));
     let email: Arc<dyn Email> = match crear_email(&config) {
         Ok(email) => Arc::from(email),
@@ -226,6 +233,7 @@ async fn main() {
                 identity_service::campos! { "msg": "Fallo el servidor HTTP", "err": error.to_string() },
             );
         }
+        tarea_idempotencia.abort();
         drop(db);
     })
     .await;

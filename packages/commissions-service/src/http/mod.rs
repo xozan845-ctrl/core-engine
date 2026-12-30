@@ -127,9 +127,22 @@ pub fn build_router(state: AppState) -> Router {
 }
 
 pub(crate) fn aplicar_capas(router: Router, state: AppState) -> Router {
+    let idempotencia = match state.db() {
+        Ok(db) => {
+            idempotencia_http::Idempotencia::nueva(std::sync::Arc::clone(db), "commissions-service")
+        }
+        Err(_) => {
+            idempotencia_http::Idempotencia::<crate::db::Db>::sin_proveedor("commissions-service")
+        }
+    };
+    let idempotencia = std::sync::Arc::new(idempotencia);
     router
         .layer(middleware::from_fn(envelope::envelope))
         .layer(middleware::from_fn_with_state(state.clone(), metricas))
+        .layer(middleware::from_fn_with_state(
+            idempotencia,
+            idempotencia_http::middleware::<crate::db::Db>,
+        ))
         .layer(middleware::from_fn_with_state(state, correlacion))
 }
 
@@ -516,6 +529,10 @@ mod tests {
         valores: Vec<(&'static str, String)>,
     ) -> Response {
         let mut constructor = HttpRequest::builder().method(metodo).uri(ruta);
+        if metodo == "POST" {
+            constructor =
+                constructor.header("idempotency-key", format!("test-{}", uuid::Uuid::new_v4()));
+        }
         for (clave, valor) in valores {
             constructor = constructor.header(clave, valor);
         }
@@ -660,6 +677,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn debe_exigir_idempotency_key_en_post_critico() {
+        let app = build_router(estado_con(caps(true)));
+        let mut request = HttpRequest::post("/api/v2/admin/liquidaciones/corte");
+        for (clave, valor) in headers("platform_admin", None) {
+            request = request.header(clave, valor);
+        }
+        let response = app
+            .oneshot(request.body(Body::empty()).expect("request"))
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let valor: Value = serde_json::from_str(&cuerpo(response).await).expect("json");
+        assert_eq!(valor["codigo"], "IDEMPOTENCIA_REQUERIDA");
+    }
+
+    #[tokio::test]
     async fn debe_crear_el_corte_con_201_y_envelope() {
         let app = build_router(estado_con(caps(true)));
         let response = pedir(
@@ -716,6 +749,10 @@ mod tests {
             .method(metodo)
             .uri(ruta)
             .header("content-type", "application/json");
+        if metodo == "POST" {
+            constructor =
+                constructor.header("idempotency-key", format!("test-{}", uuid::Uuid::new_v4()));
+        }
         for (clave, valor) in valores {
             constructor = constructor.header(clave, valor);
         }

@@ -4,6 +4,7 @@ FROM rust:1.94.1-bookworm AS build
 WORKDIR /repo
 
 COPY packages/inventory-service/Cargo.toml packages/inventory-service/Cargo.lock ./packages/inventory-service/
+COPY packages/idempotencia-http ./packages/idempotencia-http
 COPY docs/openapi/inventory-service ./docs/openapi/inventory-service
 
 RUN cd packages/inventory-service \

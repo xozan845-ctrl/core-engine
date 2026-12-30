@@ -24,6 +24,8 @@ pub struct Db {
     pool: sqlx::PgPool,
 }
 
+idempotencia_http::impl_proveedor_tx!(Db);
+
 impl Db {
     /// Pool diferido: no abre conexiones hasta la primera consulta. Permite
     /// construir el estado de pruebas HTTP sin PostgreSQL.

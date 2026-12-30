@@ -76,8 +76,19 @@ pub fn build_router(state: AppState) -> Router {
     aplicar_capas(router, state)
 }
 
-/// Capas en el mismo orden que los interceptores globales de Nest.
+/// Capas en el mismo orden que los interceptores globales de Nest:
+/// correlación → idempotencia → métricas → envelope → handler. La
+/// idempotencia va por dentro de la autenticación y por fuera del envelope
+/// para guardar la respuesta pública final y reenviarla idéntica en un
+/// reintento.
 pub fn aplicar_capas(router: Router, state: AppState) -> Router {
+    let idempotencia = match state.db() {
+        Ok(db) => {
+            idempotencia_http::Idempotencia::nueva(std::sync::Arc::clone(db), "orders-service")
+        }
+        Err(_) => idempotencia_http::Idempotencia::<crate::db::Db>::sin_proveedor("orders-service"),
+    };
+    let idempotencia = std::sync::Arc::new(idempotencia);
     router
         .layer(axum::middleware::from_fn(envelope::envelope))
         .layer(axum::middleware::from_fn_with_state(
@@ -85,15 +96,10 @@ pub fn aplicar_capas(router: Router, state: AppState) -> Router {
             metricas,
         ))
         .layer(axum::middleware::from_fn_with_state(
-            state.clone(),
-            correlacion,
+            idempotencia,
+            idempotencia_http::middleware::<crate::db::Db>,
         ))
-        // La idempotencia va lo más afuera posible para guardar la respuesta
-        // final (ya envuelta) y reenviarla idéntica en un reintento.
-        .layer(axum::middleware::from_fn_with_state(
-            state,
-            crate::idempotencia::middleware,
-        ))
+        .layer(axum::middleware::from_fn_with_state(state, correlacion))
 }
 
 async fn health(State(state): State<AppState>) -> Json<crate::metrics::MetricaSalud> {
