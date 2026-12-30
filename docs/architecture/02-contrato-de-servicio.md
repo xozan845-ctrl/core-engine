@@ -74,8 +74,10 @@ Sí, con ADR y migración explícita. Ejemplos:
   decimal con dos posiciones (ADR-01).
 - **Fechas:** ISO 8601 UTC con `Z`.
 - **Paginación:** cursor/keyset para historiales; nunca `OFFSET` profundo (R-DB-7).
-- **Idempotencia:** `Idempotency-Key` en `POST/PATCH/DELETE` críticos; replay de
-  la respuesta original y detección de reutilización (ADR-0033).
+- **Idempotencia:** `Idempotency-Key` obligatoria en `POST` de dinero, stock y
+  liquidaciones y opcional en el resto de mutaciones públicas; replay de la
+  respuesta original y detección de reutilización con middleware compartido en
+  `packages/idempotencia-http` (ADR-0033, R-DI-4).
 - **Capacidades:** el servicio valida la capacidad del tenant antes de operar;
   `403 CAPACIDAD_NO_ACTIVA` si no está activa.
 

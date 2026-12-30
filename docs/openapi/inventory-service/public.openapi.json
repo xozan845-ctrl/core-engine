@@ -85,6 +85,19 @@
           {
             "bearerAuth": []
           }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
         ]
       }
     },
@@ -136,6 +149,19 @@
           {
             "bearerAuth": []
           }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
         ]
       }
     },
@@ -163,6 +189,19 @@
         "security": [
           {
             "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
           }
         ]
       }
@@ -205,6 +244,17 @@
       "put": {
         "summary": "Guardar configuracion de inventario",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "negocio_id",
             "required": false,
@@ -299,6 +349,19 @@
           {
             "bearerAuth": []
           }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
         ]
       }
     },
@@ -326,6 +389,19 @@
         "security": [
           {
             "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
           }
         ]
       }
@@ -370,6 +446,17 @@
       "patch": {
         "summary": "Actualizar ubicacion",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "in": "path",
@@ -445,6 +532,17 @@
       "put": {
         "summary": "Fijar stock de un item en una ubicacion",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "in": "path",
@@ -547,6 +645,19 @@
         "security": [
           {
             "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
           }
         ]
       }
