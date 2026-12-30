@@ -15,7 +15,6 @@ use orders_service::expiracion::ExpiracionOrdenes;
 use orders_service::fidelizacion::Fidelizacion;
 use orders_service::fulfillments::Fulfillments;
 use orders_service::http::build_router;
-use orders_service::idempotencia::Idempotencia;
 use orders_service::logs::{ejecutar_con_contexto, ContextoCorrelacion};
 use orders_service::metrics::Metrics;
 use orders_service::outbox::Outbox;
@@ -148,8 +147,13 @@ async fn main() {
         )),
         config.orden_expiracion_intervalo_segundos,
     );
-    let tarea_idempotencia =
-        iniciar_limpieza_idempotencia(Arc::new(Idempotencia::nueva(Arc::clone(&db))));
+    let tarea_idempotencia = idempotencia_http::programar_limpieza(
+        Arc::new(idempotencia_http::Idempotencia::nueva(
+            Arc::clone(&db),
+            "orders-service",
+        )),
+        Duration::from_secs(3600),
+    );
     let tarea_conciliacion = iniciar_conciliacion(
         Arc::new(ConciliacionPagos::nueva(
             Arc::clone(&pagos),
@@ -369,38 +373,6 @@ fn iniciar_conciliacion(
 }
 
 /// Limpia respuestas idempotentes antiguas una vez por hora.
-fn iniciar_limpieza_idempotencia(idempotencia: Arc<Idempotencia>) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
-        let mut ticker = tokio::time::interval(Duration::from_secs(3600));
-        ticker.tick().await;
-        loop {
-            ticker.tick().await;
-            match ejecutar_con_contexto(
-                contexto_servicio("orders-idempotencia"),
-                idempotencia.limpiar(),
-            )
-            .await
-            {
-                Ok(limpiadas) if limpiadas > 0 => orders_service::logs::info(
-                    "orders.idempotencia",
-                    orders_service::campos! {
-                        "msg": "Registros de idempotencia limpiados",
-                        "limpiadas": limpiadas,
-                    },
-                ),
-                Ok(_) => {}
-                Err(error) => orders_service::logs::error(
-                    "orders.idempotencia",
-                    orders_service::campos! {
-                        "msg": "Fallo al limpiar idempotencia",
-                        "err": error.mensaje,
-                    },
-                ),
-            }
-        }
-    })
-}
-
 fn iniciar_fidelizacion(fidelizacion: Arc<Fidelizacion>) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         // Cada 6 horas: expira puntos de tarjetas inactivas. Es idempotente.

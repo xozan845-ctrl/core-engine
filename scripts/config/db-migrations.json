@@ -135,6 +135,7 @@
   "99_exportacion_jobs.sql": "aec97aca2fdd1afb75f528b9f2ab2001558d6f59a340f36171051219b3242d4d",
   "99_facturacion_electronica.sql": "756bb431002de8055540b993c9d13078844acdb8fa1c14e6e5c351cc71cd02a8",
   "99_idempotencia_http.sql": "1e2230353eafd0befd6a2bb3d25f78577a8b40a6ae271316f60517c2ce38f45c",
+  "99_idempotencia_http_multiservicio.sql": "e31eec213b963ddc35e1fc203701f014e64d8a93809bcf650148d2a5284b1dc6",
   "99_impuesto_config.sql": "47ed2fd312b06e404a64900c6c42535f59b79a5450c277c584eaca1bb963af32",
   "99_logistica_pod.sql": "ae6ae8c79dd6d0925f71f085bd71f098b68a4bbc828e44911836bf885f94a3c9",
   "99_notificaciones_plantillas.sql": "f035dfbb4a8789b243b9c49ff5d6579cac6e050224a711e0185fb2a12ba343e7",

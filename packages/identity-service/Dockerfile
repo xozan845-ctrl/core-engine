@@ -5,6 +5,7 @@ FROM rust:1.94.1-bookworm AS build
 WORKDIR /repo
 
 COPY packages/identity-service/Cargo.toml packages/identity-service/Cargo.lock ./packages/identity-service/
+COPY packages/idempotencia-http ./packages/idempotencia-http
 COPY docs/openapi/identity-service ./docs/openapi/identity-service
 
 # Cachea las dependencias con un binario vacío antes de copiar el código real.

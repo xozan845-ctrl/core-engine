@@ -131,7 +131,11 @@ contar en los libros. Cada asiento emite `asiento.registrado`.
 | `order.created` | Métrica de embudo (checkout completado), sin asiento |
 
 Todas las escrituras van en una transacción con outbox e idempotencia por
-`event_id`.
+`event_id`. En HTTP, el middleware compartido `packages/idempotencia-http`
+exige `Idempotency-Key` (8–255) en los `POST` de dinero/contabilidad/caja y la
+acepta opcional en el resto de mutaciones públicas (`finance.idempotencia_http`;
+ADR-0033). Sin clave en un `POST` crítico responde `400
+IDEMPOTENCIA_REQUERIDA`; el replay devuelve `Idempotency-Replayed: true`.
 
 ---
 

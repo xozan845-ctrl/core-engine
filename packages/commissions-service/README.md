@@ -214,7 +214,11 @@ pendientes y liquidaciones. Los montos salen como strings `"1150.00"`.
 | `comision.acreditada` | `commissions.liquidacion` | Consolida para el corte |
 
 Idempotencia por `event_id` en `commissions.eventos_procesados` y por
-`(order_id, linea_clave)` en comisiones.
+`(order_id, linea_clave)` en comisiones. En HTTP, el middleware compartido
+`packages/idempotencia-http` exige `Idempotency-Key` en los `POST` de
+liquidaciones y dispersión (`commissions.idempotencia_http`; ADR-0033), con
+replay `Idempotency-Replayed: true` y `422 IDEMPOTENCIA_CLAVE_REUTILIZADA` si
+la clave se reutiliza con otro payload.
 
 ### Publica
 

@@ -537,6 +537,21 @@ async fn provisionar(url: &str) {
           publicado_en timestamptz
         );
 
+        CREATE TABLE finance.idempotencia_http (
+          actor_id text NOT NULL,
+          clave text NOT NULL,
+          metodo text NOT NULL,
+          ruta text NOT NULL,
+          request_hash text NOT NULL,
+          estado text NOT NULL DEFAULT 'en_proceso',
+          status integer,
+          content_type text,
+          respuesta bytea,
+          creado_en timestamptz NOT NULL DEFAULT NOW(),
+          completado_en timestamptz,
+          PRIMARY KEY (actor_id, clave)
+        );
+
         INSERT INTO finance.plan_cuentas (codigo, nombre, tipo, naturaleza, nivel) VALUES
           ('1.1.1', 'Caja', 'ACTIVO', 'DEUDORA', 3),
           ('2.1.1', 'Acreedores vendedores', 'PASIVO', 'ACREEDORA', 3),

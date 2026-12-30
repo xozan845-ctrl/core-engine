@@ -56,6 +56,13 @@ async fn main() {
         }
     };
 
+    let tarea_idempotencia = idempotencia_http::programar_limpieza(
+        Arc::new(idempotencia_http::Idempotencia::nueva(
+            Arc::clone(&db),
+            "finance-service",
+        )),
+        Duration::from_secs(3600),
+    );
     let metrics = Arc::new(Metrics::nueva(servicio.clone()));
     let dead_letters = Arc::new(DeadLetters::nueva(Arc::clone(&db), Arc::clone(&metrics)));
     let rabbit = Arc::new(
@@ -220,6 +227,7 @@ async fn main() {
                 finance_service::campos! { "msg": "Fallo el servidor HTTP", "err": error.to_string() },
             );
         }
+        tarea_idempotencia.abort();
         tarea_outbox.abort();
         tarea_declaraciones.abort();
         rabbit.cerrar().await;

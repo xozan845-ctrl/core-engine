@@ -1179,6 +1179,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "idempotencia-http"
+version = "1.0.0"
+dependencies = [
+ "axum",
+ "hex",
+ "http-body-util",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "sqlx",
+ "tokio",
+]
+
+[[package]]
 name = "identity-service"
 version = "1.0.9"
 dependencies = [
@@ -1192,6 +1206,7 @@ dependencies = [
  "hex",
  "hmac 0.13.0",
  "http-body-util",
+ "idempotencia-http",
  "jsonschema",
  "jsonwebtoken",
  "lettre",

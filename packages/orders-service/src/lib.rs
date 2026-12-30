@@ -26,7 +26,6 @@ pub mod expiracion;
 pub mod fidelizacion;
 pub mod fulfillments;
 pub mod http;
-pub mod idempotencia;
 pub mod logs;
 pub mod metrics;
 pub mod money;

@@ -208,15 +208,18 @@ pago exige esa reserva confirmada antes de avanzar una orden `creada` a
 
 ### Idempotencia HTTP (ADR-0033)
 
-Las mutaciones aceptan la cabecera opcional `Idempotency-Key` (máx. 255
-caracteres). El gateway la reenvía; orders la aplica a `POST/PUT/PATCH/DELETE`
-bajo `/api/v2/**`.
+Usa el middleware compartido `packages/idempotencia-http`. `Idempotency-Key`
+(8–255 caracteres) es obligatoria en los `POST` críticos de órdenes, pagos,
+devoluciones y fulfillments, y opcional en el resto de mutaciones públicas
+bajo `/api/v2/**`; el gateway la reenvía.
 
 - Misma clave + mismo actor + mismo método/ruta/cuerpo → se devuelve la
   respuesta 2xx original con `Idempotency-Replayed: true`, sin reejecutar.
 - Misma clave con otro cuerpo/método/ruta → `422
   IDEMPOTENCIA_CLAVE_REUTILIZADA`.
 - Solicitud concurrente con la misma clave → `409 IDEMPOTENCIA_EN_PROCESO`.
+- Sin clave en un `POST` crítico → `400 IDEMPOTENCIA_REQUERIDA`; clave fuera
+  de rango → `400 IDEMPOTENCIA_INVALIDA`.
 - Las respuestas no 2xx no se cachean.
 - Limpieza: respuestas completadas a los 7 días; `en_proceso` a los 15 minutos.
 

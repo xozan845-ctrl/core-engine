@@ -4,6 +4,7 @@ FROM rust:1.94.1-bookworm AS build
 WORKDIR /repo
 
 COPY packages/finance-service/Cargo.toml packages/finance-service/Cargo.lock ./packages/finance-service/
+COPY packages/idempotencia-http ./packages/idempotencia-http
 COPY docs/openapi/finance-service ./docs/openapi/finance-service
 
 # Cachea las dependencias con un binario vacío antes de copiar el código real.

@@ -9,6 +9,11 @@ use orders_service::metrics::Metrics;
 use orders_service::state::AppState;
 use serde_json::Value;
 use tower::ServiceExt;
+use uuid::Uuid;
+
+fn clave() -> String {
+    format!("test-{}", Uuid::new_v4())
+}
 
 fn config() -> Config {
     Config::from_pairs([
@@ -71,7 +76,9 @@ async fn debe_denegar_una_ruta_admin_a_un_comprador() {
 async fn debe_denegar_las_rutas_de_vendedor_a_un_comprador() {
     __core_engine_en_contexto(async {
         for ruta in ["/api/v2/orders/cotizaciones", "/api/v2/orders/vendedor"] {
-            let mut request = Request::post(ruta).header("content-type", "application/json");
+            let mut request = Request::post(ruta)
+                .header("content-type", "application/json")
+                .header("idempotency-key", clave());
             for (clave, valor) in comprador() {
                 request = request.header(clave, valor);
             }
@@ -86,11 +93,32 @@ async fn debe_denegar_las_rutas_de_vendedor_a_un_comprador() {
 }
 
 #[tokio::test]
+async fn debe_exigir_idempotency_key_en_post_critico() {
+    __core_engine_en_contexto(async {
+        let mut request =
+            Request::post("/api/v2/orders").header("content-type", "application/json");
+        for (clave, valor) in comprador() {
+            request = request.header(clave, valor);
+        }
+        let response = app()
+            .oneshot(request.body(Body::from("{}")).expect("request"))
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let valor: Value = serde_json::from_str(&cuerpo(response).await).expect("json");
+        assert_eq!(valor["codigo"], "IDEMPOTENCIA_REQUERIDA");
+    })
+    .await
+}
+
+#[tokio::test]
 async fn debe_validar_la_cotizacion_antes_de_dependencias() {
     __core_engine_en_contexto(async {
 
         let mut request =
-            Request::post("/api/v2/orders/cotizaciones").header("content-type", "application/json");
+            Request::post("/api/v2/orders/cotizaciones")
+            .header("content-type", "application/json")
+            .header("idempotency-key", clave());
         for (clave, valor) in vendedor() {
             request = request.header(clave, valor);
         }
@@ -118,7 +146,9 @@ async fn debe_validar_la_venta_de_vendedor_antes_de_dependencias() {
     __core_engine_en_contexto(async {
 
         let mut request =
-            Request::post("/api/v2/orders/vendedor").header("content-type", "application/json");
+            Request::post("/api/v2/orders/vendedor")
+            .header("content-type", "application/json")
+            .header("idempotency-key", clave());
         for (clave, valor) in vendedor() {
             request = request.header(clave, valor);
         }
@@ -143,8 +173,9 @@ async fn debe_validar_la_venta_de_vendedor_antes_de_dependencias() {
 #[tokio::test]
 async fn debe_validar_el_cuerpo_antes_de_tocar_dependencias() {
     __core_engine_en_contexto(async {
-        let mut request =
-            Request::post("/api/v2/orders").header("content-type", "application/json");
+        let mut request = Request::post("/api/v2/orders")
+            .header("content-type", "application/json")
+            .header("idempotency-key", clave());
         for (clave, valor) in comprador() {
             request = request.header(clave, valor);
         }
@@ -260,8 +291,9 @@ fn empresario() -> [(&'static str, &'static str); 4] {
 #[tokio::test]
 async fn debe_denegar_la_venta_de_empresa_a_un_vendedor() {
     __core_engine_en_contexto(async {
-        let mut request =
-            Request::post("/api/v2/orders/empresa").header("content-type", "application/json");
+        let mut request = Request::post("/api/v2/orders/empresa")
+            .header("content-type", "application/json")
+            .header("idempotency-key", clave());
         for (clave, valor) in vendedor() {
             request = request.header(clave, valor);
         }
@@ -277,8 +309,9 @@ async fn debe_denegar_la_venta_de_empresa_a_un_vendedor() {
 #[tokio::test]
 async fn debe_validar_la_venta_de_empresa_antes_de_dependencias() {
     __core_engine_en_contexto(async {
-        let mut request =
-            Request::post("/api/v2/orders/empresa").header("content-type", "application/json");
+        let mut request = Request::post("/api/v2/orders/empresa")
+            .header("content-type", "application/json")
+            .header("idempotency-key", clave());
         for (clave, valor) in empresario() {
             request = request.header(clave, valor);
         }
@@ -303,7 +336,9 @@ async fn debe_rechazar_descuento_invalido_en_venta_de_empresa() {
     __core_engine_en_contexto(async {
 
         let mut request =
-            Request::post("/api/v2/orders/empresa").header("content-type", "application/json");
+            Request::post("/api/v2/orders/empresa")
+            .header("content-type", "application/json")
+            .header("idempotency-key", clave());
         for (clave, valor) in empresario() {
             request = request.header(clave, valor);
         }
@@ -330,7 +365,9 @@ async fn debe_validar_notas_y_fecha_en_venta_de_empresa() {
     __core_engine_en_contexto(async {
 
         let mut request =
-            Request::post("/api/v2/orders/empresa").header("content-type", "application/json");
+            Request::post("/api/v2/orders/empresa")
+            .header("content-type", "application/json")
+            .header("idempotency-key", clave());
         for (clave, valor) in empresario() {
             request = request.header(clave, valor);
         }
@@ -350,7 +387,9 @@ async fn debe_validar_notas_y_fecha_en_venta_de_empresa() {
 
         let notas = "x".repeat(1001);
         let mut request =
-            Request::post("/api/v2/orders/empresa").header("content-type", "application/json");
+            Request::post("/api/v2/orders/empresa")
+            .header("content-type", "application/json")
+            .header("idempotency-key", clave());
         for (clave, valor) in empresario() {
             request = request.header(clave, valor);
         }

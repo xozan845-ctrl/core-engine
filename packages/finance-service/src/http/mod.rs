@@ -61,11 +61,20 @@ pub fn build_router(state: AppState) -> Router {
     aplicar_capas(router, state)
 }
 
-/// Capas en el mismo orden que los interceptores globales de Nest.
+/// Capas en el mismo orden que los interceptores globales de Nest:
+/// correlación → idempotencia → métricas → envelope → handler.
 pub(crate) fn aplicar_capas(router: Router, state: AppState) -> Router {
+    let idempotencia = std::sync::Arc::new(idempotencia_http::Idempotencia::nueva(
+        std::sync::Arc::clone(state.db()),
+        "finance-service",
+    ));
     router
         .layer(middleware::from_fn(envelope::envelope))
         .layer(middleware::from_fn_with_state(state.clone(), metricas))
+        .layer(middleware::from_fn_with_state(
+            idempotencia,
+            idempotencia_http::middleware::<crate::db::Db>,
+        ))
         .layer(middleware::from_fn_with_state(state, correlacion))
 }
 
@@ -600,9 +609,30 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn debe_validar_el_cuerpo_antes_de_tocar_la_base() {
+    async fn debe_exigir_idempotency_key_en_post_critico() {
         let app = build_router(estado_de_prueba(config()));
         let mut request = HttpRequest::post("/api/v2/finanzas/asientos")
+            .header("content-type", "application/json");
+        for (clave, valor) in headers_usuario("platform_admin", None) {
+            request = request.header(clave, valor);
+        }
+        let response = app
+            .oneshot(
+                request
+                    .body(Body::from(r#"{"concepto":"x","detalles":[]}"#))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let valor: Value = serde_json::from_str(&cuerpo(response).await).expect("json");
+        assert_eq!(valor["codigo"], "IDEMPOTENCIA_REQUERIDA");
+    }
+
+    #[tokio::test]
+    async fn debe_validar_el_cuerpo_antes_de_tocar_la_base() {
+        let app = build_router(estado_de_prueba(config()));
+        let mut request = HttpRequest::post("/api/v2/finanzas/proyecciones")
             .header("content-type", "application/json");
         for (clave, valor) in headers_usuario("platform_admin", None) {
             request = request.header(clave, valor);
@@ -623,8 +653,8 @@ mod tests {
     #[tokio::test]
     async fn debe_rechazar_un_cuerpo_no_json() {
         let app = build_router(estado_de_prueba(config()));
-        let mut request =
-            HttpRequest::post("/api/v2/comercio/gastos").header("content-type", "application/json");
+        let mut request = HttpRequest::post("/api/v2/comercio/proveedores")
+            .header("content-type", "application/json");
         for (clave, valor) in headers_usuario("empresario", Some("t-1")) {
             request = request.header(clave, valor);
         }
