@@ -434,11 +434,24 @@ pub fn build_router(state: AppState) -> Router {
 }
 
 /// Capas en el mismo orden que los interceptores globales de Nest:
-/// correlación (más externa) → métricas → envelope → handler.
+/// correlación (más externa) → idempotencia → métricas → envelope → handler.
 pub(crate) fn aplicar_capas(router: Router, state: AppState) -> Router {
+    let idempotencia = match state.db() {
+        Ok(db) => {
+            idempotencia_http::Idempotencia::nueva(std::sync::Arc::clone(db), "identity-service")
+        }
+        Err(_) => {
+            idempotencia_http::Idempotencia::<crate::db::Db>::sin_proveedor("identity-service")
+        }
+    };
+    let idempotencia = std::sync::Arc::new(idempotencia);
     router
         .layer(middleware::from_fn(envelope::envelope))
         .layer(middleware::from_fn_with_state(state.clone(), metricas))
+        .layer(middleware::from_fn_with_state(
+            idempotencia,
+            idempotencia_http::middleware::<crate::db::Db>,
+        ))
         .layer(middleware::from_fn_with_state(state, correlacion))
 }
 

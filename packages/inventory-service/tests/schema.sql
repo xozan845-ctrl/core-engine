@@ -152,6 +152,22 @@ CREATE TABLE inventory.eventos_procesados (
   procesado_en timestamptz NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE inventory.idempotencia_http (
+  actor_id      text NOT NULL,
+  clave         text NOT NULL,
+  metodo        text NOT NULL,
+  ruta          text NOT NULL,
+  request_hash  text NOT NULL,
+  estado        text NOT NULL DEFAULT 'en_proceso'
+                CHECK (estado IN ('en_proceso', 'completada')),
+  status        integer,
+  content_type  text,
+  respuesta     bytea,
+  creado_en     timestamptz NOT NULL DEFAULT NOW(),
+  completado_en timestamptz,
+  PRIMARY KEY (actor_id, clave)
+);
+
 CREATE TABLE inventory.outbox (
   event_id     uuid PRIMARY KEY,
   tipo         text NOT NULL,
