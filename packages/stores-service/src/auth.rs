@@ -27,7 +27,13 @@ pub const CAPACIDAD_CATALOGO_ITEMS: &str = "catalogo_items";
 
 pub const ROLES_VENDEDOR: &[&str] = &["vendedor", "empresario"];
 pub const ROLES_EMPRESARIO: &[&str] = &["empresario"];
-pub const ROLES_TIENDAS_LECTURA: &[&str] = &["vendedor", "coordinador", "supervisor", "operativo"];
+pub const ROLES_TIENDAS_EMPRESA: &[&str] = &[
+    "empresario",
+    "vendedor",
+    "coordinador",
+    "supervisor",
+    "operativo",
+];
 
 /// El empresario siempre puede listar las tiendas de su empresa; el personal
 /// delegado con permisos de personal/tiendas también, para elegir tiendas al
@@ -36,7 +42,7 @@ pub fn puede_listar_tiendas_empresa(usuario: &UsuarioContexto) -> bool {
     if usuario.rol == "empresario" {
         return true;
     }
-    ROLES_TIENDAS_LECTURA.contains(&usuario.rol.as_str())
+    ROLES_TIENDAS_EMPRESA.contains(&usuario.rol.as_str())
         && usuario.permisos.iter().any(|permiso| {
             matches!(
                 permiso.as_str(),
