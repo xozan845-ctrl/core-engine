@@ -2,7 +2,7 @@
 name = "market-intelligence-service"
 version = "1.0.9"
 edition = "2021"
-rust-version = "1.89"
+rust-version.workspace = true
 description = "Inteligencia de mercado: metricas, mapa de calor y prediccion"
 publish = false
 

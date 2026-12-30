@@ -1,0 +1,9 @@
+[workspace]
+resolver = "2"
+members = ["packages/*"]
+
+# Versión mínima de Rust compartida por todos los crates; debe coincidir con
+# la toolchain fijada en CI y con la imagen base rust:<version>-bookworm de los
+# Dockerfiles (R-CD-14/R-CD-15).
+[workspace.package]
+rust-version = "1.94.1"
