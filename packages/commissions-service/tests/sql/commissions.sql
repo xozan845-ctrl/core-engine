@@ -149,6 +149,22 @@ ALTER TABLE commissions.compensaciones_devoluciones ADD COLUMN IF NOT EXISTS neg
 ALTER TABLE commissions.compensaciones_devoluciones ADD COLUMN IF NOT EXISTS monto_comision_cents integer NOT NULL DEFAULT 0;
 ALTER TABLE commissions.compensaciones_devoluciones ADD COLUMN IF NOT EXISTS cantidad integer NOT NULL DEFAULT 0;
 
+CREATE TABLE IF NOT EXISTS commissions.idempotencia_http (
+  actor_id      text NOT NULL,
+  clave         text NOT NULL,
+  metodo        text NOT NULL,
+  ruta          text NOT NULL,
+  request_hash  text NOT NULL,
+  estado        text NOT NULL DEFAULT 'en_proceso'
+                CHECK (estado IN ('en_proceso', 'completada')),
+  status        integer,
+  content_type  text,
+  respuesta     bytea,
+  creado_en     timestamptz NOT NULL DEFAULT NOW(),
+  completado_en timestamptz,
+  PRIMARY KEY (actor_id, clave)
+);
+
 CREATE TABLE IF NOT EXISTS commissions.eventos_procesados (
   event_id     uuid PRIMARY KEY,
   tipo         text NOT NULL,

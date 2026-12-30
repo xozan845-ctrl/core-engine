@@ -4,6 +4,7 @@ FROM rust:1.94.1-bookworm AS build
 WORKDIR /repo
 
 COPY packages/orders-service/Cargo.toml packages/orders-service/Cargo.lock ./packages/orders-service/
+COPY packages/idempotencia-http ./packages/idempotencia-http
 COPY docs/openapi/orders-service ./docs/openapi/orders-service
 
 # Cachea las dependencias con un binario vacío antes de copiar el código real.

@@ -2578,7 +2578,8 @@ async fn debe_limpiar_la_idempotencia_vencida() {
     __core_engine_en_contexto(async {
         let _guard = DB_LOCK.lock().await;
         let Some(db) = con_bd().await else { return };
-        let idempotencia = orders_service::idempotencia::Idempotencia::nueva(Arc::clone(&db));
+        let idempotencia =
+            idempotencia_http::Idempotencia::nueva(Arc::clone(&db), "orders-service");
         let eliminadas = idempotencia.limpiar().await.expect("limpiar");
         assert_eq!(eliminadas, 0);
     })
@@ -2709,8 +2710,9 @@ async fn debe_gestionar_devoluciones_parciales_por_http() {
         let Some(db) = con_bd().await else { return };
         let router = router_completo(Arc::clone(&db), 10).await;
 
-        let mut request =
-            Request::post("/api/v2/orders").header("content-type", "application/json");
+        let mut request = Request::post("/api/v2/orders")
+            .header("content-type", "application/json")
+            .header("idempotency-key", format!("test-{}", Uuid::new_v4()));
         for (clave, valor) in headers_comprador() {
             request = request.header(clave, valor);
         }
@@ -2731,7 +2733,8 @@ async fn debe_gestionar_devoluciones_parciales_por_http() {
         let order_id = orden["data"]["id"].as_str().expect("order_id");
 
         let mut request = Request::post(format!("/api/v2/orders/{order_id}/devoluciones"))
-            .header("content-type", "application/json");
+            .header("content-type", "application/json")
+            .header("idempotency-key", format!("test-{}", Uuid::new_v4()));
         for (clave, valor) in headers_comprador() {
             request = request.header(clave, valor);
         }
@@ -2767,7 +2770,8 @@ async fn debe_gestionar_devoluciones_parciales_por_http() {
         for accion in ["aprobar", "recibir"] {
             let mut request = Request::post(format!(
                 "/api/v2/admin/devoluciones/{devolucion_id}/{accion}"
-            ));
+            ))
+            .header("idempotency-key", format!("test-{}", Uuid::new_v4()));
             for (clave, valor) in headers_admin() {
                 request = request.header(clave, valor);
             }
@@ -2790,7 +2794,8 @@ async fn debe_gestionar_devoluciones_parciales_por_http() {
         for accion in ["reembolsar", "nota-credito"] {
             let mut request = Request::post(format!(
                 "/api/v2/admin/devoluciones/{devolucion_id}/{accion}"
-            ));
+            ))
+            .header("idempotency-key", format!("test-{}", Uuid::new_v4()));
             for (clave, valor) in headers_admin() {
                 request = request.header(clave, valor);
             }
@@ -2804,7 +2809,8 @@ async fn debe_gestionar_devoluciones_parciales_por_http() {
 
         let mut request = Request::post(format!(
             "/api/v2/admin/devoluciones/{devolucion_id}/rechazar"
-        ));
+        ))
+        .header("idempotency-key", format!("test-{}", Uuid::new_v4()));
         for (clave, valor) in headers_comprador() {
             request = request.header(clave, valor);
         }
@@ -2960,6 +2966,17 @@ async fn enviar_comprador(
     use axum::http::{Request, StatusCode};
     use tower::ServiceExt;
     let mut constructor = Request::builder().method(metodo).uri(ruta);
+    if metodo == "POST" {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static SIGUIENTE: AtomicU64 = AtomicU64::new(1);
+        constructor = constructor.header(
+            "idempotency-key",
+            format!(
+                "test-comprador-{}",
+                SIGUIENTE.fetch_add(1, Ordering::SeqCst)
+            ),
+        );
+    }
     if cuerpo.is_some() {
         constructor = constructor.header("content-type", "application/json");
     }
@@ -3001,8 +3018,9 @@ async fn debe_crear_y_consultar_orden_por_http() {
         let _guard = DB_LOCK.lock().await;
         let Some(db) = con_bd().await else { return };
         let router = router_completo(Arc::clone(&db), 10).await;
-        let mut request =
-            Request::post("/api/v2/orders").header("content-type", "application/json");
+        let mut request = Request::post("/api/v2/orders")
+            .header("content-type", "application/json")
+            .header("idempotency-key", format!("test-{}", Uuid::new_v4()));
         for (clave, valor) in headers_comprador() {
             request = request.header(clave, valor);
         }
@@ -3488,7 +3506,9 @@ async fn crear_orden_manual_sin_reserva(router: axum::Router) -> (String, String
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
     use tower::ServiceExt;
-    let mut request = Request::post("/api/v2/orders").header("content-type", "application/json");
+    let mut request = Request::post("/api/v2/orders")
+        .header("content-type", "application/json")
+        .header("idempotency-key", format!("test-{}", Uuid::new_v4()));
     for (clave, valor) in headers_comprador() {
         request = request.header(clave, valor);
     }
@@ -3685,7 +3705,8 @@ async fn debe_confirmar_y_rechazar_pagos_manuales() {
         let router = router_completo(Arc::clone(&db), 10).await;
 
         let (order_id, pago_id) = crear_orden_manual(router.clone(), &db).await;
-        let mut request = Request::post(format!("/api/v2/admin/pagos/{pago_id}/confirmar"));
+        let mut request = Request::post(format!("/api/v2/admin/pagos/{pago_id}/confirmar"))
+            .header("idempotency-key", format!("test-{}", Uuid::new_v4()));
         for (clave, valor) in headers_admin() {
             request = request.header(clave, valor);
         }
@@ -3712,7 +3733,8 @@ async fn debe_confirmar_y_rechazar_pagos_manuales() {
 
         let (order_id, pago_id) = crear_orden_manual(router.clone(), &db).await;
         let mut request = Request::post(format!("/api/v2/admin/pagos/{pago_id}/rechazar"))
-            .header("content-type", "application/json");
+            .header("content-type", "application/json")
+            .header("idempotency-key", format!("test-{}", Uuid::new_v4()));
         for (clave, valor) in headers_admin() {
             request = request.header(clave, valor);
         }
@@ -3754,8 +3776,9 @@ async fn debe_reembolsar_conciliar_y_contracargar_por_http() {
         let Some(db) = con_bd().await else { return };
         let router = router_completo(Arc::clone(&db), 10).await;
 
-        let mut request =
-            Request::post("/api/v2/orders").header("content-type", "application/json");
+        let mut request = Request::post("/api/v2/orders")
+            .header("content-type", "application/json")
+            .header("idempotency-key", format!("test-{}", Uuid::new_v4()));
         for (clave, valor) in headers_comprador() {
             request = request.header(clave, valor);
         }
@@ -3782,7 +3805,8 @@ async fn debe_reembolsar_conciliar_y_contracargar_por_http() {
                 .expect("pago");
 
         let mut request = Request::post(format!("/api/v2/admin/pagos/{pago_id}/reembolsar"))
-            .header("content-type", "application/json");
+            .header("content-type", "application/json")
+            .header("idempotency-key", format!("test-{}", Uuid::new_v4()));
         for (clave, valor) in headers_admin() {
             request = request.header(clave, valor);
         }
@@ -3800,7 +3824,8 @@ async fn debe_reembolsar_conciliar_y_contracargar_por_http() {
         assert_eq!(pago["data"]["estado"], "reembolsado_parcial");
         assert_eq!(pago["data"]["monto_reembolsado_cents"], 5000);
 
-        let mut request = Request::post(format!("/api/v2/admin/pagos/{pago_id}/conciliar"));
+        let mut request = Request::post(format!("/api/v2/admin/pagos/{pago_id}/conciliar"))
+            .header("idempotency-key", format!("test-{}", Uuid::new_v4()));
         for (clave, valor) in headers_admin() {
             request = request.header(clave, valor);
         }
@@ -3817,7 +3842,8 @@ async fn debe_reembolsar_conciliar_y_contracargar_por_http() {
         let mut request = Request::post(format!(
             "/api/v2/admin/pagos/{pago_contracargo}/contracargo"
         ))
-        .header("content-type", "application/json");
+        .header("content-type", "application/json")
+        .header("idempotency-key", format!("test-{}", Uuid::new_v4()));
         for (clave, valor) in headers_admin() {
             request = request.header(clave, valor);
         }
@@ -3911,7 +3937,8 @@ async fn debe_rechazar_confirmacion_manual_sin_reserva_de_stock_por_http() {
         let router = router_completo(Arc::clone(&db), 10).await;
 
         let (order_id, pago_id) = crear_orden_manual_sin_reserva(router.clone()).await;
-        let mut request = Request::post(format!("/api/v2/admin/pagos/{pago_id}/confirmar"));
+        let mut request = Request::post(format!("/api/v2/admin/pagos/{pago_id}/confirmar"))
+            .header("idempotency-key", format!("test-{}", Uuid::new_v4()));
         for (clave, valor) in headers_admin() {
             request = request.header(clave, valor);
         }
@@ -3945,7 +3972,8 @@ async fn debe_rechazar_confirmacion_manual_sin_reserva_de_stock_por_http() {
         .await
         .expect("marcador reserva");
 
-        let mut request = Request::post(format!("/api/v2/admin/pagos/{pago_id}/confirmar"));
+        let mut request = Request::post(format!("/api/v2/admin/pagos/{pago_id}/confirmar"))
+            .header("idempotency-key", format!("test-{}", Uuid::new_v4()));
         for (clave, valor) in headers_admin() {
             request = request.header(clave, valor);
         }
@@ -4156,8 +4184,9 @@ async fn debe_gestionar_fulfillments_por_admin() {
         assert!(codigos.contains(&"delivery"));
         assert!(codigos.contains(&"digital"));
 
-        let mut request =
-            Request::post("/api/v2/admin/fulfillments").header("content-type", "application/json");
+        let mut request = Request::post("/api/v2/admin/fulfillments")
+            .header("content-type", "application/json")
+            .header("idempotency-key", format!("test-{}", Uuid::new_v4()));
         for (clave, valor) in headers_admin() {
             request = request.header(clave, valor);
         }
@@ -4174,8 +4203,9 @@ async fn debe_gestionar_fulfillments_por_admin() {
             .expect("response");
         assert_eq!(response.status(), StatusCode::CREATED);
 
-        let mut request =
-            Request::post("/api/v2/admin/fulfillments").header("content-type", "application/json");
+        let mut request = Request::post("/api/v2/admin/fulfillments")
+            .header("content-type", "application/json")
+            .header("idempotency-key", format!("test-{}", Uuid::new_v4()));
         for (clave, valor) in headers_comprador() {
             request = request.header(clave, valor);
         }
@@ -4903,7 +4933,9 @@ async fn debe_purgar_los_datos_del_tenant_por_http() {
         let Some(db) = con_bd().await else { return };
         let router = router_completo(Arc::clone(&db), 10).await;
 
-        let mut request = Request::post("/api/v2/orders").header("content-type", "application/json");
+        let mut request = Request::post("/api/v2/orders")
+            .header("content-type", "application/json")
+            .header("idempotency-key", format!("test-{}", Uuid::new_v4()));
         for (clave, valor) in headers_comprador() {
             request = request.header(clave, valor);
         }
@@ -4966,8 +4998,9 @@ async fn debe_exportar_los_datos_del_tenant_por_http() {
         let Some(db) = con_bd().await else { return };
         let router = router_completo(Arc::clone(&db), 10).await;
 
-        let mut request =
-            Request::post("/api/v2/orders").header("content-type", "application/json");
+        let mut request = Request::post("/api/v2/orders")
+            .header("content-type", "application/json")
+            .header("idempotency-key", format!("test-{}", Uuid::new_v4()));
         for (clave, valor) in headers_comprador() {
             request = request.header(clave, valor);
         }
