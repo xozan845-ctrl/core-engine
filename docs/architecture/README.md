@@ -99,7 +99,7 @@ flowchart LR
 | **Autonomía antes que DRY** | Se acepta duplicar `config/db/errors/outbox/rabbit`; no se crea un runtime compartido sin ADR. | R-AR-5, R-MS-1 |
 | **Contratos explícitos** | OpenAPI para HTTP, manifiesto y matriz para eventos, `service.json` para el servicio. | R-DO-6, R-MS-9, R-MS-14 |
 | **Consistencia eventual con outbox** | La transacción de negocio y el evento son atómicos; el relay publica después. | R-AR-3 |
-| **Idempotencia por defecto** | Consumidores por `event_id`, mutaciones críticas por `Idempotency-Key`. | R-DI-4 |
+| **Idempotencia por defecto** | Consumidores por `event_id`; `Idempotency-Key` obligatoria en `POST` críticos y opcional en el resto vía middleware compartido. | R-DI-4 |
 | **Fail-fast y disposabilidad** | Configuración validada al arrancar, `0.0.0.0`, apagado ordenado ante SIGTERM. | R-MS-5, R-MS-6 |
 | **Observabilidad como contrato** | `/health`, `/ready`, `/metrics`, logs JSON y `x-request-id` en HTTP y eventos. | R-MS-11, R-MS-15 |
 | **Seguridad en profundidad** | JWT en el borde, `x-internal-key` en rutas internas, RLS en la BD, secretos fuera del repo. | R-GW-3, R-DS-1, R-DS-5, R-SB-2 |

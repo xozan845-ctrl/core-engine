@@ -79,6 +79,17 @@
         "operationId": "LiquidacionesController_corteManual",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "inicio",
             "required": false,
             "in": "query",
@@ -122,6 +133,17 @@
       "post": {
         "operationId": "LiquidacionesController_pagar",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -381,6 +403,19 @@
         "summary": "Elegir Tilopay/Pagadito y parámetros de dispersión",
         "tags": [
           "Comisiones · Dispersión"
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
         ]
       }
     },
@@ -441,6 +476,19 @@
         "summary": "Registrar cuenta/token de destino",
         "tags": [
           "Comisiones · Dispersión"
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
         ]
       }
     },
@@ -494,6 +542,17 @@
         "operationId": "DispersionController_cerrarDia",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "fecha",
             "required": false,
             "in": "query",
@@ -531,6 +590,17 @@
         "operationId": "DispersionController_enviar",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -567,6 +637,17 @@
       "post": {
         "operationId": "DispersionController_confirmar",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
