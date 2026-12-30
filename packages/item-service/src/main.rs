@@ -74,10 +74,9 @@ async fn main() {
         config.clave_interna("inventory").unwrap_or_default(),
         config.internal_request_timeout_ms,
     ));
-    let items = Arc::new(Items::con_proyecciones(
-        Arc::clone(&db),
-        Arc::clone(&proyecciones),
-    ));
+    let items = Arc::new(
+        Items::con_proyecciones(Arc::clone(&db), Arc::clone(&proyecciones)).con_config(&config),
+    );
     let productos = Arc::new(
         Productos::nueva(
             Arc::clone(&db),

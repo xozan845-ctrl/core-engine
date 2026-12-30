@@ -242,6 +242,16 @@ impl Items {
                         return Err(error);
                     }
                 }
+                let item_id = item
+                    .get("item_id")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                if tipo == "producto"
+                    && item.get("estado").and_then(Value::as_str) == Some("activo")
+                {
+                    self.avisar_tiendas_producto(empresa_id, &item_id).await;
+                }
                 Ok(item)
             }
             Err(error) => {
