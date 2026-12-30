@@ -135,7 +135,6 @@ pub fn politicas() -> &'static [Politica] {
             p(r"^/api/v2/incorporaciones/[^/]+/aceptar-existente$", &["POST"], Some(todos.clone())),
             p(r"^/api/v2/tienda/items/[^/]+/resenas$", &["GET"], None),
             p(r"^/api/v2/comprador/(resenas|favoritos)(/|$)", &["GET", "POST", "PATCH", "DELETE"], Some(vec![COMPRADOR])),
-            p(r"^/api/v2/admin/resenas/", &["PATCH"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN])),
             p(r"^/api/v2/empresas/[^/]+/slug$", &["PATCH"], Some(vec![EMPRESARIO])),
             p(r"^/api/v2/empresas/", &["*"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO, VENDEDOR])),
             p(r"^/api/v2/auth/me$", &["GET"], None),
@@ -169,6 +168,7 @@ pub fn politicas() -> &'static [Politica] {
             ),
             p(r"^/api/v2/envios/[^/]+/estado$", &["PATCH"], Some(vec![SUPER_ADMIN, EMPRESARIO, PLATFORM_ADMIN, LOGISTICA, COORDINADOR, SUPERVISOR, OPERATIVO])),
             p(r"^/api/v2/envios/[^/]+/prueba-entrega$", &["POST"], Some(vec![SUPER_ADMIN, EMPRESARIO, PLATFORM_ADMIN, LOGISTICA, COORDINADOR, SUPERVISOR, OPERATIVO])),
+            p(r"^/api/v2/vendedores/tienda$", &["POST"], Some(vec![VENDEDOR, EMPRESARIO])),
             p(r"^/api/v2/vendedores/", &["GET", "POST", "PATCH", "PUT", "DELETE"], Some(vec![VENDEDOR, EMPRESARIO, COORDINADOR, SUPERVISOR, OPERATIVO])),
             p(r"^/api/v2/orders$", &["POST"], Some(vec![COMPRADOR])),
             p(r"^/api/v2/orders$", &["GET"], Some(vec![COMPRADOR])),
@@ -194,9 +194,10 @@ pub fn politicas() -> &'static [Politica] {
             p(r"^/api/v2/onboarding(/|$)", &["GET", "POST"], Some(vec![EMPRESARIO])),
             p(r"^/api/v2/plataforma(/|$)", &["GET", "POST"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
             p(r"^/api/v2/admin/plataforma(/|$)", &["GET", "POST"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN])),
-            p(r"^/api/v2/admin/(inventario|ubicaciones)", &["*"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
+            p(r"^/api/v2/admin/inventario(/|$)", &["*"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN])),
+            p(r"^/api/v2/admin/ubicaciones(/|$)", &["*"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
             p(r"^/api/v2/admin/", &["*"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN])),
-            p(r"^/api/v2/comercio/", &["*"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
+            p(r"^/api/v2/comercio/", &["*"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO, VENDEDOR])),
             p(r"^/api/v2/finanzas/comprobantes$", &["GET"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
             p(r"^/api/v2/finanzas/comprobantes$", &["POST"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
             p(r"^/api/v2/finanzas/comprobantes/[^/]+/pdf$", &["GET"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
@@ -207,7 +208,6 @@ pub fn politicas() -> &'static [Politica] {
             p(r"^/api/v2/inteligencia/ventas/registrar$", &["POST"], Some(vec![VENDEDOR, EMPRESARIO, SUPER_ADMIN, PLATFORM_ADMIN])),
             // Superficies que ya existían en los servicios pero no tenían
             // política de borde.
-            p(r"^/api/v2/empresas/[^/]+/configuracion-pagos$", &["GET", "PUT"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
             p(r"^/api/v2/fidelizacion/mis-", &["GET", "POST"], Some(vec![COMPRADOR])),
             p(r"^/api/v2/fidelizacion(/|$)", &["GET", "PUT", "POST", "PATCH"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
             p(r"^/api/v2/contratos(/|$)", &["GET", "POST", "PATCH"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
@@ -216,27 +216,47 @@ pub fn politicas() -> &'static [Politica] {
             p(r"^/api/v2/comandas(/|$)", &["GET", "POST", "PATCH"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO, VENDEDOR])),
             p(r"^/api/v2/pedidos/[^/]+/entregas-digitales$", &["GET"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, COMPRADOR])),
             p(r"^/api/v2/entregas-digitales/[^/]+$", &["GET"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, COMPRADOR])),
-            p(r"^/api/v2/orders/[^/]+/devoluciones$", &["GET", "POST"], Some(vec![COMPRADOR, EMPRESARIO, PLATFORM_ADMIN])),
-            p(r"^/api/v2/admin/devoluciones(/|$)", &["GET", "POST", "PATCH"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
+            p(r"^/api/v2/orders/[^/]+/devoluciones$", &["GET", "POST"], Some(vec![SUPER_ADMIN, COMPRADOR, EMPRESARIO, PLATFORM_ADMIN])),
+            p(r"^/api/v2/admin/devoluciones(/|$)", &["GET", "POST", "PATCH"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN])),
             p(r"^/api/v2/catalog/cupones(/|$)", &["GET", "POST", "PATCH", "DELETE"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
-            p(r"^/api/v2/comprador/(resenas|favoritos)(/|$)", &["GET", "POST", "PATCH", "DELETE"], Some(vec![COMPRADOR])),
-            p(r"^/api/v2/tienda/items/[^/]+/resenas$", &["GET"], None),
             p(r"^/api/v2/admin/resenas(/|$)", &["PATCH"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN])),
             p(r"^/api/v2/exportaciones/[^/]+/descarga$", &["GET"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
-            p(r"^/api/v2/negocios/plantillas$", &["GET"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
             // Deny-by-default.
             p(r"^/api/v2/", &["*"], Some(Vec::new())),
         ]
     })
 }
 
-/// Primera política que coincide con ruta+método; `None` si no aplica.
+/// Especificidad estática de una política: más caracteres literales de ruta
+/// gana sobre patrones genéricos (independientemente del orden del arreglo).
+/// Ante empate se conserva la primera declarada, pero el test de contrato
+/// impide empates con roles distintos.
+fn especificidad(politica: &Politica) -> (usize, usize) {
+    let patron = politica.patron.as_str();
+    let literales = patron
+        .chars()
+        .filter(|caracter| {
+            caracter.is_ascii_alphanumeric() || matches!(caracter, '/' | '-' | '_' | '.')
+        })
+        .count();
+    (literales, patron.len())
+}
+
+/// Política más específica que coincide con ruta+método; `None` si no aplica.
+/// Evalúa todas las coincidencias en lugar de quedarse con la primera para que
+/// una regla específica nunca quede sombreada por una general.
 pub fn encontrar_politica(ruta: &str, metodo: &str) -> Option<&'static Politica> {
-    politicas().iter().find(|politica| {
-        politica.patron.is_match(ruta)
-            && (politica.metodos.contains(&metodo.to_uppercase().as_str())
-                || politica.metodos.contains(&"*"))
-    })
+    let metodo_mayuscula = metodo.to_uppercase();
+    politicas()
+        .iter()
+        .enumerate()
+        .filter(|(_, politica)| {
+            politica.patron.is_match(ruta)
+                && (politica.metodos.contains(&metodo_mayuscula.as_str())
+                    || politica.metodos.contains(&"*"))
+        })
+        .max_by_key(|(indice, politica)| (especificidad(politica), std::cmp::Reverse(*indice)))
+        .map(|(_, politica)| politica)
 }
 
 fn regex_a_etiqueta(patron: &str) -> String {
