@@ -41,7 +41,7 @@ este índice evita mezclar las decisiones nuevas con las ADR históricas.
 | [0030](./0030-resenas-wishlist.md) | Aceptado (implementado) | Reseñas moderadas y wishlist por comprador |
 | [0031](./0031-facturacion-electronica-pdf.md) | Aceptado (implementado) | Facturación electrónica/PDF opt-in por negocio con ACL de proveedor |
 | [0032](./0032-expiracion-ordenes-impagas.md) | Aceptado (implementado) | TTL de órdenes impagas, `order.cancelled` y liberación idempotente de stock |
-| [0033](./0033-idempotencia-http.md) | Aceptado (implementado) | `Idempotency-Key` en mutaciones críticas con replay de respuesta y detección de reutilización |
+| [0033](./0033-idempotencia-http.md) | Aceptado (implementado) | `Idempotency-Key` obligatoria en POST de dinero/stock/liquidaciones y opcional en el resto, con middleware compartido, replay y detección de reutilización |
 | [0034](./0034-ciclo-vida-tenant.md) | Aceptado (implementado) | Suspensión/cierre de empresa, bloqueo de login/API keys y revocación de sesiones |
 | [0035](./0035-exportacion-borrado-retencion-tenant.md) | Aceptado (implementado en identity; orquestación cross-service pendiente) | Exportación, solicitud de eliminación, retención y purga de identidad |
 | [0036](./0036-endurecimiento-autenticacion.md) | Aceptado (implementado) | Política de contraseñas, lockout, verificación de correo, MFA TOTP y sesiones |
