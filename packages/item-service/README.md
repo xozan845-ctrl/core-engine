@@ -187,15 +187,21 @@ inventa un precio o stock en cero.
 
 ## 6. API interna (contrato v2)
 
-Protegida con `x-internal-key`. **No incluye precio ni stock** (ADR-0020):
+Protegida con `x-internal-key`. El contrato v2 de metadata **no incluye precio
+ni stock** (ADR-0020), salvo el listado de productos activos enriquecido que
+consume `stores-service` para sincronizar las ofertas automáticas:
 
 | Método | Ruta | Respuesta |
 |---|---|---|
 | GET | `/internal/v2/items/lote?ids=a,b,c` | Items por lote, sin `precio`, `stock` ni `seriales_disponibles` |
 | GET | `/internal/v2/items/{id}` | Item por id con el mismo recorte |
+| GET | `/internal/v2/items/empresa/{empresa_id}/productos?negocio_id=` | Productos activos del negocio con `precio` base y `stock` resueltos por proyecciones |
 
-Consumidores: `orders` (resolución de líneas), `stores` (publicación de
-ofertas), `inventory`/`pricing` (metadatos), `analytics`.
+Consumidores: `orders` (resolución de líneas), `stores` (publicación y
+sincronización automática de ofertas), `inventory`/`pricing` (metadatos),
+`analytics`. Al crear o actualizar un producto activo, `item-service` avisa a
+`stores-service` (`POST /internal/ofertas/empresa/{empresa_id}/item/{item_id}/asegurar`)
+para que las ofertas aparezcan en todas las tiendas del negocio.
 
 ---
 

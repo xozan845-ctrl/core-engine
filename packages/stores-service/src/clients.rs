@@ -222,6 +222,8 @@ impl ObjetosStorage for StorageSinConexion {
 pub struct ItemExterno {
     pub item_id: String,
     pub empresa_id: String,
+    #[serde(default)]
+    pub negocio_id: Option<String>,
     pub tipo: String,
     pub codigo: String,
     pub nombre: String,
@@ -239,6 +241,16 @@ pub struct ItemExterno {
 pub trait Catalogo: Send + Sync {
     /// `None` ante cualquier fallo, igual que el `fetch` original.
     async fn item(&self, item_id: &str) -> Option<ItemExterno>;
+
+    /// Productos activos del negocio listos para publicar como ofertas.
+    /// Por defecto no disponible (tests/implementaciones mínimas).
+    async fn productos_activos(
+        &self,
+        _empresa_id: &str,
+        _negocio_id: Option<&str>,
+    ) -> Option<Vec<ItemExterno>> {
+        None
+    }
 }
 
 pub struct CatalogoHttp {
@@ -255,6 +267,8 @@ pub struct CatalogoHttp {
 struct ItemV2 {
     item_id: String,
     empresa_id: String,
+    #[serde(default)]
+    negocio_id: Option<String>,
     tipo: String,
     codigo: String,
     nombre: String,
@@ -379,6 +393,7 @@ impl Catalogo for CatalogoHttp {
         Some(ItemExterno {
             item_id: item.item_id,
             empresa_id: item.empresa_id,
+            negocio_id: item.negocio_id,
             tipo: item.tipo,
             codigo: item.codigo,
             nombre: item.nombre,
@@ -389,6 +404,30 @@ impl Catalogo for CatalogoHttp {
             atributos: item.atributos,
             estado: item.estado,
         })
+    }
+
+    async fn productos_activos(
+        &self,
+        empresa_id: &str,
+        negocio_id: Option<&str>,
+    ) -> Option<Vec<ItemExterno>> {
+        let mut consulta = self.cliente().get(format!(
+            "{}/internal/v2/items/empresa/{}/productos",
+            self.item_url,
+            urlencoding::encode(empresa_id)
+        ));
+        if let Some(negocio_id) = negocio_id {
+            consulta = consulta.query(&[("negocio_id", negocio_id)]);
+        }
+        let respuesta = consulta
+            .header("x-internal-key", &self.clave_item)
+            .send()
+            .await
+            .ok()?;
+        if !respuesta.status().is_success() {
+            return None;
+        }
+        respuesta.json::<Vec<ItemExterno>>().await.ok()
     }
 }
 

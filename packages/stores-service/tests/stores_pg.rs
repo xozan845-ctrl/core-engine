@@ -389,7 +389,7 @@ async fn debe_gestionar_ofertas_del_empresario_propietario_de_la_tienda() {
 async fn debe_asegurar_oferta_empresa_sin_publicacion_previa() {
     __core_engine_en_contexto(async {
         let (_guard, _db, tiendas, ofertas) = preparar().await;
-        tiendas
+        let tienda = tiendas
             .crear(
                 EMPRESA,
                 None,
@@ -401,6 +401,18 @@ async fn debe_asegurar_oferta_empresa_sin_publicacion_previa() {
             )
             .await
             .expect("tienda");
+        let tienda_2 = tiendas
+            .crear(
+                EMPRESA,
+                None,
+                USUARIO,
+                "Tienda Auto 2",
+                None,
+                Some("tienda-auto-2"),
+                None,
+            )
+            .await
+            .expect("tienda 2");
 
         let oferta = ofertas
             .asegurar_oferta_empresa(EMPRESA, ITEM)
@@ -411,13 +423,158 @@ async fn debe_asegurar_oferta_empresa_sin_publicacion_previa() {
         assert_eq!(oferta["precio_venta"], "1150.00");
         assert_eq!(oferta["moneda"], "NIO");
 
+        let ofertas_1 = ofertas
+            .de_tienda(tienda["id"].as_str().expect("id"))
+            .await
+            .expect("ofertas tienda 1");
+        assert_eq!(ofertas_1.len(), 1);
+        assert_eq!(ofertas_1[0]["precio_venta"], "1150.00");
+        let ofertas_2 = ofertas
+            .de_tienda(tienda_2["id"].as_str().expect("id 2"))
+            .await
+            .expect("ofertas tienda 2");
+        assert_eq!(ofertas_2.len(), 1);
+        assert_eq!(ofertas_2[0]["precio_venta"], "1150.00");
+
         let existente = ofertas
             .asegurar_oferta_empresa(EMPRESA, ITEM)
             .await
             .expect("reutiliza");
         assert_eq!(existente["id"], oferta["id"]);
+        assert_eq!(
+            ofertas
+                .de_tienda(tienda["id"].as_str().expect("id"))
+                .await
+                .expect("sigue una")
+                .len(),
+            1
+        );
     })
     .await
+}
+
+#[tokio::test]
+async fn debe_sincronizar_ofertas_automaticas_al_crear_tienda() {
+    __core_engine_en_contexto(async {
+        let (_guard, db, tiendas, _ofertas) = preparar().await;
+        let tienda = tiendas
+            .crear(
+                EMPRESA,
+                None,
+                USUARIO,
+                "Tienda Sync",
+                None,
+                Some("tienda-sync"),
+                None,
+            )
+            .await
+            .expect("tienda");
+        let item_2 = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+        let item_inactivo = "12121212-1212-4212-8212-121212121212";
+        let catalogo = std::sync::Arc::new(ListaCatalogo {
+            items: vec![
+                item_externo(ITEM, "SKU-1", "1000.00", 5, "activo"),
+                item_externo(item_2, "SKU-2", "600.00", 0, "activo"),
+                item_externo(item_inactivo, "SKU-3", "200.00", 5, "inactivo"),
+            ],
+        });
+        let ofertas = stores_service::ofertas::Ofertas::nueva(std::sync::Arc::clone(&db), catalogo);
+        let tienda_id = tienda["id"].as_str().expect("id");
+        ofertas.sincronizar_tienda(tienda_id).await.expect("sync");
+        let lista = ofertas.de_tienda(tienda_id).await.expect("de tienda");
+        assert_eq!(lista.len(), 1);
+        assert_eq!(lista[0]["precio_venta"], "1150.00");
+        let precios: Vec<(String, String)> = sqlx::query_as(
+            "SELECT precio_venta_cents::text, estado FROM stores.ofertas
+              WHERE tienda_id = $1::uuid ORDER BY precio_venta_cents::int",
+        )
+        .bind(tienda_id)
+        .fetch_all(db.pool())
+        .await
+        .expect("ofertas");
+        assert_eq!(
+            precios,
+            vec![
+                ("69000".to_string(), "agotada".to_string()),
+                ("115000".to_string(), "activa".to_string())
+            ]
+        );
+
+        // Idempotente: no duplica al volver a sincronizar.
+        ofertas.sincronizar_tienda(tienda_id).await.expect("sync 2");
+        let filas: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*)::bigint FROM stores.ofertas WHERE tienda_id = $1::uuid",
+        )
+        .bind(tienda_id)
+        .fetch_one(db.pool())
+        .await
+        .expect("conteo");
+        assert_eq!(filas, 2);
+
+        // La oferta sin stock nace agotada.
+        let agotada: String = sqlx::query_scalar(
+            "SELECT estado FROM stores.ofertas
+              WHERE tienda_id = $1::uuid AND item_id = $2::uuid",
+        )
+        .bind(tienda_id)
+        .bind(item_2)
+        .fetch_one(db.pool())
+        .await
+        .expect("estado");
+        assert_eq!(agotada, "agotada");
+    })
+    .await
+}
+
+fn item_externo(
+    item_id: &str,
+    codigo: &str,
+    precio: &str,
+    stock: i64,
+    estado: &str,
+) -> stores_service::clients::ItemExterno {
+    stores_service::clients::ItemExterno {
+        item_id: item_id.to_string(),
+        empresa_id: EMPRESA.to_string(),
+        negocio_id: None,
+        tipo: "producto".to_string(),
+        codigo: codigo.to_string(),
+        nombre: format!("Producto {codigo}"),
+        precio: precio.to_string(),
+        stock: Some(stock),
+        track_inventory: true,
+        duration_minutes: None,
+        atributos: json!({}),
+        estado: estado.to_string(),
+    }
+}
+
+struct ListaCatalogo {
+    items: Vec<stores_service::clients::ItemExterno>,
+}
+
+#[async_trait::async_trait]
+impl stores_service::clients::Catalogo for ListaCatalogo {
+    async fn item(&self, item_id: &str) -> Option<stores_service::clients::ItemExterno> {
+        self.items
+            .iter()
+            .find(|item| item.item_id == item_id)
+            .cloned()
+    }
+
+    async fn productos_activos(
+        &self,
+        _empresa_id: &str,
+        _negocio_id: Option<&str>,
+    ) -> Option<Vec<stores_service::clients::ItemExterno>> {
+        Some(
+            self.items
+                .iter()
+                .filter(|item| item.estado == "activo")
+                .cloned()
+                .collect(),
+        )
+    }
 }
 
 #[tokio::test]

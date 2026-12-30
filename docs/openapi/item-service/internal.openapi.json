@@ -55,6 +55,57 @@
         }
       }
     },
+    "/internal/v2/items/empresa/{empresa_id}/productos": {
+      "get": {
+        "operationId": "InternalV2Controller_productosEmpresa",
+        "summary": "Productos activos del negocio enriquecidos con precio base y stock para ofertas automáticas",
+        "tags": [
+          "Catalogo (interno v2)"
+        ],
+        "security": [
+          {
+            "internalKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "empresa_id",
+            "in": "path",
+            "required": true,
+            "description": "Id de la empresa",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "negocio_id",
+            "in": "query",
+            "required": false,
+            "description": "Filtra por negocio (opcional)",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Productos activos del negocio",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProductoAutoOfertaResponseDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/v2/items/{id}": {
       "get": {
         "operationId": "InternalV2Controller_itemPorId",
@@ -550,6 +601,11 @@
             "type": "string",
             "format": "uuid"
           },
+          "negocio_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "tipo": {
             "type": "string",
             "enum": [
@@ -670,6 +726,7 @@
         "required": [
           "item_id",
           "empresa_id",
+          "negocio_id",
           "tipo",
           "codigo",
           "nombre",
@@ -726,6 +783,33 @@
           "estado"
         ],
         "description": "Metadata de disponibilidad por SKU; sin precio, stock ni series (los resuelven pricing/inventory)."
+      },
+      "ProductoAutoOfertaResponseDto": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ItemV2ResponseDto"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "precio": {
+                "type": "string",
+                "example": "1000.00",
+                "description": "Precio base resuelto desde pricing-service."
+              },
+              "stock": {
+                "type": "integer",
+                "nullable": true,
+                "description": "Stock total resuelto desde inventory-service."
+              }
+            },
+            "required": [
+              "precio",
+              "stock"
+            ]
+          }
+        ],
+        "description": "Producto activo con precio base y stock para que stores-service sincronice ofertas automáticas en todas las tiendas del negocio."
       }
     }
   },

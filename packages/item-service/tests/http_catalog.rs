@@ -105,6 +105,7 @@ async fn debe_exigir_autenticacion_validacion_y_clave_interna() {
         for ruta in [
             "/internal/v2/items/lote?skus=SKU-1",
             "/internal/v2/items/00000000-0000-4000-8000-000000000000",
+            "/internal/v2/items/empresa/00000000-0000-4000-8000-000000000000/productos",
         ] {
             let (status, _) = enviar("GET", ruta, &[("x-internal-key", "secreta")], None).await;
             assert_ne!(status, StatusCode::NOT_FOUND, "ruta ausente: {ruta}");

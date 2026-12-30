@@ -3,6 +3,7 @@
 //! La tabla `item.items` es la fuente; `item.items_vista` añade
 //! `item_id`. Atributos, variantes e imágenes viven aquí.
 
+use crate::config::Config;
 use crate::db::{fila_a_json, interno, Db};
 use crate::errors::ApiError;
 use crate::money::Money;
@@ -11,6 +12,7 @@ use crate::proyecciones::Proyecciones;
 use serde_json::{json, Map, Value};
 use sqlx::{Postgres, Row, Transaction};
 use std::sync::Arc;
+use std::time::Duration;
 use uuid::Uuid;
 
 pub const TIPOS: [&str; 3] = ["producto", "servicio", "alquiler"];
@@ -31,9 +33,17 @@ const COLUMNAS_RETURNING: &str =
   tipo_precio, tipo_costo, stock_minimo, stock_maximo, garantia_meses,
   es_materia_prima, ubicacion, estado, creado_en, actualizado_en";
 
+#[derive(Clone)]
+pub(crate) struct AvisoTiendas {
+    url: String,
+    clave: String,
+    timeout: Duration,
+}
+
 pub struct Items {
     db: Arc<Db>,
     proyecciones: Option<Arc<Proyecciones>>,
+    tiendas: Option<AvisoTiendas>,
 }
 
 fn texto(valor: &Value, clave: &str) -> String {
@@ -109,6 +119,7 @@ impl Items {
         Self {
             db,
             proyecciones: None,
+            tiendas: None,
         }
     }
 
@@ -116,7 +127,39 @@ impl Items {
         Self {
             db,
             proyecciones: Some(proyecciones),
+            tiendas: None,
         }
+    }
+
+    /// Configura el aviso a stores-service para generar automáticamente las
+    /// ofertas de reventa al publicar productos.
+    pub fn con_config(mut self, config: &Config) -> Self {
+        self.tiendas = Some(AvisoTiendas {
+            url: config.stores_service_url.trim_end_matches('/').to_string(),
+            clave: config.clave_interna("stores").unwrap_or_default(),
+            timeout: Duration::from_millis(config.internal_request_timeout_ms.max(1)),
+        });
+        self
+    }
+
+    pub(crate) async fn avisar_tiendas_producto(&self, empresa_id: &str, item_id: &str) {
+        let Some(tiendas) = self.tiendas.as_ref() else {
+            return;
+        };
+        let Ok(cliente) = reqwest::Client::builder().timeout(tiendas.timeout).build() else {
+            return;
+        };
+        let url = format!(
+            "{}/internal/ofertas/empresa/{}/item/{}/asegurar",
+            tiendas.url,
+            urlencoding::encode(empresa_id),
+            urlencoding::encode(item_id)
+        );
+        let _ = cliente
+            .post(url)
+            .header("x-internal-key", &tiendas.clave)
+            .send()
+            .await;
     }
 
     pub fn proyecciones(&self) -> Option<&Proyecciones> {

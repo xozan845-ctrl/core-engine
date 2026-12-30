@@ -3,7 +3,7 @@
 //! RN-01: precio de reventa >= base × 1.15; RN-02: no se publica con stock
 //! menor a 1. El catálogo maestro se consulta a `item-service` (REST).
 
-use crate::clients::Catalogo;
+use crate::clients::{Catalogo, ItemExterno};
 use crate::db::{fila_a_json, Db};
 use crate::errors::ApiError;
 use serde_json::{json, Map, Value};
@@ -12,6 +12,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 pub mod publico;
+mod sincronizacion;
 pub use publico::{a_oferta_publica, OfertaPublica};
 
 pub const PORCENTAJE_PRECIO_MINIMO_REVENTA: i64 = 15;
@@ -366,6 +367,7 @@ impl Ofertas {
         pagina: Option<&str>,
         limite: Option<&str>,
     ) -> Result<Value, ApiError> {
+        let _ = self.sincronizar_ofertas_usuario(vendedor_id).await;
         let paginacion = parsear_paginacion(pagina, limite);
         let mut tx = self.db.transaccion().await.map_err(crate::db::interno)?;
         let total: i32 = sqlx::query(
@@ -410,6 +412,7 @@ impl Ofertas {
     }
 
     pub async fn de_tienda(&self, tienda_id: &str) -> Result<Vec<Value>, ApiError> {
+        let _ = self.sincronizar_tienda(tienda_id).await;
         let mut tx = self
             .db
             .transaccion_publica()
@@ -457,10 +460,14 @@ impl Ofertas {
         let mut tx = self.db.transaccion().await.map_err(crate::db::interno)?;
         let tienda = sqlx::query(
             "SELECT id, empresa_id FROM stores.tiendas
-              WHERE id = $1::uuid AND (propietario_usuario_id = $2::uuid OR EXISTS (
-                SELECT 1 FROM identity.asignaciones_personal ap
-                WHERE ap.usuario_id = $2::uuid AND ap.tienda_id = stores.tiendas.id AND ap.estado = 'activa'
-              ))",
+              WHERE id = $1::uuid AND (
+                vendedor_id = $2::uuid
+                OR propietario_usuario_id = $2::uuid
+                OR EXISTS (
+                  SELECT 1 FROM identity.asignaciones_personal ap
+                  WHERE ap.usuario_id = $2::uuid AND ap.tienda_id = stores.tiendas.id AND ap.estado = 'activa'
+                )
+              )",
         )
         .bind(tienda_id)
         .bind(vendedor_id)
@@ -485,159 +492,6 @@ impl Ofertas {
             participacion_empresa_porcentaje,
         )
         .await
-    }
-
-    /// Garantiza una oferta activa de la empresa para un item del catálogo.
-    ///
-    /// La venta directa de empresa opera sobre ofertas. Los items creados después
-    /// del onboarding no tienen oferta; se publica en la primera tienda al precio
-    /// mínimo de reventa.
-    pub async fn asegurar_oferta_empresa(
-        &self,
-        empresa_id: &str,
-        item_id: &str,
-    ) -> Result<Value, ApiError> {
-        if let Some(oferta) = self.activa_de_empresa_por_item(empresa_id, item_id).await? {
-            return Ok(oferta);
-        }
-        let empresa = Uuid::parse_str(empresa_id.trim()).map_err(crate::db::interno)?;
-        let mut tx = self.db.transaccion().await.map_err(crate::db::interno)?;
-        let tienda = sqlx::query(
-            "SELECT id, empresa_id FROM stores.tiendas
-              WHERE empresa_id = $1::uuid
-              ORDER BY creado_en ASC, id ASC
-              LIMIT 1",
-        )
-        .bind(empresa)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(crate::db::interno)?;
-        tx.commit().await.map_err(crate::db::interno)?;
-        let Some(tienda) = tienda else {
-            return Err(ApiError::dominio(
-                "TIENDA_REQUERIDA",
-                "La empresa no tiene una tienda para publicar el item.",
-            ));
-        };
-        let tienda_id: Uuid = tienda.get("id");
-        let empresa_tienda: Uuid = tienda.get("empresa_id");
-        self.publicar_en_tienda(
-            &tienda_id.to_string(),
-            &empresa_tienda.to_string(),
-            item_id,
-            None,
-            "NIO",
-            None,
-        )
-        .await
-    }
-
-    async fn publicar_en_tienda(
-        &self,
-        tienda_id: &str,
-        empresa_id: &str,
-        item_id: &str,
-        precio_venta_solicitado: Option<Money>,
-        moneda: &str,
-        participacion_empresa_porcentaje: Option<i64>,
-    ) -> Result<Value, ApiError> {
-        let Some(item) = self.catalogo.item(item_id).await else {
-            return Err(ApiError::no_encontrado("Item", item_id));
-        };
-        if item.empresa_id != empresa_id {
-            return Err(ApiError::dominio(
-                "ITEM_OTRA_EMPRESA",
-                "La tienda solo puede publicar items de su empresa.",
-            ));
-        }
-        if item.estado != "activo" {
-            return Err(ApiError::conflicto(
-                "No se puede publicar un item inactivo.",
-            ));
-        }
-        if item.track_inventory && item.stock.unwrap_or(0) < 1 {
-            return Err(ApiError::conflicto(
-                "No se puede publicar un item sin stock disponible.",
-            ));
-        }
-
-        let precio_base = Money::parsear(&item.precio)?;
-        let precio_venta = match precio_venta_solicitado {
-            Some(precio) => precio_base.validar_precio_reventa(precio)?,
-            None => precio_base.precio_minimo_reventa()?,
-        };
-        let mut tx = self.db.transaccion().await.map_err(crate::db::interno)?;
-        let existente = sqlx::query(
-            "SELECT id FROM stores.ofertas WHERE tienda_id = $1::uuid AND item_type = $2 AND item_id = $3::uuid",
-        )
-        .bind(tienda_id)
-        .bind(&item.tipo)
-        .bind(item_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(crate::db::interno)?;
-        if existente.is_some() {
-            let _ = tx.rollback().await;
-            return Err(ApiError::conflicto(
-                "Este item ya esta publicado en tu tienda.",
-            ));
-        }
-
-        let id = Uuid::new_v4();
-        let atributos = if item.atributos.is_null() {
-            json!({})
-        } else {
-            item.atributos.clone()
-        };
-        let fila = sqlx::query(
-            "INSERT INTO stores.ofertas
-               (id, tienda_id, item_type, item_id, sku,
-                producto_nombre, atributos, imagen_objeto_id, precio_base_cents,
-                precio_venta_cents, participacion_empresa_porcentaje, stock, estado, moneda)
-             VALUES ($1, $2::uuid, $3, $4::uuid, $5, $6, $7::jsonb, NULL, $8::int, $9::int, $10, $11::int, 'activa', $12)
-             RETURNING id",
-        )
-        .bind(id)
-        .bind(tienda_id)
-        .bind(&item.tipo)
-        .bind(item_id)
-        .bind(&item.codigo)
-        .bind(&item.nombre)
-        .bind(atributos.to_string())
-        .bind(precio_base.centavos)
-        .bind(precio_venta.centavos)
-        .bind(participacion_empresa_porcentaje)
-        .bind(if item.track_inventory {
-            item.stock
-        } else {
-            None
-        })
-        .bind(moneda)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(crate::db::interno)?;
-        let Some(fila) = fila else {
-            let _ = tx.rollback().await;
-            return Err(ApiError::dominio(
-                "OFERTA_FALLIDA",
-                "No se pudo publicar el item.",
-            ));
-        };
-        let oferta_id: Uuid = fila.get("id");
-        sqlx::query(
-            "INSERT INTO stores.historico_precios (oferta_id, precio_anterior_cents, precio_nuevo_cents, vigente_desde)
-             VALUES ($1::uuid, NULL, $2::int, NOW())",
-        )
-        .bind(oferta_id)
-        .bind(precio_venta.centavos)
-        .execute(&mut *tx)
-        .await
-        .map_err(crate::db::interno)?;
-        tx.commit().await.map_err(crate::db::interno)?;
-
-        self.encontrar_por_id(&oferta_id.to_string())
-            .await?
-            .ok_or_else(|| ApiError::dominio("OFERTA_FALLIDA", "No se pudo leer la oferta creada."))
     }
 
     /// Cambio del precio de reventa y/o de la participación empresarial;
