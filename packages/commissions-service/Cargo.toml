@@ -2,7 +2,7 @@
 name = "commissions-service"
 version = "1.0.9"
 edition = "2021"
-rust-version = "1.89"
+rust-version.workspace = true
 description = "Comisiones y pagos: calcula comisiones y mantiene el libro de pagos de vendedores"
 publish = false
 
@@ -11,7 +11,7 @@ name = "commissions-service"
 path = "src/main.rs"
 
 [dependencies]
-idempotencia-http = { path = "../idempotencia-http" }
+idempotencia-http = { version = "1.0.0", path = "../idempotencia-http" }
 async-trait = "0.1"
 axum = "0.8"
 hex = "0.4"

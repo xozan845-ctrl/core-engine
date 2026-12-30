@@ -2,7 +2,7 @@
 name = "idempotencia-http"
 version = "1.0.0"
 edition = "2021"
-rust-version = "1.89"
+rust-version.workspace = true
 description = "Middleware y contrato compartido de idempotencia HTTP (ADR-0033, R-DI-4)"
 publish = false
 

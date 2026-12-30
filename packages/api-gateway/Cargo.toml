@@ -2,7 +2,7 @@
 name = "api-gateway"
 version = "1.0.9"
 edition = "2021"
-rust-version = "1.89"
+rust-version.workspace = true
 description = "API Gateway: enrutado, autenticacion JWT, politicas y rate limit"
 publish = false
 

@@ -2,7 +2,7 @@
 name = "storage-service"
 version = "1.0.9"
 edition = "2021"
-rust-version = "1.94.1"
+rust-version.workspace = true
 description = "Almacenamiento de objetos por tenant (S3/MinIO) con URLs prefirmadas"
 publish = false
 
