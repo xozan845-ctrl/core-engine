@@ -161,7 +161,7 @@ pub fn multiplicar(centavos: i64, cantidad: i64) -> i64 {
 /// `Money.comision`: exige `0 <= tasa < 1` y redondea como `Math.round`.
 /// La tasa 0 es válida (venta directa sin comisión de plataforma).
 pub fn comision(centavos: i64, tasa: f64) -> Result<i64, ApiError> {
-    if !tasa.is_finite() || tasa < 0.0 || tasa >= 1.0 {
+    if !(0.0..1.0).contains(&tasa) {
         return Err(ApiError::dominio(
             "TASA_INVALIDA",
             format!("La tasa debe estar entre 0 y 1 (recibida: {tasa})."),
