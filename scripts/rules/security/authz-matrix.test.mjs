@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { defineSuite } from '../../engine/suite.mjs';
 import { repoRoot } from '../../engine/lib/paths.mjs';
@@ -25,7 +26,7 @@ const rutaCon = (ruta, fragmento) =>
 export default defineSuite({
   id: 'security-authz-matrix',
   area: 'security',
-  rules: ['R-GW-1', 'R-GW-3', 'R-DS-5'],
+  rules: ['R-GW-1', 'R-GW-3', 'R-DS-5', 'R-GW-9'],
   mode: 'repo',
   run: ({ test, assert }) => {
     test('R-GW-1: el gateway conserva el deny-by-default para /api/v2', () => {
@@ -82,6 +83,28 @@ export default defineSuite({
 
     test('R-GW-1: el gateway no enruta /internal', () => {
       assert.ok(!PROXY.includes('/internal'), 'el gateway no debe tener destinos /internal');
+    });
+
+    test('R-GW-9: las políticas se resuelven por especificidad y tienen contrato de roles', () => {
+      assert.ok(
+        POLITICAS.includes('fn especificidad(') && POLITICAS.includes('max_by_key'),
+        'encontrar_politica debe evaluar todas las coincidencias y elegir la más específica',
+      );
+      const matriz = join(repoRoot, 'packages/api-gateway/tests/matriz_roles.rs');
+      assert.ok(existsSync(matriz), 'falta packages/api-gateway/tests/matriz_roles.rs');
+      const contrato = readText(matriz);
+      assert.ok(
+        contrato.includes('ninguna_politica_explicita_es_inalcanzable') &&
+          contrato.includes('matriz_gateway_coincide_con_constantes_roles_de_servicios') &&
+          contrato.includes('ROLES_PRECIOS') &&
+          contrato.includes('ROLES_COMERCIO'),
+        'el contrato de roles debe detectar sombreado y comparar con las constantes ROLES_*',
+      );
+      const regla = readText(join(repoRoot, 'docs/rules/gateway/01-auth.md'));
+      assert.ok(
+        regla.includes('R-GW-9') && regla.includes('no autorización de negocio'),
+        'R-GW-9 debe documentar que el gateway es borde y no autorización de negocio',
+      );
     });
   },
 });
