@@ -84,7 +84,6 @@ export default defineSuite({
       for (const service of SERVICES) {
         const dir = join(packagesRoot, service);
         if (!existsSync(join(dir, 'Cargo.toml'))) problems.push(`${service}: falta Cargo.toml`);
-        if (!existsSync(join(dir, 'Cargo.lock'))) problems.push(`${service}: falta Cargo.lock`);
         if (!existsSync(join(dir, 'src', 'main.rs'))) problems.push(`${service}: falta src/main.rs`);
         for (const nodeArtifact of ['package.json', 'tsconfig.json', 'vitest.config.ts']) {
           if (existsSync(join(dir, nodeArtifact))) {

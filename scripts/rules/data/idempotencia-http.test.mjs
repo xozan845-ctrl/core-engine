@@ -147,7 +147,9 @@ export default defineSuite({
         if (!entrada) continue;
 
         const cargo = readText(join(dir, 'Cargo.toml'));
-        if (!/idempotencia-http\s*=\s*\{\s*path\s*=\s*"\.\.\/idempotencia-http"\s*\}/.test(cargo)) {
+        if (
+          !/idempotencia-http\s*=\s*\{[^}]*\bpath\s*=\s*"\.\.\/idempotencia-http"[^}]*\}/.test(cargo)
+        ) {
           problemas.push(`${servicio}: Cargo.toml no depende de ../idempotencia-http`);
         }
 

@@ -2,7 +2,7 @@
 name = "analytics-service"
 version = "1.0.9"
 edition = "2021"
-rust-version = "1.89"
+rust-version.workspace = true
 description = "Analitica de negocio, empresa y plataforma"
 publish = false
 

@@ -2,7 +2,7 @@
 name = "orders-service"
 version = "1.0.9"
 edition = "2021"
-rust-version = "1.89"
+rust-version.workspace = true
 description = "Pedidos: CQRS + Event Sourcing, carrito, contratos, suscripciones y salón"
 publish = false
 
@@ -11,7 +11,7 @@ name = "orders-service"
 path = "src/main.rs"
 
 [dependencies]
-idempotencia-http = { path = "../idempotencia-http" }
+idempotencia-http = { version = "1.0.0", path = "../idempotencia-http" }
 async-trait = "0.1"
 axum = "0.8"
 chrono = { version = "0.4", features = ["serde"] }
