@@ -1,0 +1,46 @@
+name: Supply Chain
+
+# Auditoría periódica de la cadena de suministro Rust (R-DS-7, R-CD-15).
+# CI ejecuta el mismo gate en cada PR/push; este workflow semanal detecta
+# advisories nuevos o excepciones vencidas aunque no haya cambios de código.
+on:
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: supply-chain-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  rust-audit:
+    name: Rust advisories (cargo audit + cargo deny)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: 📥 Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: 🟢 Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "20"
+      - name: 🦀 Rust toolchain fijada
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: "1.94.1"
+      - name: 🔍 Instalar cargo-audit
+        uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2
+        with:
+          tool: cargo-audit
+      - name: 🔍 Instalar cargo-deny
+        uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2
+        with:
+          tool: cargo-deny
+      - name: 🗓️ Validar política y caducidad de excepciones (R-CD-15)
+        run: npm run supply-chain:check
+      - name: 🧾 cargo audit sobre el Cargo.lock del workspace
+        run: npm run supply-chain:audit
+      - name: 🛡️ cargo deny (advisories, bans, sources)
+        run: npm run supply-chain:deny

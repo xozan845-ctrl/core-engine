@@ -20,10 +20,10 @@ jobs:
     name: Rules (docs/rules + commits)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "20"
       - name: Test governance engine against false greens
@@ -43,8 +43,8 @@ jobs:
     name: Security Gate (npm audit)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "20"
           cache: "npm"
@@ -55,13 +55,37 @@ jobs:
       - name: Security audit (Regla R-QA-6 — docs/rules/test/07-qa-gates.md)
         run: npm audit --audit-level=high
 
+  supply-chain:
+    name: Supply chain (cargo audit + cargo deny)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "20"
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: "1.94.1"
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2
+        with:
+          tool: cargo-audit
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2
+        with:
+          tool: cargo-deny
+      - name: Política de excepciones y caducidad (R-DS-7/R-CD-15)
+        run: npm run supply-chain:check
+      - name: cargo audit sobre el Cargo.lock del workspace
+        run: npm run supply-chain:audit
+      - name: cargo deny advisories/bans/sources
+        run: npm run supply-chain:deny
+
   lint:
     name: ESLint
     runs-on: ubuntu-24.04
     needs: security-gate
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "20"
           cache: "npm"
@@ -92,8 +116,8 @@ jobs:
       TZ: America/Managua
     needs: security-gate
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "20"
           cache: "npm"
@@ -148,8 +172,8 @@ jobs:
       TZ: America/Managua
     needs: security-gate
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "20"
           cache: "npm"
@@ -172,8 +196,8 @@ jobs:
     outputs:
       include: ${{ steps.set.outputs.include }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "20"
       - name: Emit Rust matrix from service manifests (R-AF-3)
@@ -206,33 +230,25 @@ jobs:
           --health-timeout 5s
           --health-retries 12
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
-          toolchain: stable
+          toolchain: "1.94.1"
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          workspaces: ${{ matrix.dir }}
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-audit
-      - uses: taiki-e/install-action@cargo-llvm-cov
-      - name: cargo audit (deuda aceptada; falla ante avisos nuevos)
-        working-directory: ${{ matrix.dir }}
-        run: |
-          IGNORES=$(grep -E '^(RUSTSEC|GHSA)-' "$GITHUB_WORKSPACE/scripts/config/cargo-audit-ignores.txt" | sed 's/^/--ignore /' | tr '\n' ' ')
-          cargo audit $IGNORES
+          workspaces: .
+      - uses: taiki-e/install-action@bb786a897a93f5d9f6227becacf6794e6aee7b95 # cargo-llvm-cov
       - name: rustfmt
         working-directory: ${{ matrix.dir }}
-        run: cargo fmt --check
+        run: cargo fmt --check -p ${{ matrix.service }}
       - name: clippy
         working-directory: ${{ matrix.dir }}
-        run: cargo clippy --locked --all-targets -- -D warnings
+        run: cargo clippy --locked --all-targets -p ${{ matrix.service }} -- -D warnings
       - name: tests + cobertura
         working-directory: ${{ matrix.dir }}
         run: >-
-          cargo llvm-cov --locked --ignore-filename-regex 'src/main\.rs'
+          cargo llvm-cov --locked -p ${{ matrix.service }} --ignore-filename-regex 'src/main\.rs'
           --fail-under-lines ${{ matrix.lines }} --fail-under-functions ${{ matrix.functions }}
       - name: Build Rust image (identity)
         if: matrix.service == 'identity-service'
@@ -247,10 +263,10 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.matrix.outputs.include) }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: docker/setup-buildx-action@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - name: Build image without push
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: packages/${{ matrix.service }}/Dockerfile
@@ -262,12 +278,12 @@ jobs:
   build:
     name: Build all services
     runs-on: ubuntu-24.04
-    needs: [rules-check, lint, integration-catalog, rls-integration, rust, docker-build]
+    needs: [rules-check, supply-chain, lint, integration-catalog, rls-integration, rust, docker-build]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "20"
           cache: "npm"
