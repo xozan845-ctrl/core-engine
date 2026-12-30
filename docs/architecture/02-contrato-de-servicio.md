@@ -176,7 +176,7 @@ La suite comprueba que:
 | PII | Sin PII en logs; cifrado en reposo para secretos | R-DS-2/R-OB-5 |
 | Entrada | Validación tipada + límites + mass assignment | R-DS-4 |
 | Rate limit | En el gateway, no en los servicios | R-DS-6 |
-| Dependencias | `cargo audit`/`npm audit` sin high/critical | R-DS-7/R-QA-6 |
+| Dependencias | `cargo audit`/`cargo deny` y `npm audit` sin high/critical; excepciones con caducidad | R-DS-7/R-CD-15/R-QA-6 |
 
 ## 7. Observabilidad y SLO
 
@@ -187,7 +187,7 @@ La suite comprueba que:
 
 ## 8. Entrega
 
-- Imagen inmutable, multi-stage, runtime no-root, sin toolchain (R-CD-14).
+- Imagen inmutable, multi-stage con bases por digest, runtime no-root, sin toolchain ni `apt-get upgrade` (R-CD-14/R-CD-15).
 - `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`,
   tests y cobertura por umbral en CI.
 - Un servicio nuevo entra en: manifiesto, compose del entorno, matriz de CI

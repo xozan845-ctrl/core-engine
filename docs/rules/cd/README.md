@@ -6,7 +6,8 @@ tocar producción y cómo se revierte un despliegue malo.
 
 **`R-CD-1..8`** vinieron de `ci/03-deploy.md` el 2026-10-01 al crearse esta área
 (mismas IDs, nunca se renumeran); **`R-CD-9..13`** son las reglas nuevas de
-entornos y Dockploy; **`R-CD-14`** es la higiene de la imagen de runtime.
+entornos y Dockploy; **`R-CD-14`** es la higiene de la imagen de runtime y
+**`R-CD-15`** la cadena de suministro reproducible.
 
 ## Archivos
 
@@ -15,6 +16,7 @@ entornos y Dockploy; **`R-CD-14`** es la higiene de la imagen de runtime.
 | `01-despliegue.md` | Release por tag, procedencia y CI verde, imágenes por digest, migraciones solo hacia adelante, aprobación de producción, secretos en la imagen, dry-run | `R-CD` (1–8) |
 | `02-entornos.md` | Etapas (desarrollo local + stage + producción), un proyecto Dockploy con environments, promoción y gate de producción, smoke post-despliegue, rollback | `R-CD` (9–13) |
 | `03-imagen.md` | Higiene de la imagen de runtime: usuario no-root y poda de devDependencies | `R-CD` (14) |
+| `04-cadena-suministro.md` | Workspace Rust único, imágenes y Actions fijadas por digest/SHA, advisories con caducidad y auditoría periódica | `R-CD` (15) |
 
 > El modelo de ramas que estos despliegues consumen vive en
 > [`../git/00-entornos.md`](../git/00-entornos.md) (`R-GE-*`): aquí se despliega
@@ -27,6 +29,7 @@ entornos y Dockploy; **`R-CD-14`** es la higiene de la imagen de runtime.
 | `R-CD-*` | 1–8 | `01-despliegue.md` | Artefactos de release (tag, digest, OCI, migraciones, secretos) |
 | `R-CD-*` | 9–13 | `02-entornos.md` | Entornos Dockploy, promoción, gate, smoke y rollback |
 | `R-CD-*` | 14 | `03-imagen.md` | Higiene de la imagen de runtime (usuario no-root, poda de devDependencies) |
+| `R-CD-*` | 15 | `04-cadena-suministro.md` | Cadena de suministro reproducible, lockfile único y excepciones con caducidad |
 
 ## Guía rápida del despliegue
 
