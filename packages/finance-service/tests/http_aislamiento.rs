@@ -297,11 +297,16 @@ async fn debe_aislar_libro_ventas_asientos_y_libro_mayor_entre_dos_tenants() {
 
     // Escritura de tenant A: el alta de asiento queda asociada a su empresa y
     // visible solo para A.
+    let mut headers_a_post = headers_a.clone();
+    headers_a_post.push((
+        "idempotency-key".to_string(),
+        "asiento-tenant-a-1".to_string(),
+    ));
     let (status, creado) = pedir(
         &router,
         "POST",
         "/api/v2/finanzas/asientos",
-        &headers_a,
+        &headers_a_post,
         Some(json!({
             "concepto": "Ajuste manual tenant A",
             "tipo": "MANUAL",

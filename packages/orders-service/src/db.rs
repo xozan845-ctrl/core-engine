@@ -24,6 +24,8 @@ pub struct Db {
     pool: sqlx::PgPool,
 }
 
+idempotencia_http::impl_proveedor_tx!(Db);
+
 impl Db {
     pub async fn conectar(url: &str) -> Result<Self, sqlx::Error> {
         let pool = PgPoolOptions::new()

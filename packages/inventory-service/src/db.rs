@@ -32,6 +32,8 @@ pub struct Db {
 /// (outbox) que exigen rol administrativo bajo RLS (ADR-0054).
 pub const CLAIMS_SERVICIO: &str = r#"{"rol":"super_admin"}"#;
 
+idempotencia_http::impl_proveedor_tx!(Db);
+
 impl Db {
     pub async fn conectar(url: &str) -> Result<Self, sqlx::Error> {
         let pool = PgPoolOptions::new()

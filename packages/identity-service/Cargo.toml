@@ -11,6 +11,7 @@ name = "identity-service"
 path = "src/main.rs"
 
 [dependencies]
+idempotencia-http = { path = "../idempotencia-http" }
 axum = "0.8"
 hex = "0.4"
 base64 = "0.23"
