@@ -29,7 +29,10 @@
     "baseline:guard": "node scripts/tools/baseline-guard.mjs",
     "swagger:export": "node scripts/cli.mjs swagger",
     "deploy:digest": "node scripts/tools/render-compose-digest.mjs",
-    "demo:verticals": "node scripts/tools/smoke-verticals.mjs"
+    "demo:verticals": "node scripts/tools/smoke-verticals.mjs",
+    "supply-chain:check": "node scripts/tools/cargo-audit-policy.mjs check",
+    "supply-chain:audit": "node scripts/tools/cargo-audit-policy.mjs check && node scripts/tools/cargo-audit-policy.mjs --print-ignores | xargs cargo audit --file Cargo.lock",
+    "supply-chain:deny": "node scripts/tools/cargo-audit-policy.mjs check && cargo deny --all-features check advisories bans sources"
   },
   "engines": {
     "node": ">=20"
