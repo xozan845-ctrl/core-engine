@@ -16925,6 +16925,11 @@
             }
           }
         },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "summary": "Aceptar un enlace de tienda con una cuenta existente",
         "tags": [
           "Personal"
