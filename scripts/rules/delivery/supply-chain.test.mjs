@@ -80,6 +80,20 @@ export default defineSuite({
         if (/\/repo\/packages\/[^/]+\/target\/release\//.test(contenido)) {
           problemas.push(`${archivo}: el binario del workspace vive en /repo/target/release/`);
         }
+        if (!archivo.endsWith('Dockerfile.template')) {
+          for (const linea of contenido.split(/\r?\n/)) {
+            const limpia = linea.trim();
+            if (!limpia.startsWith('COPY ')) continue;
+            const tokens = limpia.split(/\s+/).slice(1);
+            if (tokens.some((token) => token.startsWith('--from'))) continue;
+            if (tokens.length < 2) continue;
+            for (const origen of tokens.slice(0, -1)) {
+              if (!origen.includes('<') && !existsSync(join(repoRoot, origen))) {
+                problemas.push(`${archivo}: COPY con origen inexistente: ${origen}`);
+              }
+            }
+          }
+        }
       }
 
       if (digestsRust.size > 1) {
