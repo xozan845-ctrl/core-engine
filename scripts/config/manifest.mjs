@@ -18,6 +18,7 @@ export const requiredSuites = [
   { id: 'data-idempotencia-consumidores', file: 'rules/data/idempotencia-consumidores.test.mjs' },
   { id: 'data-idempotencia-http', file: 'rules/data/idempotencia-http.test.mjs' },
   { id: 'delivery-compose', file: 'rules/delivery/compose.test.mjs' },
+  { id: 'delivery-supply-chain', file: 'rules/delivery/supply-chain.test.mjs' },
   { id: 'services-monorepo', file: 'rules/microservices/structure.test.mjs' },
   {
     id: 'microservices-ci-contract',
