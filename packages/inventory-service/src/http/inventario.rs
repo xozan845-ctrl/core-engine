@@ -310,7 +310,8 @@ mod tests {
     async fn debe_validar_el_dto_antes_de_tocar_la_base() {
         let app = build_router(con_capacidades(&["inventario_stock", "inventario_lotes"]));
         let mut request = HttpRequest::post("/api/v2/admin/inventario/lotes")
-            .header("content-type", "application/json");
+            .header("content-type", "application/json")
+            .header("idempotency-key", "test-lote-1");
         for (clave, valor) in headers() {
             request = request.header(clave, valor);
         }

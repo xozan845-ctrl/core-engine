@@ -134,6 +134,11 @@ Stock, lotes, series, outbox e idempotencia comparten **una sola transacción**.
 Si el proceso muere antes del commit, no hay efecto parcial; si muere después,
 el reintento ve `event_id` en `eventos_procesados` y no duplica.
 
+En HTTP, el middleware compartido `packages/idempotencia-http` exige
+`Idempotency-Key` (8–255) en los `POST` de stock (lotes, consumo,
+transferencias y movimientos) y la acepta opcional en el resto de mutaciones
+públicas, persistiendo en `inventory.idempotencia_http` (ADR-0033, R-DI-4).
+
 ---
 
 ## 5. API pública

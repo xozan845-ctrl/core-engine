@@ -9,6 +9,7 @@ WORKDIR /repo
 # Cargo.lock se copia para que `--locked` sea reproducible; la toolchain de la
 # imagen debe soportar el `rust-version` de todas las dependencias.
 COPY packages/<servicio>/Cargo.toml packages/<servicio>/Cargo.lock ./packages/<servicio>/
+COPY packages/idempotencia-http ./packages/idempotencia-http
 COPY docs/openapi/<servicio> ./docs/openapi/<servicio>
 
 # Cachea las dependencias con un binario vacío antes de copiar el código real.
