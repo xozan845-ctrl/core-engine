@@ -137,7 +137,9 @@ manifiesto (`dependencies.sync`).
   sin stacktrace (R-GW-6).
 - Montos en centavos enteros; serialización explícita (R-DI-1, ADR-01).
 - Fechas ISO 8601 UTC con `Z`.
-- `Idempotency-Key` obligatorio en mutaciones críticas (R-DI-4, ADR-0033).
+- `Idempotency-Key` obligatoria en `POST` de dinero, stock y liquidaciones y
+  opcional en el resto de mutaciones públicas (R-DI-4, ADR-0033); middleware y
+  contrato compartidos en `packages/idempotencia-http`.
 
 OpenAPI es la fuente del contrato público; `swagger:export` se versiona y CI
 falla si hay diff (R-DO-6/R-C-7).
