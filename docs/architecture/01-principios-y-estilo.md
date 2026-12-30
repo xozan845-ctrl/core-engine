@@ -207,7 +207,11 @@ La matriz generada está en [`matriz-eventos.md`](./matriz-eventos.md).
 ## 6. Seguridad
 
 - **Borde**: TLS terminado fuera; gateway valida JWT HS256, limpia cabeceras
-  internas y aplica políticas por ruta/rol (R-GW-1..3, ADR-0005).
+  internas y aplica políticas por ruta/rol evaluadas por especificidad
+  (R-GW-1..3/R-GW-9, ADR-0005/ADR-0078). El gateway es borde, no autorización
+  de negocio: permisos, capacidades, pertenencia y RLS se validan en cada
+  microservicio; su tabla de roles mantiene contrato con `ROLES_*` por test de
+  integración.
 - **Identidad**: `identity` es la autoridad de tenants, roles, capacidades y API
   keys; los servicios confían en `x-user-*` sólo desde la red interna.
 - **Rutas internas**: `x-internal-key` obligatorio (R-DS-5).
