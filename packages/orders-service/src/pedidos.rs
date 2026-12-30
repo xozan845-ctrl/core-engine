@@ -58,10 +58,22 @@ impl Pedidos {
             if let (Some(tenant), Some(negocio)) =
                 (usuario.tenant_id.as_deref(), usuario.negocio_id.as_deref())
             {
+                // El personal de tienda (cajero, supervisor, etc.) queda acotado
+                // a la tienda activa de su sesión; el empresario conserva la
+                // visión de toda la empresa/negocio.
+                let tienda = if usuario.rol == "empresario" {
+                    None
+                } else {
+                    usuario.tienda_id.as_deref()
+                };
                 let items: Vec<ItemOrden> = orden
                     .items
                     .iter()
-                    .filter(|i| i.empresa_id == tenant && i.negocio_id.as_deref() == Some(negocio))
+                    .filter(|i| {
+                        i.empresa_id == tenant
+                            && i.negocio_id.as_deref() == Some(negocio)
+                            && tienda.is_none_or(|t| i.tienda_id == t)
+                    })
                     .cloned()
                     .collect();
                 if !items.is_empty() {
@@ -345,6 +357,46 @@ mod tests {
                 .codigo,
             "ACCESO_DENEGADO"
         );
+    }
+
+    #[test]
+    fn debe_acotar_el_detalle_del_personal_a_su_tienda_activa() {
+        let pedidos = Pedidos {
+            tasa_comision: 0.12,
+        };
+        let mut orden = orden();
+        orden.items[0].negocio_id = Some("n-1".into());
+        orden.items[0].tienda_id = "t-1".into();
+        orden.items[1].negocio_id = Some("n-1".into());
+        orden.items[1].tienda_id = "t-2".into();
+        orden.items[1].empresa_id = "e-1".into();
+        let usuario = UsuarioContexto {
+            user_id: "u-cajero".into(),
+            rol: "operativo".into(),
+            tenant_id: Some("e-1".into()),
+            negocio_id: Some("n-1".into()),
+            tienda_id: Some("t-2".into()),
+            ..Default::default()
+        };
+        let recortada = pedidos
+            .detalle_para(orden.clone(), &usuario)
+            .expect("acceso a su tienda");
+        assert_eq!(recortada.items.len(), 1);
+        assert_eq!(recortada.items[0].tienda_id, "t-2");
+
+        let mut sin_tienda = usuario.clone();
+        sin_tienda.tienda_id = None;
+        let completa = pedidos
+            .detalle_para(orden.clone(), &sin_tienda)
+            .expect("personal sin tienda ve el negocio");
+        assert_eq!(completa.items.len(), 2);
+
+        let mut tienda_ajena = usuario.clone();
+        tienda_ajena.tienda_id = Some("t-3".into());
+        let error = pedidos
+            .detalle_para(orden, &tienda_ajena)
+            .expect_err("tienda ajena");
+        assert_eq!(error.codigo, "ACCESO_DENEGADO");
     }
 
     #[test]
