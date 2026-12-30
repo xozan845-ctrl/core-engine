@@ -175,9 +175,9 @@ impl Checkout {
         // cubre ya. Así logistics no necesita duplicar el evento al consumir
         // `order.status.updated`.
         let devolucion_automatica = estado_nuevo == "devuelta"
-            && !evento_adicional
+            && evento_adicional
                 .as_ref()
-                .is_some_and(|(tipo, _)| *tipo == DEVOLUCION_SOLICITADA);
+                .is_none_or(|(tipo, _)| *tipo != DEVOLUCION_SOLICITADA);
         if devolucion_automatica {
             let devolucion = json!({
                 "event_id": Uuid::new_v4().to_string(),
