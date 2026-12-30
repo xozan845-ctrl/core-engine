@@ -21,7 +21,7 @@ COPY packages/orders-service/Cargo.toml packages/orders-service/Cargo.toml
 COPY packages/pricing-service/Cargo.toml packages/pricing-service/Cargo.toml
 COPY packages/storage-service/Cargo.toml packages/storage-service/Cargo.toml
 COPY packages/stores-service/Cargo.toml packages/stores-service/Cargo.toml
-COPY docs/openapi/api-gateway ./docs/openapi/api-gateway
+COPY docs/api ./docs/api
 
 # Cachea las dependencias del workspace con un binario vacío antes de copiar el código real.
 RUN mkdir -p packages/api-gateway/src \
