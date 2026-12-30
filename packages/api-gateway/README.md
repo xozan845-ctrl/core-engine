@@ -11,10 +11,11 @@ reescritura y sus invariantes están en
 [ADR-0015](../../docs/adr/0015-api-gateway-en-rust.md); las reglas de borde en
 [`docs/rules/gateway/`](../../docs/rules/gateway/).
 
-> **Regla mental:** el gateway **autentica, autoriza por rol y enruta**. No
-> conoce reglas de negocio, no consulta la base de datos y no aplica gating de
-> capacidades: eso vive en cada microservicio (`CapabilityGuard`) y en
-> `identity-service`.
+> **Regla mental:** el gateway **autentica, filtra por rol en el borde y
+> enruta**. Es una primera barrera perimetral, **no** la autorización de
+> negocio: no conoce reglas de negocio, no consulta la base de datos y no aplica
+> gating de permisos/capacidades ni pertenencia; eso vive en cada microservicio
+> (`CapabilityGuard`, guards de rol finos, RLS) y en `identity-service`.
 
 ---
 
@@ -286,8 +287,14 @@ Cualquier otra ruta fuera de `/api/v2/` responde `404 NO_ENCONTRADO`.
 
 ## 6. Políticas destacadas (resumen funcional)
 
-La tabla completa vive en `src/policy.rs` y se evalúa en orden. Las familias
-más relevantes:
+La tabla completa vive en `src/policy.rs` y se evalúa **por especificidad**:
+cuando varias políticas coinciden con ruta+método gana la de mayor cantidad de
+literal de ruta (el orden solo desempata), nunca la primera coincidencia. Así
+una regla específica no queda sombreada por una general. La prueba
+`tests/matriz_roles.rs` detecta políticas inalcanzables, contrasta la matriz de
+roles del gateway con las constantes `ROLES_*` de los servicios y documenta las
+excepciones delegadas (permisos/capacidades que valida el microservicio). Las
+familias más relevantes:
 
 | Recurso | Roles |
 |---|---|
@@ -299,12 +306,12 @@ más relevantes:
 | `GET/POST /packs*` | `super_admin`, `admin` (GET también `empresario`) |
 | `PATCH /empresas/:id/{perfil,tipo,slug,vendedores}` | `empresario` (+admin donde aplica) |
 | `GET/PATCH /empresas/:id/negocios/:n/capacidades` | Todos los roles globales (autorización fina en `identity`) |
-| `* /catalog/items*`, precios, inventario | `super_admin`, `admin`, `empresario` |
+| `* /catalog/items*`, precios, inventario | `super_admin`, `platform_admin`, `empresario` (base; el personal operativo con permisos `catalogo.*` llega al servicio, que valida el permiso; subrutas de precio/escalas/tarifas/cotización exigen la base) |
 | `POST /orders`, `GET /orders`, carrito, cotización aceptar/rechazar | `comprador` |
 | `GET /orders/{admin/todas,empresa,…}` | `admin`/`empresario` según ruta |
 | `PATCH /orders/:id/estado` | `super_admin`, `empresario`, `admin`, `logistica` |
 | `* /finanzas/*` | `super_admin`, `admin` |
-| `* /comercio/*` | `super_admin`, `admin`, `empresario`, `vendedor` |
+| `* /comercio/*` | `super_admin`, `platform_admin`, `empresario`, `vendedor` (`ROLES_COMERCIO` de finance) |
 | `* /field/*` | Roles operativos y de administración |
 | `GET /inteligencia/*` | `super_admin`, `admin` (variantes `/me` para `vendedor`) |
 | `* /api-keys` | `super_admin`, `admin`, `empresario` |
@@ -547,7 +554,11 @@ Cobertura de los casos de borde:
 - `config`: defaults de desarrollo, `JWT_SECRET` obligatorio en producción,
   normalización de URLs/CORS.
 - `policy`: rutas públicas, deny-by-default, independencia por método, roles
-  de negocios/capacidades/media.
+  de negocios/capacidades/media y selección por especificidad.
+- `tests/matriz_roles.rs`: contrato de roles gateway ↔ `ROLES_*` de los
+  servicios, constantes compartidas sin deriva, excepciones delegadas
+  documentadas, reglas específicas no sombreadas y cero políticas explícitas
+  inalcanzables.
 - `auth`: aceptación y propagación de claims, rechazo de refresh y de rol
   insuficiente, verificación por `kid` y rechazo de claves desconocidas.
 - `jwt_keys`: resolución de clave activa, mapa `{kid: secreto}` y modo heredado
