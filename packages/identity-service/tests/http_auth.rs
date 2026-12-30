@@ -179,6 +179,7 @@ async fn preparar() -> Option<Contexto> {
         email.clone(),
         Arc::new(Stores::nueva("http://127.0.0.1:9", None, 1000)),
         "http://app.test".to_string(),
+        "secreto-de-prueba".to_string(),
     ));
     let extensiones = Arc::new(Extensiones::nueva(Arc::clone(&db)));
     let partes = Arc::new(Partes::nueva(Arc::clone(&db)));
@@ -3751,6 +3752,7 @@ async fn debe_aceptar_invitacion_con_cuenta_existente() {
         .await;
         assert_eq!(status, StatusCode::CREATED);
         assert_eq!(sesion["data"]["usuario"]["tenant_id"], empresa_id);
+        assert_eq!(sesion["data"]["usuario"]["rol"], "operativo");
         assert_eq!(sesion["data"]["usuario"]["rol_empresa_id"], rol_id);
         assert!(sesion["data"]["access_token"].is_string());
         let permisos = sesion["data"]["usuario"]["permisos"]
@@ -7014,6 +7016,476 @@ async fn debe_crear_empresa_logistica_independiente_como_vendedor() {
             sesion["data"]["usuario"]["logistics_company_id"],
             empresa_id
         );
+    })
+    .await
+}
+
+#[tokio::test]
+async fn debe_gestionar_invitaciones_tienda_y_reenviar_personal() {
+    __core_engine_en_contexto(async {
+        let Some(ctx) = preparar().await else {
+            return;
+        };
+        let empresario = ctx
+            .usuarios
+            .crear(CrearUsuario {
+                nombre: "Empresario".into(),
+                correo: correo(),
+                contrasena: "ClaveSegura2026!".into(),
+                rol: "empresario".into(),
+                tenant_id: None,
+                personal_id: None,
+            })
+            .await
+            .expect("empresario");
+        let actor = autorizacion(&empresario.id, "empresario");
+        let slug = format!("empresa-tienda-{}", &Uuid::new_v4().simple().to_string()[..8]);
+        let (status, creada) = enviar(
+            &ctx.app,
+            "POST",
+            "/api/v2/empresas",
+            json!({
+                "nombre": "Empresa tienda",
+                "slug": slug,
+                "vertical_id": "retail",
+                "pack_codigo": "pack_retail"
+            }),
+            &headers(&actor),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        let empresa_id = creada["data"]["id"].as_str().expect("empresa").to_string();
+        let mut actor_pares = actor.clone();
+        actor_pares.push(("x-tenant", empresa_id.clone()));
+        let actor_headers = headers(&actor_pares);
+
+        let (status, negocios) = enviar(
+            &ctx.app,
+            "GET",
+            &format!("/api/v2/empresas/{empresa_id}/negocios"),
+            Value::Null,
+            &actor_headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let negocio_id = negocios["data"][0]["id"]
+            .as_str()
+            .expect("negocio principal")
+            .to_string();
+
+        // El alta de empresa siembra el rol base vendedor con permisos de tienda.
+        let (status, roles) = enviar(
+            &ctx.app,
+            "GET",
+            &format!("/api/v2/empresas/{empresa_id}/roles"),
+            Value::Null,
+            &actor_headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let rol_vendedor = roles["data"]
+            .as_array()
+            .expect("roles")
+            .iter()
+            .find(|rol| rol["codigo"] == "vendedor")
+            .expect("rol base vendedor");
+        assert!(rol_vendedor["permisos"]["acciones"]
+            .as_array()
+            .expect("permisos vendedor")
+            .iter()
+            .any(|accion| accion == "tiendas.gestionar"));
+        let rol_vendedor_id = rol_vendedor["id"].as_str().expect("rol vendedor id");
+        let (status, protegido) = enviar(
+            &ctx.app,
+            "PATCH",
+            &format!("/api/v2/empresas/{empresa_id}/roles/{rol_vendedor_id}"),
+            json!({ "activo": false }),
+            &actor_headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(protegido["codigo"], "ROL_PROTEGIDO");
+
+        // Enlace compartible para crear tienda.
+        let (status, enlace) = enviar(
+            &ctx.app,
+            "POST",
+            &format!("/api/v2/empresas/{empresa_id}/invitaciones/tienda"),
+            json!({ "negocio_id": negocio_id }),
+            &actor_headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{enlace}");
+        let invitacion_tienda_id = enlace["data"]["id"]
+            .as_str()
+            .expect("id enlace tienda")
+            .to_string();
+        let url_tienda = enlace["data"]["url_invitacion"]
+            .as_str()
+            .expect("url tienda")
+            .to_string();
+        assert!(url_tienda.contains("/crear-tienda/"));
+        let token_tienda = url_tienda
+            .rsplit('/')
+            .next()
+            .expect("token tienda")
+            .to_string();
+
+        let (status, listado) = enviar(
+            &ctx.app,
+            "GET",
+            &format!(
+                "/api/v2/empresas/{empresa_id}/invitaciones/tienda?negocio_id={negocio_id}"
+            ),
+            Value::Null,
+            &actor_headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(listado["data"].as_array().expect("lista").len(), 1);
+        assert_eq!(listado["data"][0]["url_invitacion"], url_tienda);
+
+        let (status, publica) = enviar(
+            &ctx.app,
+            "GET",
+            &format!("/api/v2/incorporaciones/tienda/{token_tienda}"),
+            Value::Null,
+            &[],
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(publica["data"]["valida"], true);
+        assert_eq!(publica["data"]["empresa_nombre"], "Empresa tienda");
+
+        let correo_nuevo = correo();
+        let (status, sesion) = enviar(
+            &ctx.app,
+            "POST",
+            &format!("/api/v2/incorporaciones/tienda/{token_tienda}/aceptar"),
+            json!({
+                "correo": correo_nuevo,
+                "nombre": "Vendedor Nuevo",
+                "contrasena": "ClaveSegura2026!"
+            }),
+            &[],
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{sesion}");
+        assert_eq!(sesion["data"]["usuario"]["rol"], "vendedor");
+        assert_eq!(sesion["data"]["usuario"]["tenant_id"], empresa_id);
+        assert_eq!(sesion["data"]["usuario"]["negocio_id"], negocio_id);
+        assert!(sesion["data"]["usuario"]["rol_empresa_id"].is_string());
+        assert!(sesion["data"]["usuario"]["permisos"]
+            .as_array()
+            .is_some_and(|permisos| permisos.iter().any(|p| p == "tiendas.gestionar")));
+        assert!(sesion["data"]["usuario"]["tienda_id"].is_null());
+
+        // El mismo enlace es reutilizable para otra persona y el mismo correo
+        // no puede duplicarse.
+        let (status, duplicado) = enviar(
+            &ctx.app,
+            "POST",
+            &format!("/api/v2/incorporaciones/tienda/{token_tienda}/aceptar"),
+            json!({
+                "correo": correo_nuevo,
+                "nombre": "Vendedor Nuevo",
+                "contrasena": "ClaveSegura2026!"
+            }),
+            &[],
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(duplicado["codigo"], "CORREO_YA_REGISTRADO");
+
+        let (status, _) = enviar(
+            &ctx.app,
+            "POST",
+            &format!("/api/v2/incorporaciones/tienda/{token_tienda}/aceptar"),
+            json!({
+                "correo": correo(),
+                "nombre": "Vendedor Dos",
+                "contrasena": "ClaveSegura2026!"
+            }),
+            &[],
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+
+        let (status, _) = enviar(
+            &ctx.app,
+            "POST",
+            &format!(
+                "/api/v2/empresas/{empresa_id}/invitaciones/tienda/{invitacion_tienda_id}/revocar"
+            ),
+            Value::Null,
+            &actor_headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, revocada) = enviar(
+            &ctx.app,
+            "GET",
+            &format!("/api/v2/incorporaciones/tienda/{token_tienda}"),
+            Value::Null,
+            &[],
+        )
+        .await;
+        assert_eq!(status, StatusCode::GONE);
+        assert_eq!(revocada["codigo"], "INVITACION_NO_VALIDA");
+
+        // Invitación personal: canal persistido, reenvío y aceptar-existente.
+        let (status, rol) = enviar(
+            &ctx.app,
+            "POST",
+            &format!("/api/v2/empresas/{empresa_id}/roles"),
+            json!({
+                "codigo": "operador_tienda",
+                "nombre": "Operador de tienda",
+                "permisos": {"acciones": ["catalogo.leer", "ordenes.leer"]},
+                "negocio_id": negocio_id
+            }),
+            &actor_headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        let rol_id = rol["data"]["id"].as_str().expect("rol").to_string();
+
+        let existente = ctx
+            .usuarios
+            .crear(CrearUsuario {
+                nombre: "Cuenta Existente".into(),
+                correo: correo(),
+                contrasena: "ClaveSegura2026!".into(),
+                rol: "comprador".into(),
+                tenant_id: None,
+                personal_id: None,
+            })
+            .await
+            .expect("usuario existente");
+        let (status, invitacion) = enviar(
+            &ctx.app,
+            "POST",
+            &format!("/api/v2/empresas/{empresa_id}/invitaciones/personal"),
+            json!({
+                "correo": existente.correo,
+                "rol_empresa_id": rol_id,
+                "negocio_id": negocio_id,
+                "canal": "whatsapp",
+                "whatsapp_phone": "50588881234"
+            }),
+            &actor_headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{invitacion}");
+        assert_eq!(invitacion["data"]["canal"], "whatsapp");
+        assert_eq!(invitacion["data"]["whatsapp_phone"], "50588881234");
+        let invitacion_personal_id = invitacion["data"]["id"]
+            .as_str()
+            .expect("id invitacion personal")
+            .to_string();
+        let (status, listado_personal) = enviar(
+            &ctx.app,
+            "GET",
+            &format!("/api/v2/empresas/{empresa_id}/invitaciones/personal"),
+            Value::Null,
+            &actor_headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(listado_personal["data"]
+            .as_array()
+            .expect("lista personal")
+            .iter()
+            .any(|item| item["id"] == invitacion_personal_id
+                && item["canal"] == "whatsapp"
+                && item["whatsapp_phone"] == "50588881234"));
+
+        let (status, reenviada) = enviar(
+            &ctx.app,
+            "POST",
+            &format!(
+                "/api/v2/empresas/{empresa_id}/invitaciones/personal/{invitacion_personal_id}/reenviar"
+            ),
+            Value::Null,
+            &actor_headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{reenviada}");
+        assert_eq!(reenviada["data"]["canal"], "whatsapp");
+        assert_eq!(reenviada["data"]["whatsapp_phone"], "50588881234");
+        let token_personal = reenviada["data"]["url_invitacion"]
+            .as_str()
+            .expect("url personal reenviada")
+            .rsplit('/')
+            .next()
+            .expect("token personal")
+            .to_string();
+
+        let (status, otra_invitacion) = enviar(
+            &ctx.app,
+            "POST",
+            &format!("/api/v2/empresas/{empresa_id}/invitaciones/personal"),
+            json!({
+                "correo": correo(),
+                "rol_empresa_id": rol_id,
+                "negocio_id": negocio_id,
+                "canal": "email"
+            }),
+            &actor_headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{otra_invitacion}");
+        let otro_token = otra_invitacion["data"]["url_invitacion"]
+            .as_str()
+            .expect("url otra invitacion")
+            .rsplit('/')
+            .next()
+            .expect("token otra invitacion")
+            .to_string();
+        let (status, corta) = enviar(
+            &ctx.app,
+            "POST",
+            &format!("/api/v2/incorporaciones/{otro_token}/aceptar"),
+            json!({ "nombre": "Persona Nueva", "contrasena": "Corta1!" }),
+            &[],
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(corta["codigo"], "VALIDACION");
+        let (status, debil) = enviar(
+            &ctx.app,
+            "POST",
+            &format!("/api/v2/incorporaciones/{otro_token}/aceptar"),
+            json!({ "nombre": "Persona Nueva", "contrasena": "aaaaaaaaaaaa" }),
+            &[],
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(debil["codigo"], "CONTRASENA_DEBIL");
+
+        let existente_headers = [
+            ("x-user-id", existente.id.clone()),
+            ("x-user-rol", "comprador".to_string()),
+            ("x-user-email", existente.correo.clone()),
+        ];
+        let (status, sesion_existente) = enviar(
+            &ctx.app,
+            "POST",
+            &format!("/api/v2/incorporaciones/{token_personal}/aceptar-existente"),
+            Value::Null,
+            &headers(&existente_headers),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{sesion_existente}");
+        assert_eq!(sesion_existente["data"]["usuario"]["tenant_id"], empresa_id);
+        assert_eq!(
+            sesion_existente["data"]["usuario"]["rol_empresa_id"],
+            rol_id
+        );
+
+        // El token anterior al reenvío ya no es válido.
+        let (status, anterior) = enviar(
+            &ctx.app,
+            "GET",
+            &format!("/api/v2/incorporaciones/{}", {
+                invitacion["data"]["url_invitacion"]
+                    .as_str()
+                    .expect("url original")
+                    .rsplit('/')
+                    .next()
+                    .expect("token original")
+            }),
+            Value::Null,
+            &[],
+        )
+        .await;
+        assert_eq!(status, StatusCode::GONE);
+        assert_eq!(anterior["codigo"], "INVITACION_NO_VALIDA");
+
+        // Enlace de tienda aceptado por una cuenta existente: asigna el rol
+        // base de vendedor en la empresa y el negocio del enlace.
+        let existente_tienda = ctx
+            .usuarios
+            .crear(CrearUsuario {
+                nombre: "Cuenta Tienda".into(),
+                correo: correo(),
+                contrasena: "ClaveSegura2026!".into(),
+                rol: "comprador".into(),
+                tenant_id: None,
+                personal_id: None,
+            })
+            .await
+            .expect("usuario existente tienda");
+        let (status, enlace_existente) = enviar(
+            &ctx.app,
+            "POST",
+            &format!("/api/v2/empresas/{empresa_id}/invitaciones/tienda"),
+            json!({ "negocio_id": negocio_id }),
+            &actor_headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{enlace_existente}");
+        let token_existente = enlace_existente["data"]["url_invitacion"]
+            .as_str()
+            .expect("url enlace existente")
+            .rsplit('/')
+            .next()
+            .expect("token enlace existente")
+            .to_string();
+        let headers_existente = [
+            ("x-user-id", existente_tienda.id.clone()),
+            ("x-user-rol", "comprador".to_string()),
+            ("x-user-email", existente_tienda.correo.clone()),
+        ];
+        let (status, sesion_tienda) = enviar(
+            &ctx.app,
+            "POST",
+            &format!("/api/v2/incorporaciones/tienda/{token_existente}/aceptar-existente"),
+            Value::Null,
+            &headers(&headers_existente),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{sesion_tienda}");
+        assert_eq!(sesion_tienda["data"]["usuario"]["rol"], "vendedor");
+        assert_eq!(sesion_tienda["data"]["usuario"]["tenant_id"], empresa_id);
+        assert_eq!(sesion_tienda["data"]["usuario"]["negocio_id"], negocio_id);
+        assert!(sesion_tienda["data"]["usuario"]["rol_empresa_id"].is_string());
+        assert!(sesion_tienda["data"]["usuario"]["permisos"]
+            .as_array()
+            .is_some_and(|permisos| permisos.iter().any(|p| p == "tiendas.gestionar")));
+
+        // Regenerar el enlace revoca el anterior y deja un único activo.
+        let (status, ultimo_enlace) = enviar(
+            &ctx.app,
+            "POST",
+            &format!("/api/v2/empresas/{empresa_id}/invitaciones/tienda"),
+            json!({ "negocio_id": negocio_id }),
+            &actor_headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{ultimo_enlace}");
+        let (status, anterior) = enviar(
+            &ctx.app,
+            "GET",
+            &format!("/api/v2/incorporaciones/tienda/{token_existente}"),
+            Value::Null,
+            &[],
+        )
+        .await;
+        assert_eq!(status, StatusCode::GONE);
+        assert_eq!(anterior["codigo"], "INVITACION_NO_VALIDA");
+        let (status, vigentes) = enviar(
+            &ctx.app,
+            "GET",
+            &format!("/api/v2/empresas/{empresa_id}/invitaciones/tienda?negocio_id={negocio_id}"),
+            Value::Null,
+            &actor_headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let vigentes = vigentes["data"].as_array().expect("enlaces vigentes");
+        assert_eq!(vigentes.len(), 1);
+        assert_eq!(vigentes[0]["id"], ultimo_enlace["data"]["id"]);
     })
     .await
 }

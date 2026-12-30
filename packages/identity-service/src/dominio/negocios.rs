@@ -427,7 +427,7 @@ impl Negocios {
         let fila = match negocio_id {
             Some(id) => sqlx::query(
                 "SELECT id FROM identity.negocios
-                  WHERE id = $1::uuid AND empresa_id = $2::uuid",
+                  WHERE id = $1::uuid AND empresa_id = $2::uuid AND estado = 'activo'",
             )
             .bind(id)
             .bind(empresa_id)
@@ -436,7 +436,7 @@ impl Negocios {
             .map_err(interno)?,
             None => sqlx::query(
                 "SELECT id FROM identity.negocios
-                  WHERE empresa_id = $1::uuid AND es_predeterminado
+                  WHERE empresa_id = $1::uuid AND es_predeterminado AND estado = 'activo'
                   LIMIT 1",
             )
             .bind(empresa_id)

@@ -10,6 +10,7 @@ use crate::auth::{
 };
 use crate::crypto::CifradoSecreto;
 use crate::db::{iso_ms, Db};
+use crate::dominio::personal::PERMISOS_VENDEDOR;
 use crate::errors::ApiError;
 use crate::storage::Storage;
 use axum::http::StatusCode;
@@ -1037,14 +1038,28 @@ impl Usuarios {
         .await
         .map_err(interno)?;
         let id: uuid::Uuid = fila.try_get("id").map_err(interno)?;
+        let permisos = json!({ "version": 1, "acciones": PERMISOS_VENDEDOR });
         sqlx::query(
             "INSERT INTO identity.roles_empresa
                (empresa_id, codigo, nombre, permisos, creado_por)
-             VALUES ($1::uuid, 'vendedor', 'Vendedor', '{}'::jsonb, $2::uuid)
+             VALUES ($1::uuid, 'vendedor', 'Vendedor', $2::jsonb, $3::uuid)
              ON CONFLICT DO NOTHING",
         )
         .bind(&datos.empresa_id)
+        .bind(&permisos)
         .bind(id.to_string())
+        .execute(&mut *tx)
+        .await
+        .map_err(interno)?;
+        sqlx::query(
+            "UPDATE identity.roles_empresa
+                SET permisos = $2::jsonb, actualizado_en = NOW()
+              WHERE empresa_id = $1::uuid AND codigo = 'vendedor'
+                AND negocio_id IS NULL
+                AND COALESCE(jsonb_array_length(permisos->'acciones'), 0) = 0",
+        )
+        .bind(&datos.empresa_id)
+        .bind(&permisos)
         .execute(&mut *tx)
         .await
         .map_err(interno)?;
@@ -1053,7 +1068,8 @@ impl Usuarios {
                (empresa_id, usuario_id, rol_empresa_id, estado, creado_por)
              SELECT $1::uuid, $2::uuid, r.id, 'activa', $2::uuid
                FROM identity.roles_empresa r
-              WHERE r.empresa_id = $1::uuid AND r.codigo = 'vendedor'",
+              WHERE r.empresa_id = $1::uuid AND r.codigo = 'vendedor'
+                AND r.negocio_id IS NULL",
         )
         .bind(&datos.empresa_id)
         .bind(id.to_string())

@@ -13,6 +13,8 @@ pub struct Tienda {
     pub nombre: String,
     pub empresa_id: String,
     #[serde(default)]
+    pub negocio_id: Option<String>,
+    #[serde(default)]
     pub vendedor_id: Option<String>,
 }
 
@@ -103,10 +105,11 @@ mod tests {
     #[test]
     fn debe_deserializar_una_tienda_externa() {
         let tienda: Tienda = serde_json::from_str(
-            r#"{"id":"t-1","nombre":"Tienda","empresa_id":"e-1","vendedor_id":null}"#,
+            r#"{"id":"t-1","nombre":"Tienda","empresa_id":"e-1","negocio_id":"n-1","vendedor_id":null}"#,
         )
         .expect("tienda");
         assert_eq!(tienda.nombre, "Tienda");
+        assert_eq!(tienda.negocio_id.as_deref(), Some("n-1"));
         assert!(tienda.vendedor_id.is_none());
     }
 }

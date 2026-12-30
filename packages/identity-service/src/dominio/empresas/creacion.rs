@@ -2,6 +2,7 @@ use super::comunes::*;
 use super::packs::resolver_pack;
 use super::prelude::*;
 use super::*;
+use crate::dominio::personal::PERMISOS_VENDEDOR;
 use crate::dominio::verticales::validar_vertical_soportada;
 
 impl Empresas {
@@ -228,6 +229,18 @@ impl Empresas {
             )
             .bind(&empresa_id)
             .bind(&input.usuario_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(interno)?;
+            sqlx::query(
+                "INSERT INTO identity.roles_empresa
+                   (empresa_id, codigo, nombre, permisos, creado_por)
+                 VALUES ($1::uuid, 'vendedor', 'Vendedor', $3::jsonb, $2::uuid)
+                 ON CONFLICT DO NOTHING",
+            )
+            .bind(&empresa_id)
+            .bind(&input.usuario_id)
+            .bind(json!({ "version": 1, "acciones": PERMISOS_VENDEDOR }))
             .execute(&mut *tx)
             .await
             .map_err(interno)?;
