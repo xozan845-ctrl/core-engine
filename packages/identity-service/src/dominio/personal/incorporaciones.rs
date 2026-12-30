@@ -1,6 +1,7 @@
 use super::comunes::*;
 use super::prelude::*;
 use super::*;
+use crate::auth::validar_contrasena;
 
 impl Personal {
     pub async fn aceptar_invitacion(
@@ -15,17 +16,12 @@ impl Personal {
                 "El nombre debe tener entre 2 y 120 caracteres.",
             ));
         }
-        if datos.contrasena.chars().count() < 8 {
-            return Err(ApiError::dominio(
-                "CONTRASENA_DEBIL",
-                "La contraseña debe tener al menos 8 caracteres.",
-            ));
-        }
         let nombre_usuario = nombre.to_string();
-        let hash = hash_contrasena(&datos.contrasena)?;
         let mut tx = self.db.transaccion().await.map_err(interno)?;
         let invitacion = self.buscar_vigente(&mut tx, token, true).await?;
         let correo = texto(&invitacion, "correo");
+        validar_contrasena(&datos.contrasena, &correo, nombre)?;
+        let hash = hash_contrasena(&datos.contrasena)?;
         let existente =
             sqlx::query("SELECT 1 FROM identity.usuarios WHERE LOWER(correo) = LOWER($1)")
                 .bind(&correo)
@@ -81,7 +77,7 @@ impl Personal {
         .bind(&empresa_id)
         .fetch_one(&mut *tx)
         .await
-        .map_err(interno)?;
+        .map_err(conflicto_correo_registrado)?;
         let usuario_id: Uuid = fila.try_get("id").map_err(interno)?;
         sqlx::query(
             "INSERT INTO identity.asignaciones_personal AS a
@@ -197,7 +193,9 @@ impl Personal {
         } else {
             sqlx::query(
                 "UPDATE identity.usuarios
-                    SET tenant_id = $1::uuid, actualizado_en = NOW()
+                    SET tenant_id = $1::uuid,
+                        rol = CASE WHEN rol = 'empresario' THEN rol ELSE 'operativo' END,
+                        actualizado_en = NOW()
                   WHERE id = $2::uuid",
             )
             .bind(&empresa_id)
@@ -223,23 +221,44 @@ impl Personal {
             .get("metadata")
             .cloned()
             .unwrap_or_else(|| json!({}));
-        sqlx::query(
-            "INSERT INTO identity.asignaciones_personal AS a
-               (empresa_id, usuario_id, rol_empresa_id, tienda_id, puesto_id,
-                negocio_id, metadata, creado_por)
-             VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid,
-                     COALESCE($7::jsonb, '{}'::jsonb), $2::uuid)",
+        let existente_asignacion = sqlx::query(
+            "SELECT 1 FROM identity.asignaciones_personal
+              WHERE empresa_id = $1::uuid AND usuario_id = $2::uuid
+                AND rol_empresa_id = $3::uuid
+                AND negocio_id IS NOT DISTINCT FROM $4::uuid
+                AND tienda_id IS NOT DISTINCT FROM $5::uuid
+                AND puesto_id IS NOT DISTINCT FROM $6::uuid
+                AND estado = 'activa'
+              LIMIT 1",
         )
         .bind(&empresa_id)
         .bind(&actor.user_id)
         .bind(&rol_empresa_id)
+        .bind(negocio_id.as_deref())
         .bind(tienda_id.as_deref())
         .bind(puesto_id.as_deref())
-        .bind(negocio_id.as_deref())
-        .bind(metadata)
-        .execute(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(interno)?;
+        if existente_asignacion.is_none() {
+            sqlx::query(
+                "INSERT INTO identity.asignaciones_personal AS a
+                   (empresa_id, usuario_id, rol_empresa_id, tienda_id, puesto_id,
+                    negocio_id, metadata, creado_por)
+                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid,
+                         COALESCE($7::jsonb, '{}'::jsonb), $2::uuid)",
+            )
+            .bind(&empresa_id)
+            .bind(&actor.user_id)
+            .bind(&rol_empresa_id)
+            .bind(tienda_id.as_deref())
+            .bind(puesto_id.as_deref())
+            .bind(negocio_id.as_deref())
+            .bind(metadata)
+            .execute(&mut *tx)
+            .await
+            .map_err(interno)?;
+        }
         sqlx::query(
             "UPDATE identity.invitaciones_personal
                 SET estado = 'aceptada', aceptada_en = NOW(),

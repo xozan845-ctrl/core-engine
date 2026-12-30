@@ -9,6 +9,7 @@ mod comunes;
 mod contexto;
 mod incorporaciones;
 mod invitaciones;
+mod invitaciones_tienda;
 mod roles;
 
 mod prelude {
@@ -37,6 +38,19 @@ use self::prelude::*;
 const TOKEN_TTL_HORAS: i64 = 72;
 const CODIGO: &str = "código";
 const ROL_EMPRESARIO: &str = "empresario";
+pub(crate) const PERMISOS_VENDEDOR: [&str; 11] = [
+    "tiendas.leer",
+    "tiendas.gestionar",
+    "tiendas.ofertas.leer",
+    "tiendas.ofertas.gestionar",
+    "catalogo.leer",
+    "catalogo.escribir",
+    "inventario.leer",
+    "inventario.escribir",
+    "ordenes.leer",
+    "ordenes.crear",
+    "ordenes.gestionar",
+];
 
 pub struct CrearRol {
     pub codigo: String,
@@ -99,6 +113,7 @@ pub struct CrearInvitacion {
     pub nombre: Option<String>,
     pub tipo: Option<String>,
     pub canal: Option<String>,
+    pub whatsapp_phone: Option<String>,
     pub rol_empresa_id: String,
     pub tienda_id: Option<String>,
     pub puesto_id: Option<String>,
@@ -127,6 +142,18 @@ pub struct TransferirPersonal {
 
 #[derive(Debug, Clone)]
 pub struct AceptarInvitacion {
+    pub nombre: String,
+    pub contrasena: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct CrearInvitacionTienda {
+    pub negocio_id: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct AceptarInvitacionTienda {
+    pub correo: String,
     pub nombre: String,
     pub contrasena: String,
 }
@@ -213,9 +240,11 @@ pub struct Personal {
     email: Arc<dyn Email>,
     stores: Arc<Stores>,
     frontend_url: String,
+    token_secret: String,
 }
 
 impl Personal {
+    #[allow(clippy::too_many_arguments)]
     pub fn nueva(
         db: Arc<Db>,
         negocios: Arc<Negocios>,
@@ -223,6 +252,7 @@ impl Personal {
         email: Arc<dyn Email>,
         stores: Arc<Stores>,
         frontend_url: String,
+        token_secret: String,
     ) -> Self {
         Self {
             db,
@@ -231,6 +261,7 @@ impl Personal {
             email,
             stores,
             frontend_url,
+            token_secret,
         }
     }
 }

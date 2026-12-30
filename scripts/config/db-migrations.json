@@ -203,5 +203,7 @@
   "20261229_03_participacion_empresa_dinamica.sql": "29c36ed529d9415cf9325201d9bd9976868d6ba215ebcc321df32703a58c747d",
   "20261229_04_participacion_empresa_max_35.sql": "36b7441ba6952dd55ef4f690ca9d8978b274d5f2bcaf1a6ee1bc4d5cff41a6fa",
   "20261229_06_logistica_zonas.sql": "a5f1db1fb8d22f84f376b9b0f25ba2233f28ade57db687ef8077e5c1ed46fd98",
-  "20261229_07_logistica_configuracion.sql": "3f38a56da454f47277564e0b8a532826599f7db480245732b18f4f41c367a383"
+  "20261229_07_logistica_configuracion.sql": "3f38a56da454f47277564e0b8a532826599f7db480245732b18f4f41c367a383",
+  "20261230_01_invitaciones_tienda.sql": "93ad05d8172ae65a0f39587a67fdfd4832cc30fa08991ba5c6ea353a6d64dbeb",
+  "20261230_02_invitaciones_tienda_consistencia.sql": "7a7485a75a51f5a0c2a9c49dbac6ce3e944dc08eadb268673f1f2f4a234a2ac8"
 }
