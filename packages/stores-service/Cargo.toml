@@ -2,7 +2,7 @@
 name = "stores-service"
 version = "1.0.9"
 edition = "2021"
-rust-version = "1.89"
+rust-version.workspace = true
 description = "Tiendas y ofertas: tienda del vendedor, storefront, personalizacion, ofertas y stock visible"
 publish = false
 

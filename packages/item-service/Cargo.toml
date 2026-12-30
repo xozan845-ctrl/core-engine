@@ -2,7 +2,7 @@
 name = "item-service"
 version = "1.0.9"
 edition = "2021"
-rust-version = "1.89"
+rust-version.workspace = true
 description = "Catalogo maestro: items, productos, servicios, componentes, series y combos (ADR-0018)"
 publish = false
 
@@ -20,7 +20,7 @@ chrono = { version = "0.4", features = ["serde"] }
 chrono-tz = "0.10"
 futures-util = "0.3"
 http-body-util = "0.1"
-jsonschema = "0.67"
+jsonschema = { version = "0.67", default-features = false }
 lapin = "4.13"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 serde = { version = "1", features = ["derive"] }

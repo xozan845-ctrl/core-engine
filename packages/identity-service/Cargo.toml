@@ -2,7 +2,7 @@
 name = "identity-service"
 version = "1.0.9"
 edition = "2021"
-rust-version = "1.89"
+rust-version.workspace = true
 description = "Identidad: auth, sesiones, usuarios, empresas, personales, packs y extensiones"
 publish = false
 
@@ -11,7 +11,7 @@ name = "identity-service"
 path = "src/main.rs"
 
 [dependencies]
-idempotencia-http = { path = "../idempotencia-http" }
+idempotencia-http = { version = "1.0.0", path = "../idempotencia-http" }
 axum = "0.8"
 hex = "0.4"
 base64 = "0.23"
