@@ -66,6 +66,20 @@ pub async fn crear(
             vendedor_id,
         )
         .await?;
+    if let Some(id) = tienda.get("id").and_then(Value::as_str) {
+        if let Ok(ofertas) = state.ofertas() {
+            if let Err(error) = ofertas.sincronizar_tienda(id).await {
+                crate::logs::warn(
+                    "stores.tiendas",
+                    crate::campos! {
+                        "msg": "No se pudieron sincronizar las ofertas de la tienda",
+                        "tienda_id": id,
+                        "error": error.mensaje,
+                    },
+                );
+            }
+        }
+    }
     created(tienda)
 }
 

@@ -2,14 +2,23 @@
 
 mod common;
 
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::routing::post;
+use axum::{Json, Router};
 use common::*;
 use item_service::componentes::Componentes;
+use item_service::config::Config;
+use item_service::http::estado_de_prueba;
+use item_service::http::internal::productos_para_tiendas;
 use item_service::items::Items;
 use item_service::productos::Productos;
+use item_service::proyecciones::Proyecciones;
 use item_service::series::Series;
 use item_service::servicios::Servicios;
-use serde_json::json;
-use std::sync::Arc;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex as StdMutex};
 use tokio::sync::Mutex;
 
 static DB_LOCK: Mutex<()> = Mutex::const_new(());
@@ -249,6 +258,171 @@ async fn debe_leer_y_actualizar_servicios_sin_columnas_de_precio_stock() {
 
         })
         .await
+}
+
+async fn precios_handler(Json(cuerpo): Json<Value>) -> Json<Value> {
+    let lineas = cuerpo
+        .get("lineas")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let precios: Vec<Value> = lineas
+        .into_iter()
+        .filter(|linea| linea.get("sku").and_then(Value::as_str) == Some("SKU-A"))
+        .map(|linea| {
+            json!({
+                "clave": linea.get("clave").cloned().unwrap_or(Value::Null),
+                "precio_unitario_cents": 100000,
+            })
+        })
+        .collect();
+    Json(json!({"precios": precios}))
+}
+
+async fn stock_handler(Json(cuerpo): Json<Value>) -> Json<Value> {
+    let skus = cuerpo
+        .get("skus")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let filas: Vec<Value> = skus
+        .into_iter()
+        .filter(|sku| sku.as_str() == Some("SKU-A"))
+        .map(|sku| json!({"sku": sku, "stock": 5}))
+        .collect();
+    Json(Value::Array(filas))
+}
+
+#[tokio::test]
+async fn debe_listar_productos_activos_del_negocio_enriquecidos_para_tiendas() {
+    __core_engine_en_contexto(async {
+        let ctx = preparar().await;
+        let negocio_a = uuid::Uuid::new_v4();
+        let negocio_b = uuid::Uuid::new_v4();
+        for (codigo, negocio, estado, nombre) in [
+            ("SKU-A", negocio_a, "activo", "Producto A"),
+            ("SKU-B", negocio_b, "activo", "Producto B"),
+            ("SKU-C", negocio_a, "activo", "Sin precio"),
+            ("SKU-D", negocio_a, "inactivo", "Inactivo"),
+        ] {
+            sqlx::query(
+                "INSERT INTO item.items
+                   (id, empresa_id, negocio_id, tipo, codigo, nombre, track_inventory, estado)
+                 VALUES ($1, $2::uuid, $3, 'producto', $4, $5, true, $6)",
+            )
+            .bind(uuid::Uuid::new_v4())
+            .bind(EMPRESA)
+            .bind(negocio)
+            .bind(codigo)
+            .bind(nombre)
+            .bind(estado)
+            .execute(ctx.db.pool())
+            .await
+            .expect("producto");
+        }
+
+        let app = Router::new()
+            .route("/internal/items/precios", post(precios_handler))
+            .route("/internal/inventario/stock", post(stock_handler));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("listener");
+        let addr = listener.local_addr().expect("addr");
+        let servidor = tokio::spawn(async move {
+            axum::serve(listener, app).await.expect("mock proyecciones");
+        });
+        let base = format!("http://{addr}");
+        let proyecciones = Arc::new(Proyecciones::nueva(
+            base.clone(),
+            base,
+            "clave-pricing".to_string(),
+            "clave-inventory".to_string(),
+            2_000,
+        ));
+        let items = Arc::new(Items::con_proyecciones(Arc::clone(&ctx.db), proyecciones));
+        let config =
+            Config::from_pairs([("INTERNAL_API_KEY_ITEM", "secreta".to_string())]).expect("config");
+        let mut state = estado_de_prueba(config);
+        state.db = Some(Arc::clone(&ctx.db));
+        state.items = Some(items);
+        let mut headers = HeaderMap::new();
+        headers.insert("x-internal-key", "secreta".parse().expect("header"));
+        let mut query = HashMap::new();
+        query.insert("negocio_id".to_string(), negocio_a.to_string());
+        let respuesta = productos_para_tiendas(
+            State(state),
+            headers,
+            Path(EMPRESA.to_string()),
+            Query(query),
+        )
+        .await
+        .expect("productos");
+        let bytes = http_body_util::BodyExt::collect(respuesta.into_body())
+            .await
+            .expect("body")
+            .to_bytes();
+        let valor: Value = serde_json::from_slice(&bytes).expect("json");
+        let items = valor.as_array().expect("array");
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0]["codigo"], "SKU-A");
+        assert_eq!(items[0]["negocio_id"], negocio_a.to_string());
+        assert_eq!(items[0]["precio"], "1000.00");
+        assert_eq!(items[0]["stock"], 5);
+        servidor.abort();
+    })
+    .await
+}
+
+async fn aviso_handler(
+    State(hits): State<Arc<StdMutex<Vec<String>>>>,
+    Path((empresa_id, item_id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> (StatusCode, Json<serde_json::Value>) {
+    let clave = headers
+        .get("x-internal-key")
+        .and_then(|valor| valor.to_str().ok())
+        .unwrap_or_default()
+        .to_string();
+    hits.lock()
+        .expect("hits")
+        .push(format!("{empresa_id}/{item_id}/{clave}"));
+    (StatusCode::OK, Json(json!({"ok": true})))
+}
+
+#[tokio::test]
+async fn debe_avisar_a_stores_al_publicar_un_producto() {
+    __core_engine_en_contexto(async {
+        let ctx = preparar().await;
+        let hits = Arc::new(StdMutex::new(Vec::<String>::new()));
+        let app = Router::new()
+            .route(
+                "/internal/ofertas/empresa/{empresa_id}/item/{item_id}/asegurar",
+                post(aviso_handler),
+            )
+            .with_state(Arc::clone(&hits));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("listener");
+        let addr = listener.local_addr().expect("addr");
+        let servidor = tokio::spawn(async move {
+            axum::serve(listener, app).await.expect("mock stores");
+        });
+        let config = Config::from_pairs([
+            ("STORES_SERVICE_URL", format!("http://{addr}")),
+            ("INTERNAL_API_KEY_STORES", "clave-stores".to_string()),
+        ])
+        .expect("config");
+        let items = Items::nueva(Arc::clone(&ctx.db)).con_config(&config);
+        let item = items
+            .crear_item(&payload_item("SKU-AVISO", "1000.00", 5), EMPRESA)
+            .await
+            .expect("item");
+        let item_id = item["item_id"].as_str().expect("item id");
+        let esperado = format!("{EMPRESA}/{item_id}/clave-stores");
+        assert!(hits.lock().expect("hits").contains(&esperado));
+        servidor.abort();
+    })
+    .await
 }
 
 fn __core_engine_contexto_pruebas() -> item_service::logs::ContextoCorrelacion {
