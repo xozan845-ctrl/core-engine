@@ -127,6 +127,10 @@ pub fn build_router(state: AppState) -> Router {
         // superficie interna
         // contrato v2: metadata sin precio ni stock
         .route("/internal/v2/items/lote", get(internal::lote_items_v2))
+        .route(
+            "/internal/v2/items/empresa/{empresa_id}/productos",
+            get(internal::productos_para_tiendas),
+        )
         .route("/internal/v2/items/{id}", get(internal::item_por_id_v2))
         .route(
             "/internal/item/tenant/exportar",
