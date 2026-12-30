@@ -35,6 +35,7 @@ Matriz completa en [`06-estandares-cobertura.md`](../test/06-estandares-cobertur
 - [ ] **R-COV-5** — N/A en este repo (sin frontend; ID **reservado**, nunca se reutiliza).
 - [ ] **R-MS-7** — Ningún archivo de `src/` nuevo supera 800 líneas de producción o 20 funciones públicas (dominio con SQL); si el PR toca uno del baseline, lo divide y retira su entrada de `scripts/config/module-size-baseline.json`.
 - [ ] **G-7** — `npm run lint` + `cargo fmt --check` + `cargo clippy --locked --all-targets -- -D warnings` en verde.
+- [ ] **R-CD-15/R-DS-7** — Imágenes base y Actions por digest/SHA, workspace con `Cargo.lock` único, `supply-chain` en CI, excepciones con caducidad vigente y evidencia en `docs/cadena-suministro.md`.
 
 ## 3. Unit ([`01-reglas-unit.md`](../test/01-reglas-unit.md))
 
