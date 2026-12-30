@@ -78,7 +78,7 @@ este índice evita mezclar las decisiones nuevas con las ADR históricas.
 | [0067](./0067-inicio-empresa-resumen-metricas.md) | Aceptado (implementación inicial) | Resumen de inicio de empresa, venta directa con cobro inmediato, agregados multi-negocio y métricas globales fuera del tenant |
 | [0068](./0068-idempotencia-consumidores-misma-transaccion.md) | Aceptado (implementado) | Consumidores Rabbit reclamando `event_id` con `ON CONFLICT DO NOTHING RETURNING` en la misma transacción del efecto, contexto de servicio explícito y guard CI R-DI-4 |
 | [0069](./0069-retiro-participacion-configurable-vendedor.md) | Aceptado | Retiro de `participacion_porcentaje`: comisión de plataforma sobre el margen y participación empresarial dinámica por oferta (7–35 % según rotación) |
-| [0079](./0079-invitaciones-tienda-compartibles.md) | Aceptado (implementado) | Enlace compartible por negocio para crear cuenta de vendedor y tienda; token HMAC, rol base vendedor, RLS y aceptación pública |
+| [0080](./0080-invitaciones-tienda-compartibles.md) | Aceptado (implementado) | Enlace compartible por negocio para crear cuenta de vendedor y tienda; token HMAC, rol base vendedor, RLS y aceptación pública |
 
 ## Convención
 
