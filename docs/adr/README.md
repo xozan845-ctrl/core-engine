@@ -92,4 +92,5 @@ este índice evita mezclar las decisiones nuevas con las ADR históricas.
 | [0075](./0075-logistica-configuracion.md) | Aceptado (implementado) | Configuración operativa logística por empresa (`logistics.configuracion`, GET/PATCH tenant-safe con RLS y gateway) |
 | [0076](./0076-logistica-ciclo-envio.md) | Aceptado (implementado) | Máquina de estados del envío, historial auditable en `logistics.envio_eventos` y orden `entregada` solo con envíos entregados |
 | [0077](./0077-integracion-field-logistics-parada-envio.md) | Aceptado (implementado) | Integración asíncrona field-service ↔ logistics-service por `field.parada.completada` con outbox y POD de parada |
+| [0078](./0078-gateway-politicas-especificidad-contrato-roles.md) | Aceptado (implementado) | Políticas del gateway por especificidad, test de sombreado y contrato de roles gateway ↔ `ROLES_*` de servicios |
 | [0071](./0071-empresa-logistica-independiente.md) | Aceptado (implementado) | Alta de empresa logística independiente con `es_empresa_logistica`, claim `logistics_company_id` y endpoint `/api/v2/logistics/companies` |
