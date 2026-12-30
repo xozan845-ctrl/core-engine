@@ -74,8 +74,7 @@ Todos los servicios siguen el mismo esqueleto (R-MS-1/R-MS-2/R-MS-10):
 ```text
 packages/<servicio>/
 ├── service.json          # contrato declarativo (R-MS-9)
-├── Cargo.toml            # crate autónomo, publish = false
-├── Cargo.lock
+├── Cargo.toml            # crate del workspace, publish = false, rust-version heredada
 ├── Dockerfile            # multi-stage, runtime no-root
 ├── README.md             # bounded context, capacidades, tablas, env
 ├── src/
@@ -95,6 +94,9 @@ packages/<servicio>/
 │   └── lifecycle.rs      # purga/exportación/retención si aplica
 └── tests/                # integración HTTP/BD
 ```
+
+> Los crates comparten el `Cargo.lock` único del workspace virtual en la raíz del repositorio
+> (ADR-0079, R-CD-15); no hay `Cargo.lock` por servicio.
 
 **Dirección de dependencias:** `http/` conoce el dominio y los DTO; el dominio
 no conoce `axum` salvo para extraer cabeceras cuando es inevitable (hoy ocurre en
@@ -220,8 +222,10 @@ La matriz generada está en [`matriz-eventos.md`](./matriz-eventos.md).
 - **Datos**: RLS, mínimo privilegio, PII fuera de logs, secretos sólo por entorno
   (R-DS-1/R-DS-2/R-OB-5).
 - **API keys**: intercambio por JWT corto; nunca al navegador (R-GW-8).
-- **Dependencias**: `cargo audit`, `cargo deny` (cuando aplique), `npm audit` y
-  escaneo de secretos en CI (R-DS-7/R-QA-6).
+- **Dependencias**: `cargo audit` y `cargo deny` sobre el `Cargo.lock` único del
+  workspace, `npm audit` y escaneo de secretos en CI y en el workflow semanal
+  `supply-chain.yml`; excepciones con caducidad ≤120 días y revisión trimestral
+  (`docs/cadena-suministro.md`, R-DS-7/R-CD-15/R-QA-6).
 
 ## 7. Observabilidad y SLO
 
@@ -239,8 +243,8 @@ La matriz generada está en [`matriz-eventos.md`](./matriz-eventos.md).
   procesos stateless, logs a stdout, puertos explícitos, apagado ordenado.
 - **Tres entornos**: `dev` → `staging` → `producción`; promoción por PR, no
   rebuild (R-GE-1/R-CD-9..13).
-- **Imágenes**: GHCR con digest; runtime `debian` slim, usuario no-root, sin
-  toolchain (R-CD-14).
+- **Imágenes**: GHCR con digest; imágenes base `rust`/`debian` fijadas por digest,
+  runtime sin `apt-get upgrade`, usuario no-root y sin toolchain (R-CD-14/R-CD-15).
 - **Compose**: un servicio por archivo de compose; `PORT` y `OUTBOX_TABLA`
   alineados con el manifiesto.
 - **CI**: fmt, clippy `-D warnings`, tests, cobertura por umbral, audit, build de
