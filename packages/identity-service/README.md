@@ -295,6 +295,10 @@ resuelve el secreto por `kid` y rechaza los desconocidos.
 
 ### Onboarding idempotente
 
+El resto de mutaciones públicas de identity aceptan `Idempotency-Key` opcional
+mediante el middleware compartido `packages/idempotencia-http`
+(`identity.idempotencia_http`; ADR-0033). El onboarding mantiene su job propio:
+
 - `POST /api/v2/onboarding` con `Idempotency-Key` obligatoria crea empresa +
   negocio principal + pack + capacidades + roles en una sola llamada.
 - Exige un `empresario` autenticado; no crea usuarios ni admins.

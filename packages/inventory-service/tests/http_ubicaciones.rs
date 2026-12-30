@@ -65,24 +65,38 @@ async fn estado() -> (DbLock, AppState, Arc<Db>) {
     (guard, state, db)
 }
 
+fn clave_idempotencia() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SIGUIENTE: AtomicU64 = AtomicU64::new(1);
+    format!("test-idem-{}", SIGUIENTE.fetch_add(1, Ordering::SeqCst))
+}
+
 fn request_admin(metodo: &str, ruta: &str) -> axum::http::request::Builder {
-    HttpRequest::builder()
+    let mut builder = HttpRequest::builder()
         .method(metodo)
         .uri(ruta)
         .header("x-user-id", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
         .header("x-user-rol", "platform_admin")
         .header("x-tenant", EMPRESA)
-        .header("content-type", "application/json")
+        .header("content-type", "application/json");
+    if metodo == "POST" && ruta.starts_with("/api/v2/") {
+        builder = builder.header("idempotency-key", clave_idempotencia());
+    }
+    builder
 }
 
 fn request(metodo: &str, ruta: &str) -> axum::http::request::Builder {
-    HttpRequest::builder()
+    let mut builder = HttpRequest::builder()
         .method(metodo)
         .uri(ruta)
         .header("x-user-id", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
         .header("x-user-rol", "empresario")
         .header("x-tenant", EMPRESA)
-        .header("content-type", "application/json")
+        .header("content-type", "application/json");
+    if metodo == "POST" && ruta.starts_with("/api/v2/") {
+        builder = builder.header("idempotency-key", clave_idempotencia());
+    }
+    builder
 }
 
 async fn json(response: axum::response::Response) -> Value {

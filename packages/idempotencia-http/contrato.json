@@ -1,0 +1,116 @@
+{
+  "orders-service": {
+    "tabla": "orders.idempotencia_http",
+    "retencion_dias": 7,
+    "proceso_ttl_minutos": 15,
+    "requeridas": [
+      "POST /api/v2/orders",
+      "POST /api/v2/orders/cotizaciones",
+      "POST /api/v2/orders/vendedor",
+      "POST /api/v2/orders/empresa",
+      "POST /api/v2/orders/{id}/cotizacion/enviar",
+      "POST /api/v2/orders/{id}/cotizacion/aceptar",
+      "POST /api/v2/orders/{id}/cotizacion/rechazar",
+      "POST /api/v2/orders/{id}/devoluciones",
+      "POST /api/v2/admin/devoluciones/{id}/aprobar",
+      "POST /api/v2/admin/devoluciones/{id}/recibir",
+      "POST /api/v2/admin/devoluciones/{id}/rechazar",
+      "POST /api/v2/admin/devoluciones/{id}/reembolsar",
+      "POST /api/v2/admin/devoluciones/{id}/nota-credito",
+      "POST /api/v2/admin/pagos/{id}/confirmar",
+      "POST /api/v2/admin/pagos/{id}/rechazar",
+      "POST /api/v2/admin/pagos/{id}/reembolsar",
+      "POST /api/v2/admin/pagos/{id}/contracargo",
+      "POST /api/v2/admin/pagos/{id}/conciliar",
+      "POST /api/v2/admin/fulfillments"
+    ],
+    "delegadas": [],
+    "excluidas": []
+  },
+  "finance-service": {
+    "tabla": "finance.idempotencia_http",
+    "retencion_dias": 7,
+    "proceso_ttl_minutos": 15,
+    "requeridas": [
+      "POST /api/v2/finanzas/cuentas",
+      "POST /api/v2/finanzas/cuentas/{codigo}/estado",
+      "POST /api/v2/finanzas/asientos",
+      "POST /api/v2/finanzas/asientos/{id}/anular",
+      "POST /api/v2/finanzas/comprobantes",
+      "POST /api/v2/finanzas/comprobantes/{id}/anular",
+      "POST /api/v2/finanzas/jurisdicciones",
+      "POST /api/v2/finanzas/regimenes",
+      "POST /api/v2/finanzas/sujetos",
+      "POST /api/v2/finanzas/sujetos/{id}/baja",
+      "POST /api/v2/finanzas/declaraciones/generar",
+      "POST /api/v2/finanzas/declaraciones/{id}/presentar",
+      "POST /api/v2/finanzas/declaraciones/{id}/pagar",
+      "POST /api/v2/finanzas/series",
+      "POST /api/v2/comercio/bancos-cuentas",
+      "POST /api/v2/comercio/creditos",
+      "POST /api/v2/comercio/creditos/{id}/pagar",
+      "POST /api/v2/comercio/creditos/{id}/abonar",
+      "POST /api/v2/comercio/gastos",
+      "POST /api/v2/comercio/gastos/{id}/pagar",
+      "POST /api/v2/comercio/gastos/{id}/cancelar",
+      "POST /api/v2/comercio/cuentas-por-pagar",
+      "POST /api/v2/comercio/cuentas-por-pagar/{id}/pagar",
+      "POST /api/v2/comercio/compras",
+      "POST /api/v2/comercio/compras/directas",
+      "POST /api/v2/comercio/compras/producto-nuevo",
+      "POST /api/v2/comercio/compras/{id}/anular",
+      "POST /api/v2/comercio/ordenes-compra",
+      "POST /api/v2/comercio/ordenes-compra/{id}/convertir",
+      "POST /api/v2/comercio/ordenes-compra/{id}/anular",
+      "POST /api/v2/admin/tipos-cambio",
+      "POST /api/v2/comercio/caja/movimientos",
+      "POST /api/v2/comercio/caja/movimientos/{id}/anular",
+      "POST /api/v2/comercio/caja/cierres",
+      "POST /api/v2/comercio/caja/chica/movimientos",
+      "POST /api/v2/comercio/caja/transferencias",
+      "POST /api/v2/comercio/caja/transferencias/{id}/anular"
+    ],
+    "delegadas": [],
+    "excluidas": []
+  },
+  "commissions-service": {
+    "tabla": "commissions.idempotencia_http",
+    "retencion_dias": 7,
+    "proceso_ttl_minutos": 15,
+    "requeridas": [
+      "POST /api/v2/admin/liquidaciones/corte",
+      "POST /api/v2/admin/liquidaciones/{id}/pagar",
+      "POST /api/v2/admin/dispersion/cuentas",
+      "POST /api/v2/admin/dispersion/cerrar-dia",
+      "POST /api/v2/admin/dispersion/payouts/{id}/enviar",
+      "POST /api/v2/admin/dispersion/payouts/{id}/confirmar"
+    ],
+    "delegadas": [],
+    "excluidas": []
+  },
+  "inventory-service": {
+    "tabla": "inventory.idempotencia_http",
+    "retencion_dias": 7,
+    "proceso_ttl_minutos": 15,
+    "requeridas": [
+      "POST /api/v2/admin/inventario/lotes",
+      "POST /api/v2/admin/inventario/lotes/consumir",
+      "POST /api/v2/admin/ubicaciones/transferencias",
+      "POST /api/v2/catalog/inventario/movimientos"
+    ],
+    "delegadas": [],
+    "excluidas": []
+  },
+  "identity-service": {
+    "tabla": "identity.idempotencia_http",
+    "retencion_dias": 7,
+    "proceso_ttl_minutos": 15,
+    "requeridas": [],
+    "delegadas": [
+      "POST /api/v2/onboarding"
+    ],
+    "excluidas": [
+      "/api/v2/onboarding"
+    ]
+  }
+}
