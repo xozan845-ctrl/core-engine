@@ -219,12 +219,6 @@ const MATRIZ: &[(&str, &str, &str, &str)] = &[
         "finance-service",
         "ROLES_FINANZAS",
     ),
-    (
-        "/api/v2/orders/abc/estado",
-        "PATCH",
-        "logistics-service",
-        "ROLES_ORDEN",
-    ),
     ("/api/v2/field/sync", "POST", "field-service", "ROLES_CAMPO"),
     (
         "/api/v2/empresarios/me/tiendas",
@@ -342,6 +336,14 @@ fn politicas_delegadas_documentadas_son_superconjunto_del_rol_base() {
             "GET",
             "finance-service",
             "ROLES_COMERCIO",
+        ),
+        (
+            // El personal de tienda solo avanza estados si logistics-service
+            // valida el permiso `logistica.ordenes.actualizar`.
+            "/api/v2/orders/abc/estado",
+            "PATCH",
+            "logistics-service",
+            "ROLES_ORDEN",
         ),
     ];
     for (ruta, metodo, servicio, nombre) in casos {
