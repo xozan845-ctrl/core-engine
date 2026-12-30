@@ -6122,6 +6122,358 @@
         ]
       }
     },
+    "/api/v2/empresas/{empresaId}/invitaciones/tienda": {
+      "get": {
+        "operationId": "PersonalController_listarInvitacionesTienda",
+        "parameters": [
+          {
+            "name": "empresaId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "negocio_id",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Enlaces vigentes para crear tienda",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/MetaRespuesta"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Listar enlaces vigentes para crear tienda",
+        "tags": [
+          "Personal"
+        ]
+      },
+      "post": {
+        "operationId": "PersonalController_crearInvitacionTienda",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
+            "name": "empresaId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrearInvitacionTiendaRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Enlace compartible para crear tienda generado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/MetaRespuesta"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Generar un enlace compartible para que otras personas creen tiendas",
+        "tags": [
+          "Personal"
+        ]
+      }
+    },
+    "/api/v2/empresas/{empresaId}/invitaciones/tienda/{invitacionId}/revocar": {
+      "post": {
+        "operationId": "PersonalController_revocarInvitacionTienda",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
+            "name": "empresaId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "invitacionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Enlace para crear tienda revocado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/MetaRespuesta"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Revocar el enlace compartible para crear tiendas",
+        "tags": [
+          "Personal"
+        ]
+      }
+    },
+    "/api/v2/incorporaciones/tienda/{token}": {
+      "get": {
+        "operationId": "PersonalPublicController_consultarInvitacionTienda",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Enlace vigente para crear una tienda",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/MetaRespuesta"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Consultar un enlace público para crear tienda",
+        "tags": [
+          "Personal"
+        ]
+      }
+    },
+    "/api/v2/incorporaciones/tienda/{token}/aceptar": {
+      "post": {
+        "operationId": "PersonalPublicController_aceptarInvitacionTienda",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AceptarInvitacionTiendaRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Cuenta vendedora creada para abrir una tienda",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/MetaRespuesta"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Crear cuenta desde un enlace público para crear tienda",
+        "tags": [
+          "Personal"
+        ]
+      }
+    },
+    "/api/v2/incorporaciones/tienda/{token}/aceptar-existente": {
+      "post": {
+        "operationId": "PersonalPublicController_aceptarInvitacionTiendaExistente",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Sesión de vendedor lista para crear una tienda",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/MetaRespuesta"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Aceptar un enlace de tienda con una cuenta existente",
+        "tags": [
+          "Personal"
+        ]
+      }
+    },
     "/api/v2/incorporaciones/{token}": {
       "get": {
         "operationId": "PersonalPublicController_consultar",
@@ -8582,7 +8934,7 @@
           },
           "contrasena": {
             "type": "string",
-            "minLength": 8
+            "minLength": 12
           }
         },
         "required": [
@@ -9673,6 +10025,11 @@
             ],
             "default": "email",
             "description": "Canal de envío; con whatsapp no se envía correo y se devuelve el enlace personalizado"
+          },
+          "whatsapp_phone": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "Teléfono de WhatsApp al que se comparte la invitación; se conserva al reenviar"
           },
           "rol_empresa_id": {
             "type": "string",
@@ -12452,6 +12809,38 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "CrearInvitacionTiendaRequestDto": {
+        "type": "object",
+        "properties": {
+          "negocio_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "AceptarInvitacionTiendaRequestDto": {
+        "type": "object",
+        "required": [
+          "correo",
+          "nombre",
+          "contrasena"
+        ],
+        "properties": {
+          "correo": {
+            "type": "string",
+            "format": "email"
+          },
+          "nombre": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "contrasena": {
+            "type": "string",
+            "minLength": 12
           }
         }
       }

@@ -125,11 +125,14 @@ pub fn politicas() -> &'static [Politica] {
             p(r"^/api/v2/empresas/[^/]+/negocios/[^/]+$", &["PATCH"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
             p(r"^/api/v2/negocios/plantillas$", &["GET"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
             p(r"^/api/v2/empresas/[^/]+/personal/[^/]+/transferir$", &["POST"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
-            p(r"^/api/v2/empresas/[^/]+/invitaciones/vendedores(/|$)", &["POST", "DELETE"], Some(vec![EMPRESARIO])),
             // La autorización fina de roles, puestos e invitaciones vive en
             // identity-service: un rol de negocio puede administrar su negocio
             // aunque su rol global no sea `empresario`.
             p(r"^/api/v2/empresas/[^/]+/(roles|puestos|permisos|asignaciones-personal|invitaciones/personal)(/|$)", &["GET", "POST", "PATCH", "DELETE"], Some(todos.clone())),
+            p(r"^/api/v2/empresas/[^/]+/invitaciones/tienda(/|$)", &["GET", "POST"], Some(todos.clone())),
+            p(r"^/api/v2/incorporaciones/tienda/[^/]+$", &["GET"], None),
+            p(r"^/api/v2/incorporaciones/tienda/[^/]+/aceptar$", &["POST"], None),
+            p(r"^/api/v2/incorporaciones/tienda/[^/]+/aceptar-existente$", &["POST"], Some(todos.clone())),
             p(r"^/api/v2/incorporaciones/[^/]+$", &["GET"], None),
             p(r"^/api/v2/incorporaciones/[^/]+/aceptar$", &["POST"], None),
             p(r"^/api/v2/incorporaciones/[^/]+/aceptar-existente$", &["POST"], Some(todos.clone())),
@@ -153,7 +156,7 @@ pub fn politicas() -> &'static [Politica] {
             p(r"^/api/v2/admin/notifications/webhooks(/|$)", &["GET", "POST", "PATCH", "DELETE"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
             p(r"^/api/v2/admin/notifications(/|$)", &["GET", "PUT", "POST", "PATCH", "DELETE"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN])),
             p(r"^/api/v2/empresarios/me/ventas$", &["GET"], Some(vec![EMPRESARIO])),
-            p(r"^/api/v2/empresarios/me/tiendas$", &["GET"], Some(vec![EMPRESARIO])),
+            p(r"^/api/v2/empresarios/me/tiendas$", &["GET"], Some(vec![EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO])),
             p(r"^/api/v2/empresarios/me/envios(/|$)", &["GET", "POST"], Some(vec![EMPRESARIO])),
             p(r"^/api/v2/logistica/reportes$", &["GET"], Some(vec![SUPER_ADMIN, PLATFORM_ADMIN, EMPRESARIO])),
             p(
@@ -590,5 +593,35 @@ mod tests {
         let publica = encontrar_politica("/api/v2/incorporaciones/token/aceptar", "POST")
             .expect("aceptar público");
         assert!(publica.roles.is_none());
+    }
+    #[test]
+    fn debe_permitir_gestionar_enlaces_de_tienda_y_listar_tiendas_de_empresa() {
+        let tiendas_empresa =
+            encontrar_politica("/api/v2/empresarios/me/tiendas", "GET").expect("tiendas empresa");
+        for rol in [EMPRESARIO, VENDEDOR, COORDINADOR, SUPERVISOR, OPERATIVO] {
+            assert!(tiendas_empresa
+                .roles
+                .as_deref()
+                .is_some_and(|roles| roles.contains(&rol)));
+        }
+        for (ruta, metodo) in [
+            ("/api/v2/incorporaciones/tienda/token", "GET"),
+            ("/api/v2/incorporaciones/tienda/token/aceptar", "POST"),
+        ] {
+            let politica = encontrar_politica(ruta, metodo).expect("incorporacion tienda");
+            assert!(politica.roles.is_none());
+        }
+        let existente = encontrar_politica(
+            "/api/v2/incorporaciones/tienda/token/aceptar-existente",
+            "POST",
+        )
+        .expect("incorporacion tienda existente");
+        assert_eq!(existente.roles.as_ref().map(Vec::len), Some(ROLES.len()));
+        let gestion = encontrar_politica("/api/v2/empresas/e-1/invitaciones/tienda", "POST")
+            .expect("invitaciones tienda");
+        assert_eq!(gestion.roles.as_ref().map(Vec::len), Some(ROLES.len()));
+        assert!(!politicas()
+            .iter()
+            .any(|politica| politica.patron.as_str().contains("invitaciones/vendedores")));
     }
 }

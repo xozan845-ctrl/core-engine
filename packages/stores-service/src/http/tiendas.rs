@@ -2,7 +2,10 @@
 
 use super::validacion::{self, ReglaCampo};
 use super::{autorizar, Cuerpo};
-use crate::auth::{ROLES_EMPRESARIO, ROLES_SOLO_VENDEDOR, ROLES_TIENDA_GESTION, ROLES_VENDEDOR};
+use crate::auth::UsuarioContexto;
+use crate::auth::{
+    puede_listar_tiendas_empresa, ROLES_SOLO_VENDEDOR, ROLES_TIENDA_GESTION, ROLES_VENDEDOR,
+};
 use crate::errors::ApiError;
 use crate::state::AppState;
 use crate::tiendas::contenido::ContenidoInput;
@@ -95,7 +98,12 @@ pub async fn tiendas_de_empresa(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    let usuario = autorizar(&state, &headers, ROLES_EMPRESARIO, &[], &[]).await?;
+    let usuario = UsuarioContexto::desde_headers_o_error(&headers)?;
+    if !puede_listar_tiendas_empresa(&usuario) {
+        return Err(ApiError::acceso_denegado(
+            "Tu rol no permite listar las tiendas de la empresa.",
+        ));
+    }
     let tenant = usuario
         .tenant_id
         .as_deref()

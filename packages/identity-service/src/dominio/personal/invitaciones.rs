@@ -16,9 +16,6 @@ impl Personal {
             .assert_rol(empresa_id, &datos.rol_empresa_id, true)
             .await?;
         let rol_codigo = self.codigo_rol(empresa_id, &datos.rol_empresa_id).await?;
-        if let Some(tienda_id) = datos.tienda_id.as_deref() {
-            self.assert_tienda(empresa_id, tienda_id).await?;
-        }
         let puesto_negocio = if let Some(puesto_id) = datos.puesto_id.as_deref() {
             self.assert_puesto(empresa_id, puesto_id, datos.tienda_id.as_deref())
                 .await?
@@ -52,6 +49,10 @@ impl Personal {
         }
         validar_alcance_negocio(negocio_id.as_deref(), rol_negocio.as_deref(), "rol")?;
         validar_alcance_negocio(negocio_id.as_deref(), puesto_negocio.as_deref(), "puesto")?;
+        if let Some(tienda_id) = datos.tienda_id.as_deref() {
+            self.assert_tienda_en_negocio(empresa_id, tienda_id, negocio_id.as_deref())
+                .await?;
+        }
         let mut metadata = datos.metadata.clone().unwrap_or_else(|| json!({}));
         let token = token_aleatorio();
         let expira = Utc::now() + Duration::hours(TOKEN_TTL_HORAS);
@@ -67,8 +68,17 @@ impl Personal {
                 {"campo": "canal", "restricciones": ["isIn"]}
             ])));
         }
+        let whatsapp_phone = datos
+            .whatsapp_phone
+            .as_deref()
+            .map(str::trim)
+            .filter(|valor| !valor.is_empty())
+            .map(str::to_string);
         if let Some(objeto) = metadata.as_object_mut() {
             objeto.insert("canal".into(), json!(canal));
+            if let Some(telefono) = whatsapp_phone.as_deref() {
+                objeto.insert("whatsapp_phone".into(), json!(telefono));
+            }
         }
         let mut tx = self.db.transaccion().await.map_err(interno)?;
         let cuenta: Option<Option<Uuid>> = sqlx::query_scalar(
@@ -452,7 +462,8 @@ impl Personal {
         };
         if let Some(tienda_id) = tienda_deseada.as_deref() {
             if Some(tienda_id) != tienda_actual_texto.as_deref() {
-                self.assert_tienda(empresa_id, tienda_id).await?;
+                self.assert_tienda_en_negocio(empresa_id, tienda_id, negocio_texto.as_deref())
+                    .await?;
             }
         }
         let puesto_actual_texto = puesto_actual.map(|id| id.to_string());

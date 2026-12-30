@@ -39,8 +39,15 @@ pub(super) fn con_canal_invitacion(mut datos: Value) -> Value {
         .and_then(Value::as_str)
         .unwrap_or("email")
         .to_string();
+    let whatsapp_phone = datos
+        .get("metadata")
+        .and_then(|metadata| metadata.get("whatsapp_phone"))
+        .cloned();
     if let Some(objeto) = datos.as_object_mut() {
         objeto.insert("canal".into(), json!(canal));
+        if let Some(telefono) = whatsapp_phone {
+            objeto.insert("whatsapp_phone".into(), telefono);
+        }
     }
     datos
 }
@@ -61,6 +68,17 @@ pub(super) async fn marcar_invitaciones_expiradas(
     .await
     .map_err(interno)?;
     Ok(())
+}
+
+pub(super) fn conflicto_correo_registrado(error: sqlx::Error) -> ApiError {
+    if matches!(&error, sqlx::Error::Database(db) if db.code().as_deref() == Some("23505")) {
+        return ApiError::nueva(
+            "CORREO_YA_REGISTRADO",
+            "El correo ya tiene una cuenta. Inicia sesión para continuar.",
+            StatusCode::CONFLICT,
+        );
+    }
+    interno(error)
 }
 
 pub(super) fn conflicto_invitacion(error: sqlx::Error) -> ApiError {
