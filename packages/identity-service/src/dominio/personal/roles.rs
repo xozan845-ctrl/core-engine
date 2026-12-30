@@ -158,10 +158,13 @@ impl Personal {
         let negocio_id: Option<Uuid> = actual.try_get("negocio_id").map_err(interno)?;
         let negocio_texto = negocio_id.map(|id| id.to_string());
         Self::exigir_gestion(&contexto, negocio_texto.as_deref())?;
-        if codigo_actual == ROL_EMPRESARIO {
+        if codigo_actual == ROL_EMPRESARIO || codigo_actual == "vendedor" {
             return Err(ApiError::nueva(
                 "ROL_PROTEGIDO",
-                "El rol empresario es base de la empresa y no se puede modificar, desactivar ni eliminar.",
+                format!(
+                    "El rol {} es base de la empresa y no se puede modificar, desactivar ni eliminar.",
+                    codigo_actual
+                ),
                 StatusCode::CONFLICT,
             ));
         }
@@ -289,10 +292,13 @@ impl Personal {
         let negocio_id: Option<Uuid> = actual.try_get("negocio_id").map_err(interno)?;
         let negocio_texto = negocio_id.map(|id| id.to_string());
         Self::exigir_gestion(&contexto, negocio_texto.as_deref())?;
-        if codigo == ROL_EMPRESARIO {
+        if codigo == ROL_EMPRESARIO || codigo == "vendedor" {
             return Err(ApiError::nueva(
                 "ROL_PROTEGIDO",
-                "El rol empresario es base de la empresa y no se puede modificar, desactivar ni eliminar.",
+                format!(
+                    "El rol {} es base de la empresa y no se puede modificar, desactivar ni eliminar.",
+                    codigo
+                ),
                 StatusCode::CONFLICT,
             ));
         }
@@ -356,9 +362,6 @@ impl Personal {
                 "El nombre debe tener entre 2 y 120 caracteres.",
             ));
         }
-        if let Some(tienda_id) = datos.tienda_id.as_deref() {
-            self.assert_tienda(empresa_id, tienda_id).await?;
-        }
         validar_objeto(datos.metadata.as_ref(), "metadata")?;
         let objetivo = datos
             .negocio_id
@@ -369,6 +372,10 @@ impl Personal {
             .resolver(empresa_id, objetivo.as_deref())
             .await?;
         Self::exigir_gestion(&contexto, negocio_id.as_deref())?;
+        if let Some(tienda_id) = datos.tienda_id.as_deref() {
+            self.assert_tienda_en_negocio(empresa_id, tienda_id, negocio_id.as_deref())
+                .await?;
+        }
         let mut tx = self.db.transaccion().await.map_err(interno)?;
         let fila = sqlx::query(
             "INSERT INTO identity.puestos_empresa AS p
@@ -459,7 +466,8 @@ impl Personal {
         };
         let tienda_id = match datos.tienda_id {
             Some(Some(id)) => {
-                self.assert_tienda(empresa_id, &id).await?;
+                self.assert_tienda_en_negocio(empresa_id, &id, negocio_texto.as_deref())
+                    .await?;
                 Some(id)
             }
             Some(None) => None,
@@ -697,10 +705,11 @@ impl Personal {
         Ok(negocio_id.map(|id| id.to_string()))
     }
 
-    pub(super) async fn assert_tienda(
+    pub(super) async fn assert_tienda_en_negocio(
         &self,
         empresa_id: &str,
         tienda_id: &str,
+        negocio_id: Option<&str>,
     ) -> Result<(), ApiError> {
         let tienda = self
             .stores
@@ -709,6 +718,14 @@ impl Personal {
             .ok_or_else(|| ApiError::no_encontrado("Tienda", tienda_id))?;
         if tienda.empresa_id != empresa_id {
             return Err(ApiError::no_encontrado("Tienda", tienda_id));
+        }
+        if let (Some(tienda_negocio), Some(negocio)) = (tienda.negocio_id.as_deref(), negocio_id) {
+            if tienda_negocio != negocio {
+                return Err(ApiError::dominio(
+                    "NEGOCIO_INCOHERENTE",
+                    "La tienda pertenece a otro negocio.",
+                ));
+            }
         }
         Ok(())
     }
