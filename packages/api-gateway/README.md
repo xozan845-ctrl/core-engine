@@ -24,7 +24,7 @@ reescritura y sus invariantes están en
 | Campo | Valor |
 |---|---|
 | Crate | `api-gateway` (`packages/api-gateway`) |
-| Runtime | Rust 1.89+ (imagen base `rust:1.94.1-bookworm`) |
+| Runtime | Rust 1.94.1 (workspace virtual, imagen base `rust:1.94.1-bookworm@sha256:…`) |
 | Framework HTTP | `axum` 0.8 |
 | Cliente upstream | `reqwest` 0.12 (rustls, streaming) |
 | JWT | `jsonwebtoken` 12, HS256 |
