@@ -236,7 +236,7 @@ const MATRIZ: &[(&str, &str, &str, &str)] = &[
         "/api/v2/empresarios/me/tiendas",
         "GET",
         "stores-service",
-        "ROLES_EMPRESARIO",
+        "ROLES_TIENDAS_EMPRESA",
     ),
     (
         "/api/v2/vendedores/tienda",
