@@ -33,6 +33,11 @@ un modelo donde cada servicio sea la única fuente de su dato.
    la metadata de disponibilidad por SKU (`empresa_id`, `sku`, `track_serial`,
    `estado`). Ninguno incluye `precio`, `stock` ni `seriales_disponibles`. Los
    endpoints `/internal/items/**` v1 se retiraron al migrar stores y orders.
+   Excepción acotada: `GET /internal/v2/items/empresa/{empresa_id}/productos`
+   devuelve el catálogo activo del negocio enriquecido con el precio base
+   (`pricing`) y el stock (`inventory`) para que `stores-service` cree las
+   ofertas automáticas de todas las tiendas sin N+1 llamadas; sigue siendo una
+   ruta interna (`x-internal-key`) y no altera el recorte de `lote`/`:id`.
 2. **Precio**: `stores-service` y cualquier consumidor nuevo resuelven el precio
    base con `GET /internal/items/:id/precio` de `pricing-service`.
 3. **Stock**: los consumidores resuelven stock y series disponibles con
