@@ -1,0 +1,21 @@
+# Política de cargo-deny (R-DS-7, R-CD-15).
+# Los ignores deben coincidir exactamente con scripts/config/cargo-audit-ignores.txt
+# y tienen fecha de caducidad validada por scripts/tools/cargo-audit-policy.mjs.
+[advisories]
+ignore = [
+  { id = "RUSTSEC-2026-0459", reason = "libsqlite3-sys 0.30.1 opcional de sqlx-sqlite no compilado; caduca 2027-03-31" },
+  { id = "RUSTSEC-2023-0071", reason = "rsa 0.9.10 opcional de sqlx-mysql no compilado; solo HS256; caduca 2027-03-31" },
+  { id = "RUSTSEC-2026-0543", reason = "chrono sin mantenimiento; migración en revisión trimestral; caduca 2027-03-31" },
+  { id = "RUSTSEC-2026-0555", reason = "chrono-tz sin mantenimiento; migración en revisión trimestral; caduca 2027-03-31" },
+]
+
+[bans]
+# El workspace compartido elimina la deriva de versiones directas; las
+# duplicadas transitivas por semver incompatible se auditan en la revisión
+# trimestral y no bloquean el gate.
+multiple-versions = "allow"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
