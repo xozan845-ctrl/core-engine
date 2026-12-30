@@ -69,6 +69,9 @@ function api(metodo, ruta, cuerpo, token, nombre) {
     headers: {
       'content-type': 'application/json',
       ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...(metodo === 'POST'
+        ? { 'Idempotency-Key': `k6-${Date.now()}-${Math.random().toString(36).slice(2, 10)}` }
+        : {}),
     },
     tags: { name: nombre ?? `${metodo} ${ruta.split('?')[0]}` },
   });

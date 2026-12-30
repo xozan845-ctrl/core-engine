@@ -115,6 +115,19 @@ test('smoke corta una petición que excede su timeout', async () => {
   assert.match(result.output, /GET \/ready: sin respuesta tras 2 intento\(s\) de 150 ms/);
 });
 
+test('smoke envía Idempotency-Key en los POST críticos', async () => {
+  let clave;
+  const result = await ejecutarSmoke((req, res) => {
+    if (req.url === '/ready') return json(res, 200, { status: 'ok', servicios: {} });
+    clave = req.headers['idempotency-key'];
+    req.socket.destroy();
+  });
+
+  assert.equal(result.code, 1);
+  assert.equal(typeof clave, 'string');
+  assert.ok(clave.length >= 8, `clave inválida: ${clave}`);
+});
+
 test('smoke no repite un POST si la respuesta se pierde', async () => {
   const result = await ejecutarSmoke((req, res) => {
     if (req.url === '/ready') return json(res, 200, { status: 'ok', servicios: {} });

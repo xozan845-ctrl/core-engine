@@ -8,6 +8,7 @@
  * Uso: npm run demo  (o `node scripts/cli.mjs smoke`)
  */
 
+import { randomUUID } from 'node:crypto';
 import { corteLiquidacionesValido } from './smoke-contract.mjs';
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:8080';
@@ -68,6 +69,9 @@ async function api(metodo, ruta, cuerpo, token, opciones = {}) {
         headers: {
           'content-type': 'application/json',
           ...(token ? { authorization: `Bearer ${token}` } : {}),
+          ...(metodo === 'POST'
+            ? { 'idempotency-key': opciones.idempotencyKey ?? randomUUID() }
+            : {}),
         },
         body: cuerpo ? JSON.stringify(cuerpo) : undefined,
         redirect: opciones.redirect ?? 'follow',
