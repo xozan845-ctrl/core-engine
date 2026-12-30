@@ -1569,6 +1569,17 @@
         "operationId": "LiquidacionesController_corteManual",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "inicio",
             "required": false,
             "in": "query",
@@ -1612,6 +1623,17 @@
       "post": {
         "operationId": "LiquidacionesController_pagar",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -1871,6 +1893,19 @@
         "summary": "Elegir Tilopay/Pagadito y parámetros de dispersión",
         "tags": [
           "Comisiones · Dispersión"
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
         ]
       }
     },
@@ -1931,6 +1966,19 @@
         "summary": "Registrar cuenta/token de destino",
         "tags": [
           "Comisiones · Dispersión"
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
         ]
       }
     },
@@ -1984,6 +2032,17 @@
         "operationId": "DispersionController_cerrarDia",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "fecha",
             "required": false,
             "in": "query",
@@ -2021,6 +2080,17 @@
         "operationId": "DispersionController_enviar",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -2057,6 +2127,17 @@
       "post": {
         "operationId": "DispersionController_confirmar",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -4396,7 +4477,19 @@
       },
       "post": {
         "operationId": "ContabilidadController_crearCuenta",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -4446,6 +4539,17 @@
       "post": {
         "operationId": "ContabilidadController_estadoCuenta",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "codigo",
             "required": true,
@@ -4569,7 +4673,19 @@
       },
       "post": {
         "operationId": "ContabilidadController_registrar",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -4619,6 +4735,17 @@
       "post": {
         "operationId": "ContabilidadController_anular",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -4992,7 +5119,19 @@
       },
       "post": {
         "operationId": "FacturacionController_emitir",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -5104,6 +5243,17 @@
         "operationId": "FacturacionController_anular",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -5191,7 +5341,19 @@
       },
       "post": {
         "operationId": "TributacionController_crearJurisdiccion",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -5383,7 +5545,19 @@
       },
       "put": {
         "operationId": "TributacionController_guardarConfiguracionFiscal",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -5580,7 +5754,19 @@
       },
       "post": {
         "operationId": "TributacionController_crearRegimen",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -5669,7 +5855,19 @@
       },
       "post": {
         "operationId": "TributacionController_registrarSujeto",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -5719,6 +5917,17 @@
       "post": {
         "operationId": "TributacionController_darDeBaja",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -5834,7 +6043,19 @@
     "/api/v2/finanzas/declaraciones/generar": {
       "post": {
         "operationId": "TributacionController_generar",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -5888,6 +6109,17 @@
         "operationId": "TributacionController_presentar",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -5937,6 +6169,17 @@
         "operationId": "TributacionController_pagar",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -5984,7 +6227,19 @@
     "/api/v2/finanzas/proyecciones": {
       "post": {
         "operationId": "FinanzasController_crear",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -6464,7 +6719,19 @@
       },
       "post": {
         "operationId": "ComercioController_crearBanco",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -6514,6 +6781,17 @@
       "patch": {
         "operationId": "ComercioController_actualizarBanco",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -6571,6 +6849,17 @@
       "delete": {
         "operationId": "ComercioController_eliminarBanco",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -6640,7 +6929,19 @@
       },
       "post": {
         "operationId": "ComercioController_crearCredito",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -6691,6 +6992,17 @@
         "operationId": "ComercioController_pagarCredito",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -6739,6 +7051,17 @@
       "post": {
         "operationId": "ComercioController_abonarCredito",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -6849,6 +7172,17 @@
         "operationId": "ComercioController_guardarCuentaCredito",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "parteId",
             "required": true,
             "in": "path",
@@ -6907,6 +7241,17 @@
       "delete": {
         "operationId": "ComercioController_eliminarCredito",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -6976,7 +7321,19 @@
       },
       "post": {
         "operationId": "ComercioController_crearGasto",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -7026,6 +7383,17 @@
       "patch": {
         "operationId": "ComercioController_actualizarGasto",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -7084,6 +7452,17 @@
         "operationId": "ComercioController_eliminarGasto",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -7113,6 +7492,17 @@
       "post": {
         "operationId": "ComercioController_pagarGasto",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -7162,6 +7552,17 @@
       "post": {
         "operationId": "ComercioController_cancelarGasto",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -7250,7 +7651,19 @@
       },
       "post": {
         "operationId": "ComercioController_crearCuentaPorPagar",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -7301,6 +7714,17 @@
         "operationId": "ComercioController_pagarCuentaPorPagar",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -7349,6 +7773,17 @@
       "delete": {
         "operationId": "ComercioController_eliminarCuentaPorPagar",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -7418,7 +7853,19 @@
       },
       "post": {
         "operationId": "ComercioController_crearProveedor",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -7468,6 +7915,17 @@
       "delete": {
         "operationId": "ComercioController_eliminarProveedor",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -7537,7 +7995,19 @@
       },
       "post": {
         "operationId": "ComercioController_crearCompra",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -7586,7 +8056,19 @@
     "/api/v2/comercio/compras/directas": {
       "post": {
         "operationId": "ComercioController_crearCompraDirecta",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -7635,7 +8117,19 @@
     "/api/v2/comercio/compras/producto-nuevo": {
       "post": {
         "operationId": "ComercioController_crearCompraProductoNuevo",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -7686,6 +8180,17 @@
         "operationId": "ComercioController_anularCompra",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -7734,6 +8239,17 @@
       "delete": {
         "operationId": "ComercioController_eliminarCompra",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -7803,7 +8319,19 @@
       },
       "post": {
         "operationId": "ComercioController_crearOrdenCompra",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -7854,6 +8382,17 @@
         "operationId": "ComercioController_convertirOrdenCompra",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -7902,6 +8441,17 @@
       "post": {
         "operationId": "ComercioController_anularOrdenCompra",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -7987,7 +8537,19 @@
       },
       "put": {
         "operationId": "ComercioController_actualizarConfiguracionDocumentos",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -8137,6 +8699,19 @@
         "summary": "Registrar tipo de cambio (admin)",
         "tags": [
           "Finanzas"
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
         ]
       }
     },
@@ -8183,7 +8758,19 @@
       },
       "post": {
         "operationId": "ComercioController_crearMetodoPago",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -8233,6 +8820,17 @@
       "patch": {
         "operationId": "ComercioController_actualizarMetodoPago",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -8290,6 +8888,17 @@
       "delete": {
         "operationId": "ComercioController_eliminarMetodoPago",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -8359,7 +8968,19 @@
       },
       "post": {
         "operationId": "ComercioController_crearMovimientoCaja",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -8410,6 +9031,17 @@
         "operationId": "ComercioController_anularMovimientoCaja",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -8458,6 +9090,17 @@
       "delete": {
         "operationId": "ComercioController_eliminarMovimientoCaja",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -8527,7 +9170,19 @@
       },
       "post": {
         "operationId": "ComercioController_crearCierre",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -8662,7 +9317,19 @@
       },
       "put": {
         "operationId": "ComercioController_guardarFondoCajaChica",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -8751,7 +9418,19 @@
       },
       "post": {
         "operationId": "ComercioController_crearMovimientoCajaChica",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -8840,7 +9519,19 @@
       },
       "post": {
         "operationId": "ComercioController_crearTransferencia",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -8890,6 +9581,17 @@
       "post": {
         "operationId": "ComercioController_anularTransferencia",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -8978,7 +9680,19 @@
       },
       "post": {
         "operationId": "ComercioController_crearCliente",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -9027,7 +9741,19 @@
     "/api/v2/comercio/clientes/importar": {
       "post": {
         "operationId": "ComercioController_importarClientes",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -9077,6 +9803,17 @@
       "patch": {
         "operationId": "ComercioController_actualizarCliente",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -9134,6 +9871,17 @@
       "delete": {
         "operationId": "ComercioController_eliminarCliente",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -9203,7 +9951,19 @@
       },
       "post": {
         "operationId": "ComercioController_crearCodigoBarras",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -9253,6 +10013,17 @@
       "delete": {
         "operationId": "ComercioController_eliminarCodigoBarras",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -9370,6 +10141,17 @@
       "put": {
         "operationId": "TributacionController_guardarTasas",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "codigo",
             "required": true,
@@ -9489,7 +10271,19 @@
       },
       "post": {
         "operationId": "FacturacionController_crearSerie",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -9539,6 +10333,17 @@
       "patch": {
         "operationId": "FacturacionController_actualizarSerie",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "serie",
             "required": true,
@@ -9598,6 +10403,17 @@
         "operationId": "TributacionController_actualizarJurisdiccion",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "codigo",
             "required": true,
             "in": "path",
@@ -9654,7 +10470,19 @@
     "/api/v2/auth/registro": {
       "post": {
         "operationId": "AuthController_registrar",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -9718,7 +10546,19 @@
     "/api/v2/auth/login": {
       "post": {
         "operationId": "AuthController_login",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -9765,7 +10605,19 @@
     "/api/v2/auth/refresh": {
       "post": {
         "operationId": "AuthController_refresh",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -9872,6 +10724,19 @@
         "summary": "Cambiar el negocio activo de la sesión",
         "tags": [
           "Auth"
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
         ]
       }
     },
@@ -9919,7 +10784,19 @@
     "/api/v2/auth/logout": {
       "post": {
         "operationId": "AuthController_logout",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -9968,7 +10845,19 @@
     "/api/v2/auth/crear-usuario": {
       "post": {
         "operationId": "AuthController_crearUsuario",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -10020,7 +10909,19 @@
     "/api/v2/auth/cambiar-contrasena": {
       "post": {
         "operationId": "AuthController_cambiarContrasena",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -10069,7 +10970,19 @@
     "/api/v2/auth/restablecer-contrasena": {
       "post": {
         "operationId": "AuthController_restablecerContrasena",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -10113,7 +11026,19 @@
     "/api/v2/auth/restablecer-contrasena/confirmar": {
       "post": {
         "operationId": "AuthController_confirmarRestablecimiento",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -10157,7 +11082,19 @@
     "/api/v2/auth/verificar-correo": {
       "post": {
         "operationId": "AuthController_verificarCorreo",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -10201,7 +11138,19 @@
     "/api/v2/auth/reenviar-verificacion": {
       "post": {
         "operationId": "AuthController_reenviarVerificacion",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -10245,7 +11194,19 @@
     "/api/v2/auth/mfa/iniciar": {
       "post": {
         "operationId": "AuthController_mfaIniciar",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "responses": {
           "200": {
             "description": "Secreto y URL otpauth",
@@ -10284,7 +11245,19 @@
     "/api/v2/auth/mfa/confirmar": {
       "post": {
         "operationId": "AuthController_mfaConfirmar",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -10333,7 +11306,19 @@
     "/api/v2/auth/mfa/desactivar": {
       "post": {
         "operationId": "AuthController_mfaDesactivar",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -10426,6 +11411,17 @@
         "operationId": "AuthController_revocarSesion",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -10512,7 +11508,19 @@
     "/api/v2/auth/vincular-personal": {
       "post": {
         "operationId": "AuthController_vincularPersonal",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -10605,6 +11613,17 @@
         "operationId": "UsuariosController_actualizarAvatar",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -10663,6 +11682,17 @@
       "post": {
         "operationId": "UsuariosController_resetMfa",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -10746,6 +11776,19 @@
         "summary": "Aplicar la retención configurada a la auditoría",
         "tags": [
           "Auditoría"
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
         ]
       }
     },
@@ -10804,7 +11847,19 @@
     "/api/v2/empresas": {
       "post": {
         "operationId": "EmpresasController_crear",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -10920,6 +11975,17 @@
         "operationId": "EmpresasController_actualizarPack",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -10980,6 +12046,17 @@
         "operationId": "EmpresasController_actualizarPerfil",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -11038,6 +12115,17 @@
       "patch": {
         "operationId": "EmpresasController_actualizarSlug",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -11100,6 +12188,17 @@
       "patch": {
         "operationId": "EmpresasController_cambiarEstado",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -11224,6 +12323,17 @@
         "operationId": "EmpresasController_iniciarExportacion",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -11325,6 +12435,17 @@
         "operationId": "EmpresasController_solicitarEliminacion",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -11386,6 +12507,17 @@
         "operationId": "EmpresasController_cancelarEliminacion",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -11441,6 +12573,17 @@
       "post": {
         "operationId": "EmpresasController_purgarEliminacion",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -11500,6 +12643,17 @@
       "post": {
         "operationId": "EmpresasController_vendedor",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -11589,7 +12743,19 @@
       },
       "patch": {
         "operationId": "ConfiguracionSitioController_actualizar",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -11807,6 +12973,17 @@
         "operationId": "RegistrosController_guardarEsquema",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "empresaId",
             "required": true,
             "in": "path",
@@ -11981,6 +13158,17 @@
         "operationId": "CapacidadesController_actualizar",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "empresaId",
             "required": true,
             "in": "path",
@@ -12109,6 +13297,17 @@
       "patch": {
         "operationId": "CapacidadesController_actualizarNegocio",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "empresaId",
             "required": true,
@@ -12240,7 +13439,19 @@
       },
       "post": {
         "operationId": "PacksController_crear",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -12330,7 +13541,19 @@
       },
       "post": {
         "operationId": "PacksController_crearModelo",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -12532,6 +13755,17 @@
         "operationId": "ExtensionesController_crear",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "empresaId",
             "required": true,
             "in": "path",
@@ -12589,6 +13823,17 @@
       "patch": {
         "operationId": "ExtensionesController_cambiarEstado",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "empresaId",
             "required": true,
@@ -12656,6 +13901,17 @@
       "post": {
         "operationId": "ExtensionesController_validar",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "empresaId",
             "required": true,
@@ -12795,6 +14051,17 @@
         "operationId": "ExtensionesController_guardarValores",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "empresaId",
             "required": true,
             "in": "path",
@@ -12868,6 +14135,17 @@
       "delete": {
         "operationId": "ExtensionesController_eliminarValores",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "empresaId",
             "required": true,
@@ -12994,6 +14272,17 @@
         "operationId": "PartesController_crear",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "empresaId",
             "required": true,
             "in": "path",
@@ -13109,6 +14398,17 @@
         "operationId": "PartesController_actualizar",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "empresaId",
             "required": true,
             "in": "path",
@@ -13174,6 +14474,17 @@
       "delete": {
         "operationId": "PartesController_eliminar",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "empresaId",
             "required": true,
@@ -13271,6 +14582,17 @@
         "operationId": "PartesController_crearContacto",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "empresaId",
             "required": true,
             "in": "path",
@@ -13336,6 +14658,17 @@
       "patch": {
         "operationId": "PartesController_actualizarContacto",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "empresaId",
             "required": true,
@@ -13408,6 +14741,17 @@
       "delete": {
         "operationId": "PartesController_eliminarContacto",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "empresaId",
             "required": true,
@@ -13511,6 +14855,17 @@
         "operationId": "PartesController_crearDireccion",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "empresaId",
             "required": true,
             "in": "path",
@@ -13576,6 +14931,17 @@
       "patch": {
         "operationId": "PartesController_actualizarDireccion",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "empresaId",
             "required": true,
@@ -13648,6 +15014,17 @@
       "delete": {
         "operationId": "PartesController_eliminarDireccion",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "empresaId",
             "required": true,
@@ -13751,6 +15128,17 @@
         "operationId": "PartesController_crearRelacion",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "empresaId",
             "required": true,
             "in": "path",
@@ -13816,6 +15204,17 @@
       "delete": {
         "operationId": "PartesController_eliminarRelacion",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "empresaId",
             "required": true,
@@ -14004,6 +15403,17 @@
         "operationId": "NegociosController_aplicarPlantilla",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "empresaId",
             "required": true,
             "in": "path",
@@ -14061,6 +15471,17 @@
       "patch": {
         "operationId": "NegociosController_estado",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "empresaId",
             "required": true,
@@ -14142,6 +15563,17 @@
       "post": {
         "operationId": "PersonalController_transferir",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "empresaId",
             "required": true,
@@ -14287,6 +15719,17 @@
         "operationId": "NegociosController_crear",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "empresaId",
             "required": true,
             "in": "path",
@@ -14397,6 +15840,17 @@
         "operationId": "PersonalController_crearRol",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "empresaId",
             "required": true,
             "in": "path",
@@ -14501,6 +15955,17 @@
         "operationId": "PersonalController_actualizarRol",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "empresaId",
             "required": true,
             "in": "path",
@@ -14565,6 +16030,17 @@
         "operationId": "PersonalController_eliminarRol",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "empresaId",
             "required": true,
             "in": "path",
@@ -14624,6 +16100,17 @@
       "post": {
         "operationId": "PersonalController_crearPuesto",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "empresaId",
             "required": true,
@@ -14729,6 +16216,17 @@
         "operationId": "PersonalController_asignar",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "empresaId",
             "required": true,
             "in": "path",
@@ -14832,6 +16330,17 @@
       "post": {
         "operationId": "PersonalController_crearInvitacion",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "empresaId",
             "required": true,
@@ -14939,6 +16448,17 @@
         "operationId": "PersonalController_revocarInvitacion",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "empresaId",
             "required": true,
             "in": "path",
@@ -14993,6 +16513,17 @@
       "post": {
         "operationId": "PersonalController_reenviarInvitacion",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "empresaId",
             "required": true,
@@ -15096,6 +16627,17 @@
         "operationId": "PersonalPublicController_aceptar",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "token",
             "required": true,
             "in": "path",
@@ -15148,6 +16690,17 @@
       "post": {
         "operationId": "PersonalPublicController_aceptarExistente",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "token",
             "required": true,
@@ -15275,6 +16828,17 @@
       "post": {
         "operationId": "RegistrosController_crear",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "empresaId",
             "required": true,
@@ -15407,6 +16971,17 @@
         "operationId": "RegistrosController_actualizar",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "empresaId",
             "required": true,
             "in": "path",
@@ -15479,6 +17054,17 @@
       "delete": {
         "operationId": "RegistrosController_eliminar",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "empresaId",
             "required": true,
@@ -15573,7 +17159,19 @@
       },
       "post": {
         "operationId": "ApiKeysController_crear",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -15623,6 +17221,17 @@
       "delete": {
         "operationId": "ApiKeysController_revocar",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -15680,6 +17289,17 @@
       "post": {
         "operationId": "TokenApiKeyController_token",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "x-api-key",
             "required": false,
@@ -15856,6 +17476,17 @@
       "patch": {
         "operationId": "UsuariosController_actualizarTelefono",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -16052,6 +17683,19 @@
         "summary": "Solicitar el plan de expansión",
         "tags": [
           "Plataforma"
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
         ]
       }
     },
@@ -16125,6 +17769,17 @@
         "operationId": "PlataformaController_confirmar",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -16192,6 +17847,17 @@
         "operationId": "PlataformaController_cancelar",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -16244,14 +17910,14 @@
         "parameters": [
           {
             "name": "Idempotency-Key",
-            "required": true,
             "in": "header",
+            "required": true,
             "schema": {
               "type": "string",
               "minLength": 8,
               "maxLength": 255
             },
-            "description": "Clave opaca para reintentos seguros."
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
           }
         ],
         "requestBody": {
@@ -16543,6 +18209,17 @@
         "operationId": "RegionesTributariasController_actualizar",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "empresa_id",
             "required": true,
             "in": "path",
@@ -16660,6 +18337,17 @@
         "operationId": "PacksController_guardarRegiones",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "codigo",
             "required": true,
             "in": "path",
@@ -16726,6 +18414,17 @@
       "patch": {
         "operationId": "NegociosController_renombrar",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "empresaId",
             "required": true,
@@ -16806,6 +18505,17 @@
         "operationId": "PersonalController_actualizarPuesto",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "empresaId",
             "required": true,
             "in": "path",
@@ -16871,6 +18581,17 @@
         "operationId": "PersonalController_eliminarPuesto",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "empresaId",
             "required": true,
             "in": "path",
@@ -16930,6 +18651,17 @@
       "patch": {
         "operationId": "PersonalController_actualizarAsignacion",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "empresaId",
             "required": true,
@@ -16999,6 +18731,17 @@
         "operationId": "PersonalController_eliminarAsignacion",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "empresaId",
             "required": true,
             "in": "path",
@@ -17058,6 +18801,17 @@
       "patch": {
         "operationId": "PersonalController_actualizarInvitacion",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "empresaId",
             "required": true,
@@ -17127,6 +18881,17 @@
         "operationId": "PersonalController_eliminarInvitacion",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "empresaId",
             "required": true,
             "in": "path",
@@ -17185,7 +18950,19 @@
     "/api/v2/logistics/companies": {
       "post": {
         "operationId": "LogisticaEmpresasController_crear",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -17304,6 +19081,19 @@
           {
             "bearerAuth": []
           }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
         ]
       }
     },
@@ -17355,6 +19145,19 @@
           {
             "bearerAuth": []
           }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
         ]
       }
     },
@@ -17382,6 +19185,19 @@
         "security": [
           {
             "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
           }
         ]
       }
@@ -17424,6 +19240,17 @@
       "put": {
         "summary": "Guardar configuracion de inventario",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "negocio_id",
             "required": false,
@@ -17518,6 +19345,19 @@
           {
             "bearerAuth": []
           }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
         ]
       }
     },
@@ -17545,6 +19385,19 @@
         "security": [
           {
             "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
           }
         ]
       }
@@ -17589,6 +19442,17 @@
       "patch": {
         "summary": "Actualizar ubicacion",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "in": "path",
@@ -17664,6 +19528,17 @@
       "put": {
         "summary": "Fijar stock de un item en una ubicacion",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "in": "path",
@@ -17766,6 +19641,19 @@
         "security": [
           {
             "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
           }
         ]
       }
@@ -21526,12 +23414,13 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
-            "required": false,
+            "required": true,
             "schema": {
               "type": "string",
+              "minLength": 8,
               "maxLength": 255
             },
-            "description": "Clave opaca para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
           }
         ],
         "requestBody": {
@@ -21633,6 +23522,17 @@
         "operationId": "PedidosController_enviarCotizacion",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -21640,16 +23540,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 255
-            },
-            "description": "Clave opaca para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
           }
         ],
         "responses": {
@@ -21692,6 +23582,17 @@
         "operationId": "PedidosController_aceptarCotizacion",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -21699,16 +23600,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 255
-            },
-            "description": "Clave opaca para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
           }
         ],
         "responses": {
@@ -21751,6 +23642,17 @@
         "operationId": "PedidosController_rechazarCotizacion",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -21758,16 +23660,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 255
-            },
-            "description": "Clave opaca para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
           }
         ],
         "requestBody": {
@@ -22184,12 +24076,13 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
-            "required": false,
+            "required": true,
             "schema": {
               "type": "string",
+              "minLength": 8,
               "maxLength": 255
             },
-            "description": "Clave opaca para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
           }
         ],
         "requestBody": {
@@ -22330,7 +24223,19 @@
       },
       "post": {
         "operationId": "PagosController_crearProveedor",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -22380,6 +24285,17 @@
       "patch": {
         "operationId": "PagosController_actualizarProveedor",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "codigo",
             "required": true,
@@ -22495,6 +24411,17 @@
         "operationId": "PagosController_guardarConfiguracion",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -22603,6 +24530,19 @@
         "summary": "Crear método de pago (admin)",
         "tags": [
           "Pagos"
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
         ]
       }
     },
@@ -22610,6 +24550,17 @@
       "patch": {
         "operationId": "PagosController_actualizarMetodo",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "codigo",
             "required": true,
@@ -22750,6 +24701,19 @@
         "summary": "Crear fulfillment (admin)",
         "tags": [
           "Fulfillments"
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
         ]
       }
     },
@@ -22757,6 +24721,17 @@
       "patch": {
         "operationId": "FulfillmentsController_actualizar",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "codigo",
             "required": true,
@@ -22895,6 +24870,19 @@
         "summary": "Crear tipo de orden (admin)",
         "tags": [
           "Tipos de orden"
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
         ]
       }
     },
@@ -22948,6 +24936,17 @@
       "patch": {
         "operationId": "TiposOrdenController_actualizar",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "codigo",
             "required": true,
@@ -23007,6 +25006,17 @@
         "operationId": "TiposOrdenController_agregarTransicion",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "codigo",
             "required": true,
             "in": "path",
@@ -23064,6 +25074,17 @@
       "delete": {
         "operationId": "TiposOrdenController_eliminarTransicion",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "codigo",
             "required": true,
@@ -23162,6 +25183,17 @@
         "operationId": "PagosController_confirmarPago",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -23169,16 +25201,6 @@
               "type": "string",
               "format": "uuid"
             }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 255
-            },
-            "description": "Clave opaca para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
           }
         ],
         "responses": {
@@ -23221,6 +25243,17 @@
         "operationId": "PagosController_rechazarPago",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -23228,16 +25261,6 @@
               "type": "string",
               "format": "uuid"
             }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 255
-            },
-            "description": "Clave opaca para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
           }
         ],
         "requestBody": {
@@ -23290,6 +25313,17 @@
         "operationId": "PagosController_reembolsarPago",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -23297,16 +25331,6 @@
               "type": "string",
               "format": "uuid"
             }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 255
-            },
-            "description": "Clave opaca para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
           }
         ],
         "requestBody": {
@@ -23371,6 +25395,17 @@
         "operationId": "PagosController_contracargoPago",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -23378,16 +25413,6 @@
               "type": "string",
               "format": "uuid"
             }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 255
-            },
-            "description": "Clave opaca para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
           }
         ],
         "requestBody": {
@@ -23452,6 +25477,17 @@
         "operationId": "PagosController_conciliarPago",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -23459,16 +25495,6 @@
               "type": "string",
               "format": "uuid"
             }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 255
-            },
-            "description": "Clave opaca para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
           }
         ],
         "responses": {
@@ -23647,7 +25673,19 @@
       },
       "delete": {
         "operationId": "CarritoController_vaciar",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "responses": {
           "200": {
             "description": "Carrito vacío",
@@ -23686,7 +25724,19 @@
     "/api/v2/carrito/items": {
       "post": {
         "operationId": "CarritoController_agregar",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -23736,6 +25786,17 @@
       "patch": {
         "operationId": "CarritoController_actualizar",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "ofertaId",
             "required": true,
@@ -23793,6 +25854,17 @@
       "delete": {
         "operationId": "CarritoController_quitar",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "ofertaId",
             "required": true,
@@ -24034,6 +26106,17 @@
         "operationId": "ContratosController_crear",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "empresa_id",
             "required": false,
             "in": "query",
@@ -24145,6 +26228,17 @@
         "operationId": "ContratosController_actualizar",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -24210,6 +26304,17 @@
       "post": {
         "operationId": "ContratosController_finalizar",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -24398,6 +26503,17 @@
         "operationId": "SuscripcionesController_crear",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "empresa_id",
             "required": false,
             "in": "query",
@@ -24511,6 +26627,17 @@
         "operationId": "SuscripcionesController_pausar",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -24559,6 +26686,17 @@
       "post": {
         "operationId": "SuscripcionesController_reanudar",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -24609,6 +26747,17 @@
         "operationId": "SuscripcionesController_cancelar",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -24657,6 +26806,17 @@
       "post": {
         "operationId": "SuscripcionesController_renovar",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -24832,7 +26992,19 @@
       },
       "post": {
         "operationId": "SalonController_crearMesa",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -24882,6 +27054,17 @@
       "patch": {
         "operationId": "SalonController_actualizarMesa",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -25017,7 +27200,19 @@
       },
       "post": {
         "operationId": "SalonController_crearComanda",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -25067,6 +27262,17 @@
       "patch": {
         "operationId": "SalonController_actualizarComanda",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -25208,6 +27414,19 @@
         "summary": "Crear o actualizar el programa",
         "tags": [
           "Fidelización"
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
         ]
       }
     },
@@ -25306,6 +27525,19 @@
         "summary": "Emitir tarjeta para una parte",
         "tags": [
           "Fidelización"
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
         ]
       }
     },
@@ -25425,6 +27657,17 @@
       "post": {
         "operationId": "FidelizacionController_ajustar",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "in": "path",
@@ -25564,6 +27807,19 @@
         "summary": "Crear recompensa",
         "tags": [
           "Fidelización"
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
         ]
       }
     },
@@ -25571,6 +27827,17 @@
       "patch": {
         "operationId": "FidelizacionController_actualizarRecompensa",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "in": "path",
@@ -25671,6 +27938,19 @@
         "summary": "Canjear una recompensa",
         "tags": [
           "Fidelización"
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
         ]
       }
     },
@@ -25864,6 +28144,19 @@
         "summary": "Canjear una recompensa (comprador)",
         "tags": [
           "Fidelización"
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
         ]
       }
     },
@@ -26004,6 +28297,17 @@
         "operationId": "DevolucionesController_crear",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -26011,16 +28315,6 @@
               "type": "string",
               "format": "uuid"
             }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 255
-            },
-            "description": "Clave opaca para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
           }
         ],
         "requestBody": {
@@ -26186,6 +28480,17 @@
         "operationId": "DevolucionesController_aprobar",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -26316,6 +28621,17 @@
       "post": {
         "operationId": "DevolucionesController_recibir",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -26448,6 +28764,17 @@
         "operationId": "DevolucionesController_rechazar",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -26579,6 +28906,17 @@
         "operationId": "DevolucionesController_reembolsar",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -26628,6 +28966,17 @@
       "post": {
         "operationId": "DevolucionesController_notaCredito",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -26681,12 +29030,13 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
-            "required": false,
+            "required": true,
             "schema": {
               "type": "string",
+              "minLength": 8,
               "maxLength": 255
             },
-            "description": "Clave opaca para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
           }
         ],
         "requestBody": {
@@ -26748,12 +29098,13 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
-            "required": false,
+            "required": true,
             "schema": {
               "type": "string",
+              "minLength": 8,
               "maxLength": 255
             },
-            "description": "Clave opaca para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
           }
         ],
         "requestBody": {

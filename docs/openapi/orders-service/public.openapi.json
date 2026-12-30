@@ -17,12 +17,13 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
-            "required": false,
+            "required": true,
             "schema": {
               "type": "string",
+              "minLength": 8,
               "maxLength": 255
             },
-            "description": "Clave opaca para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
           }
         ],
         "requestBody": {
@@ -124,6 +125,17 @@
         "operationId": "PedidosController_enviarCotizacion",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -131,16 +143,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 255
-            },
-            "description": "Clave opaca para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
           }
         ],
         "responses": {
@@ -183,6 +185,17 @@
         "operationId": "PedidosController_aceptarCotizacion",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -190,16 +203,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 255
-            },
-            "description": "Clave opaca para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
           }
         ],
         "responses": {
@@ -242,6 +245,17 @@
         "operationId": "PedidosController_rechazarCotizacion",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -249,16 +263,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 255
-            },
-            "description": "Clave opaca para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
           }
         ],
         "requestBody": {
@@ -675,12 +679,13 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
-            "required": false,
+            "required": true,
             "schema": {
               "type": "string",
+              "minLength": 8,
               "maxLength": 255
             },
-            "description": "Clave opaca para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
           }
         ],
         "requestBody": {
@@ -779,276 +784,310 @@
       }
     },
     "/api/v2/admin/proveedores-pago": {
-        "get": {
-          "operationId": "PagosController_listarProveedores",
-          "parameters": [],
-          "responses": {
-            "200": {
-              "description": "Proveedores de pago",
-              "content": {
-                "application/json": {
-                  "schema": {
-                    "type": "object",
-                    "required": [
-                      "data",
-                      "meta"
-                    ],
-                    "properties": {
-                      "data": {
-                        "type": "array",
-                        "items": {
-                          "$ref": "#/components/schemas/OrdersProveedorPagoResponseDto"
-                        }
-                      },
-                      "meta": {
-                        "$ref": "#/components/schemas/MetaRespuesta"
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "security": [
-            {
-              "bearer": []
-            }
-          ],
-          "summary": "Listar proveedores de pago configurables",
-          "tags": [
-            "Pagos"
-          ]
-        },
-        "post": {
-          "operationId": "PagosController_crearProveedor",
-          "parameters": [],
-          "requestBody": {
-            "required": true,
+      "get": {
+        "operationId": "PagosController_listarProveedores",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Proveedores de pago",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OrdersCrearProveedorPagoRequestDto"
-                }
-              }
-            }
-          },
-          "responses": {
-            "201": {
-              "description": "Proveedor creado",
-              "content": {
-                "application/json": {
-                  "schema": {
-                    "type": "object",
-                    "required": [
-                      "data",
-                      "meta"
-                    ],
-                    "properties": {
-                      "data": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
                         "$ref": "#/components/schemas/OrdersProveedorPagoResponseDto"
-                      },
-                      "meta": {
-                        "$ref": "#/components/schemas/MetaRespuesta"
                       }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/MetaRespuesta"
                     }
                   }
                 }
               }
             }
-          },
-          "security": [
-            {
-              "bearer": []
-            }
-          ],
-          "summary": "Crear un proveedor de pago",
-          "tags": [
-            "Pagos"
-          ]
-        }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Listar proveedores de pago configurables",
+        "tags": [
+          "Pagos"
+        ]
       },
+      "post": {
+        "operationId": "PagosController_crearProveedor",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrdersCrearProveedorPagoRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Proveedor creado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/OrdersProveedorPagoResponseDto"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/MetaRespuesta"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Crear un proveedor de pago",
+        "tags": [
+          "Pagos"
+        ]
+      }
+    },
     "/api/v2/admin/proveedores-pago/{codigo}": {
-        "patch": {
-          "operationId": "PagosController_actualizarProveedor",
-          "parameters": [
-            {
-              "name": "codigo",
-              "required": true,
-              "in": "path",
-              "schema": {
-                "type": "string"
-              }
-            }
-          ],
-          "requestBody": {
-            "required": true,
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OrdersActualizarProveedorPagoRequestDto"
-                }
-              }
-            }
-          },
-          "responses": {
-            "200": {
-              "description": "Proveedor actualizado",
-              "content": {
-                "application/json": {
-                  "schema": {
-                    "type": "object",
-                    "required": [
-                      "data",
-                      "meta"
-                    ],
-                    "properties": {
-                      "data": {
-                        "$ref": "#/components/schemas/OrdersProveedorPagoResponseDto"
-                      },
-                      "meta": {
-                        "$ref": "#/components/schemas/MetaRespuesta"
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "security": [
-            {
-              "bearer": []
-            }
-          ],
-          "summary": "Actualizar un proveedor de pago",
-          "tags": [
-            "Pagos"
-          ]
-        }
-      },
-    "/api/v2/empresas/{id}/configuracion-pagos": {
-        "get": {
-          "operationId": "PagosController_consultarConfiguracion",
-          "parameters": [
-            {
-              "name": "id",
-              "required": true,
-              "in": "path",
-              "schema": {
-                "type": "string",
-                "format": "uuid"
-              }
+      "patch": {
+        "operationId": "PagosController_actualizarProveedor",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
             },
-            {
-              "name": "negocio_id",
-              "required": false,
-              "in": "query",
-              "schema": {
-                "type": "string",
-                "format": "uuid"
-              }
-            }
-          ],
-          "responses": {
-            "200": {
-              "description": "Configuración de pagos",
-              "content": {
-                "application/json": {
-                  "schema": {
-                    "type": "object",
-                    "required": [
-                      "data",
-                      "meta"
-                    ],
-                    "properties": {
-                      "data": {
-                        "$ref": "#/components/schemas/OrdersConfiguracionPagosResponseDto"
-                      },
-                      "meta": {
-                        "$ref": "#/components/schemas/MetaRespuesta"
-                      }
-                    }
-                  }
-                }
-              }
-            }
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
           },
-          "security": [
-            {
-              "bearer": []
+          {
+            "name": "codigo",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
             }
-          ],
-          "summary": "Consultar la configuración de pagos del tenant",
-          "tags": [
-            "Pagos"
-          ]
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrdersActualizarProveedorPagoRequestDto"
+              }
+            }
+          }
         },
-        "put": {
-          "operationId": "PagosController_guardarConfiguracion",
-          "parameters": [
-            {
-              "name": "id",
-              "required": true,
-              "in": "path",
-              "schema": {
-                "type": "string",
-                "format": "uuid"
-              }
-            },
-            {
-              "name": "negocio_id",
-              "required": false,
-              "in": "query",
-              "schema": {
-                "type": "string",
-                "format": "uuid"
-              }
-            }
-          ],
-          "requestBody": {
-            "required": true,
+        "responses": {
+          "200": {
+            "description": "Proveedor actualizado",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OrdersGuardarConfiguracionPagosRequestDto"
-                }
-              }
-            }
-          },
-          "responses": {
-            "200": {
-              "description": "Configuración guardada",
-              "content": {
-                "application/json": {
-                  "schema": {
-                    "type": "object",
-                    "required": [
-                      "data",
-                      "meta"
-                    ],
-                    "properties": {
-                      "data": {
-                        "$ref": "#/components/schemas/OrdersConfiguracionPagosResponseDto"
-                      },
-                      "meta": {
-                        "$ref": "#/components/schemas/MetaRespuesta"
-                      }
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/OrdersProveedorPagoResponseDto"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/MetaRespuesta"
                     }
                   }
                 }
               }
             }
-          },
-          "security": [
-            {
-              "bearer": []
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Actualizar un proveedor de pago",
+        "tags": [
+          "Pagos"
+        ]
+      }
+    },
+    "/api/v2/empresas/{id}/configuracion-pagos": {
+      "get": {
+        "operationId": "PagosController_consultarConfiguracion",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
-          ],
-          "summary": "Seleccionar el proveedor de pago del tenant",
-          "tags": [
-            "Pagos"
-          ]
-        }
+          },
+          {
+            "name": "negocio_id",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Configuración de pagos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/OrdersConfiguracionPagosResponseDto"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/MetaRespuesta"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Consultar la configuración de pagos del tenant",
+        "tags": [
+          "Pagos"
+        ]
       },
+      "put": {
+        "operationId": "PagosController_guardarConfiguracion",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "negocio_id",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrdersGuardarConfiguracionPagosRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Configuración guardada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/OrdersConfiguracionPagosResponseDto"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/MetaRespuesta"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Seleccionar el proveedor de pago del tenant",
+        "tags": [
+          "Pagos"
+        ]
+      }
+    },
     "/api/v2/admin/metodos-pago": {
       "post": {
         "operationId": "PagosController_crearMetodo",
@@ -1094,6 +1133,19 @@
         "summary": "Crear método de pago (admin)",
         "tags": [
           "Pagos"
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
         ]
       }
     },
@@ -1101,6 +1153,17 @@
       "patch": {
         "operationId": "PagosController_actualizarMetodo",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "codigo",
             "required": true,
@@ -1241,6 +1304,19 @@
         "summary": "Crear fulfillment (admin)",
         "tags": [
           "Fulfillments"
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
         ]
       }
     },
@@ -1248,6 +1324,17 @@
       "patch": {
         "operationId": "FulfillmentsController_actualizar",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "codigo",
             "required": true,
@@ -1386,6 +1473,19 @@
         "summary": "Crear tipo de orden (admin)",
         "tags": [
           "Tipos de orden"
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
         ]
       }
     },
@@ -1439,6 +1539,17 @@
       "patch": {
         "operationId": "TiposOrdenController_actualizar",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "codigo",
             "required": true,
@@ -1498,6 +1609,17 @@
         "operationId": "TiposOrdenController_agregarTransicion",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "codigo",
             "required": true,
             "in": "path",
@@ -1555,6 +1677,17 @@
       "delete": {
         "operationId": "TiposOrdenController_eliminarTransicion",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "codigo",
             "required": true,
@@ -1653,6 +1786,17 @@
         "operationId": "PagosController_confirmarPago",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -1660,16 +1804,6 @@
               "type": "string",
               "format": "uuid"
             }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 255
-            },
-            "description": "Clave opaca para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
           }
         ],
         "responses": {
@@ -1712,6 +1846,17 @@
         "operationId": "PagosController_rechazarPago",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -1719,16 +1864,6 @@
               "type": "string",
               "format": "uuid"
             }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 255
-            },
-            "description": "Clave opaca para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
           }
         ],
         "requestBody": {
@@ -1781,6 +1916,17 @@
         "operationId": "PagosController_reembolsarPago",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -1788,16 +1934,6 @@
               "type": "string",
               "format": "uuid"
             }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 255
-            },
-            "description": "Clave opaca para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
           }
         ],
         "requestBody": {
@@ -1862,6 +1998,17 @@
         "operationId": "PagosController_contracargoPago",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -1869,16 +2016,6 @@
               "type": "string",
               "format": "uuid"
             }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 255
-            },
-            "description": "Clave opaca para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
           }
         ],
         "requestBody": {
@@ -1943,6 +2080,17 @@
         "operationId": "PagosController_conciliarPago",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -1950,16 +2098,6 @@
               "type": "string",
               "format": "uuid"
             }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 255
-            },
-            "description": "Clave opaca para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
           }
         ],
         "responses": {
@@ -2138,7 +2276,19 @@
       },
       "delete": {
         "operationId": "CarritoController_vaciar",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "responses": {
           "200": {
             "description": "Carrito vacío",
@@ -2177,7 +2327,19 @@
     "/api/v2/carrito/items": {
       "post": {
         "operationId": "CarritoController_agregar",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -2227,6 +2389,17 @@
       "patch": {
         "operationId": "CarritoController_actualizar",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "ofertaId",
             "required": true,
@@ -2284,6 +2457,17 @@
       "delete": {
         "operationId": "CarritoController_quitar",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "ofertaId",
             "required": true,
@@ -2525,6 +2709,17 @@
         "operationId": "ContratosController_crear",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "empresa_id",
             "required": false,
             "in": "query",
@@ -2636,6 +2831,17 @@
         "operationId": "ContratosController_actualizar",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -2701,6 +2907,17 @@
       "post": {
         "operationId": "ContratosController_finalizar",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -2889,6 +3106,17 @@
         "operationId": "SuscripcionesController_crear",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "empresa_id",
             "required": false,
             "in": "query",
@@ -3002,6 +3230,17 @@
         "operationId": "SuscripcionesController_pausar",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -3050,6 +3289,17 @@
       "post": {
         "operationId": "SuscripcionesController_reanudar",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -3100,6 +3350,17 @@
         "operationId": "SuscripcionesController_cancelar",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -3148,6 +3409,17 @@
       "post": {
         "operationId": "SuscripcionesController_renovar",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -3323,7 +3595,19 @@
       },
       "post": {
         "operationId": "SalonController_crearMesa",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -3373,6 +3657,17 @@
       "patch": {
         "operationId": "SalonController_actualizarMesa",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -3508,7 +3803,19 @@
       },
       "post": {
         "operationId": "SalonController_crearComanda",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -3558,6 +3865,17 @@
       "patch": {
         "operationId": "SalonController_actualizarComanda",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -3699,6 +4017,19 @@
         "summary": "Crear o actualizar el programa",
         "tags": [
           "Fidelización"
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
         ]
       }
     },
@@ -3797,6 +4128,19 @@
         "summary": "Emitir tarjeta para una parte",
         "tags": [
           "Fidelización"
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
         ]
       }
     },
@@ -3916,6 +4260,17 @@
       "post": {
         "operationId": "FidelizacionController_ajustar",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "in": "path",
@@ -4055,6 +4410,19 @@
         "summary": "Crear recompensa",
         "tags": [
           "Fidelización"
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
         ]
       }
     },
@@ -4062,6 +4430,17 @@
       "patch": {
         "operationId": "FidelizacionController_actualizarRecompensa",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "in": "path",
@@ -4162,6 +4541,19 @@
         "summary": "Canjear una recompensa",
         "tags": [
           "Fidelización"
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
         ]
       }
     },
@@ -4355,6 +4747,19 @@
         "summary": "Canjear una recompensa (comprador)",
         "tags": [
           "Fidelización"
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          }
         ]
       }
     },
@@ -4495,6 +4900,17 @@
         "operationId": "DevolucionesController_crear",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -4502,16 +4918,6 @@
               "type": "string",
               "format": "uuid"
             }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 255
-            },
-            "description": "Clave opaca para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
           }
         ],
         "requestBody": {
@@ -4677,6 +5083,17 @@
         "operationId": "DevolucionesController_aprobar",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -4807,6 +5224,17 @@
       "post": {
         "operationId": "DevolucionesController_recibir",
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
           {
             "name": "id",
             "required": true,
@@ -4939,6 +5367,17 @@
         "operationId": "DevolucionesController_rechazar",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
             "name": "id",
             "required": true,
             "in": "path",
@@ -5066,105 +5505,127 @@
       }
     },
     "/api/v2/admin/devoluciones/{id}/reembolsar": {
-        "post": {
-          "operationId": "DevolucionesController_reembolsar",
-          "parameters": [
-            {
-              "name": "id",
-              "required": true,
-              "in": "path",
-              "schema": {
-                "type": "string",
-                "format": "uuid"
-              }
+      "post": {
+        "operationId": "DevolucionesController_reembolsar",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
-          ],
-          "responses": {
-            "200": {
-              "description": "Reembolso de la devolución",
-              "content": {
-                "application/json": {
-                  "schema": {
-                    "type": "object",
-                    "required": [
-                      "data",
-                      "meta"
-                    ],
-                    "properties": {
-                      "data": {
-                        "type": "object",
-                        "additionalProperties": true
-                      },
-                      "meta": {
-                        "$ref": "#/components/schemas/MetaRespuesta"
-                      }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reembolso de la devolución",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": true
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/MetaRespuesta"
                     }
                   }
                 }
               }
             }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reintentar el reembolso parcial de una devolución",
+        "tags": [
+          "Devoluciones"
+        ]
+      }
+    },
+    "/api/v2/admin/devoluciones/{id}/nota-credito": {
+      "post": {
+        "operationId": "DevolucionesController_notaCredito",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
           },
-          "security": [
-            {
-              "bearer": []
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
-          ],
-          "summary": "Reintentar el reembolso parcial de una devolución",
-          "tags": [
-            "Devoluciones"
-          ]
-        }
-      },
-      "/api/v2/admin/devoluciones/{id}/nota-credito": {
-        "post": {
-          "operationId": "DevolucionesController_notaCredito",
-          "parameters": [
-            {
-              "name": "id",
-              "required": true,
-              "in": "path",
-              "schema": {
-                "type": "string",
-                "format": "uuid"
-              }
-            }
-          ],
-          "responses": {
-            "200": {
-              "description": "Nota de crédito emitida",
-              "content": {
-                "application/json": {
-                  "schema": {
-                    "type": "object",
-                    "required": [
-                      "data",
-                      "meta"
-                    ],
-                    "properties": {
-                      "data": {
-                        "type": "object",
-                        "additionalProperties": true
-                      },
-                      "meta": {
-                        "$ref": "#/components/schemas/MetaRespuesta"
-                      }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Nota de crédito emitida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": true
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/MetaRespuesta"
                     }
                   }
                 }
               }
             }
-          },
-          "security": [
-            {
-              "bearer": []
-            }
-          ],
-          "summary": "Emitir o reintentar la nota de crédito de una devolución",
-          "tags": [
-            "Devoluciones"
-          ]
-        }
-      },
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Emitir o reintentar la nota de crédito de una devolución",
+        "tags": [
+          "Devoluciones"
+        ]
+      }
+    },
     "/api/v2/orders/cotizaciones": {
       "post": {
         "operationId": "PedidosController_crearCotizacion",
@@ -5172,12 +5633,13 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
-            "required": false,
+            "required": true,
             "schema": {
               "type": "string",
+              "minLength": 8,
               "maxLength": 255
             },
-            "description": "Clave opaca para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
           }
         ],
         "requestBody": {
@@ -5239,12 +5701,13 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
-            "required": false,
+            "required": true,
             "schema": {
               "type": "string",
+              "minLength": 8,
               "maxLength": 255
             },
-            "description": "Clave opaca para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+            "description": "Clave opaca obligatoria en POST críticos de dinero, stock y liquidaciones. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
           }
         ],
         "requestBody": {
@@ -5598,140 +6061,140 @@
         ]
       },
       "OrdersProveedorPagoResponseDto": {
-          "type": "object",
-          "properties": {
-            "codigo": {
-              "type": "string"
-            },
-            "nombre": {
-              "type": "string"
-            },
-            "tipo": {
-              "type": "string",
-              "enum": [
-                "simulado",
-                "http",
-                "manual"
-              ]
-            },
-            "activo": {
-              "type": "boolean"
-            },
-            "config": {
-              "type": "object",
-              "additionalProperties": true
-            }
+        "type": "object",
+        "properties": {
+          "codigo": {
+            "type": "string"
           },
-          "required": [
-            "codigo",
-            "nombre",
-            "tipo",
-            "activo",
-            "config"
-          ]
-        },
-      "OrdersCrearProveedorPagoRequestDto": {
-          "type": "object",
-          "properties": {
-            "codigo": {
-              "type": "string"
-            },
-            "nombre": {
-              "type": "string"
-            },
-            "tipo": {
-              "type": "string",
-              "enum": [
-                "simulado",
-                "http",
-                "manual"
-              ]
-            },
-            "activo": {
-              "type": "boolean"
-            },
-            "config": {
-              "type": "object",
-              "additionalProperties": true
-            }
+          "nombre": {
+            "type": "string"
           },
-          "required": [
-            "codigo",
-            "nombre",
-            "tipo"
-          ]
-        },
-      "OrdersActualizarProveedorPagoRequestDto": {
-          "type": "object",
-          "properties": {
-            "nombre": {
-              "type": "string"
-            },
-            "tipo": {
-              "type": "string",
-              "enum": [
-                "simulado",
-                "http",
-                "manual"
-              ]
-            },
-            "activo": {
-              "type": "boolean"
-            },
-            "config": {
-              "type": "object",
-              "additionalProperties": true
-            }
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "simulado",
+              "http",
+              "manual"
+            ]
+          },
+          "activo": {
+            "type": "boolean"
+          },
+          "config": {
+            "type": "object",
+            "additionalProperties": true
           }
         },
+        "required": [
+          "codigo",
+          "nombre",
+          "tipo",
+          "activo",
+          "config"
+        ]
+      },
+      "OrdersCrearProveedorPagoRequestDto": {
+        "type": "object",
+        "properties": {
+          "codigo": {
+            "type": "string"
+          },
+          "nombre": {
+            "type": "string"
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "simulado",
+              "http",
+              "manual"
+            ]
+          },
+          "activo": {
+            "type": "boolean"
+          },
+          "config": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "codigo",
+          "nombre",
+          "tipo"
+        ]
+      },
+      "OrdersActualizarProveedorPagoRequestDto": {
+        "type": "object",
+        "properties": {
+          "nombre": {
+            "type": "string"
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "simulado",
+              "http",
+              "manual"
+            ]
+          },
+          "activo": {
+            "type": "boolean"
+          },
+          "config": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      },
       "OrdersConfiguracionPagosResponseDto": {
-          "type": "object",
-          "properties": {
-            "empresa_id": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "negocio_id": {
-              "type": "string",
-              "format": "uuid",
-              "nullable": true
-            },
-            "proveedor_codigo": {
-              "type": "string"
-            },
-            "activo": {
-              "type": "boolean"
-            },
-            "config": {
-              "type": "object",
-              "additionalProperties": true
-            }
+        "type": "object",
+        "properties": {
+          "empresa_id": {
+            "type": "string",
+            "format": "uuid"
           },
-          "required": [
-            "empresa_id",
-            "proveedor_codigo",
-            "activo",
-            "config"
-          ]
+          "negocio_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "proveedor_codigo": {
+            "type": "string"
+          },
+          "activo": {
+            "type": "boolean"
+          },
+          "config": {
+            "type": "object",
+            "additionalProperties": true
+          }
         },
+        "required": [
+          "empresa_id",
+          "proveedor_codigo",
+          "activo",
+          "config"
+        ]
+      },
       "OrdersGuardarConfiguracionPagosRequestDto": {
-          "type": "object",
-          "properties": {
-            "proveedor_codigo": {
-              "type": "string"
-            },
-            "activo": {
-              "type": "boolean"
-            },
-            "config": {
-              "type": "object",
-              "additionalProperties": true
-            }
+        "type": "object",
+        "properties": {
+          "proveedor_codigo": {
+            "type": "string"
           },
-          "required": [
-            "proveedor_codigo"
-          ]
+          "activo": {
+            "type": "boolean"
+          },
+          "config": {
+            "type": "object",
+            "additionalProperties": true
+          }
         },
+        "required": [
+          "proveedor_codigo"
+        ]
+      },
       "OrdersMetodoPagoResponseDto": {
         "type": "object",
         "properties": {
