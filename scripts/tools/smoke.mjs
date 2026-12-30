@@ -97,6 +97,25 @@ async function api(metodo, ruta, cuerpo, token, opciones = {}) {
   }
 }
 
+/**
+ * Publica una oferta en la tienda del vendedor. Si el producto ya tiene una
+ * oferta automática (R-I-1), recupera la existente del catálogo público para
+ * que el smoke cubra ambas rutas sin fallar con 409.
+ */
+async function publicarOferta(itemId, margen, token, tiendaId) {
+  const publicacion = await api(
+    'POST',
+    '/api/v2/vendedores/productos',
+    { item_id: itemId, margen },
+    token,
+  );
+  if ([200, 201].includes(publicacion.status)) return publicacion;
+  if (publicacion.status !== 409) return publicacion;
+  const publica = await api('GET', `/api/v2/tiendas/${tiendaId}`);
+  const existente = (publica.json?.ofertas ?? []).find((oferta) => oferta.item_id === itemId);
+  return existente ? { status: 200, json: existente } : publicacion;
+}
+
 async function esperar(fn, descripcion, intentos = 20, intervaloMs = 800) {
   let ultimo = null;
   const deadline = Date.now() + WAIT_TIMEOUT_MS;
@@ -525,11 +544,11 @@ async function main() {
   }
 
   paso('Publica oferta con margen 15 % (TC-02: precio final = C$ 1 150,00)');
-  const oferta = await api(
-    'POST',
-    '/api/v2/vendedores/productos',
-    { item_id: producto.item_id ?? producto.id, margen: 15 },
+  const oferta = await publicarOferta(
+    producto.item_id ?? producto.id,
+    15,
     tokenVendedor,
+    tienda.json.id,
   );
   if (oferta.status === 201 || oferta.status === 200) {
     const esperado = '1150.00';
@@ -678,11 +697,11 @@ async function main() {
     fail(`producto con stock 1 → ${prodUno.status} ${JSON.stringify(prodUno.json)}`);
     process.exit(1);
   }
-  const ofertaUno = await api(
-    'POST',
-    '/api/v2/vendedores/productos',
-    { item_id: prodUno.json.item_id ?? prodUno.json.id, margen: 10 },
+  const ofertaUno = await publicarOferta(
+    prodUno.json.item_id ?? prodUno.json.id,
+    10,
     tokenVendedor,
+    tienda.json.id,
   );
   if (![200, 201].includes(ofertaUno.status) || !ofertaUno.json?.id) {
     fail(`oferta con stock 1 → ${ofertaUno.status} ${JSON.stringify(ofertaUno.json)}`);

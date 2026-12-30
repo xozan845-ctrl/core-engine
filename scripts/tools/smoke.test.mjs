@@ -195,11 +195,14 @@ test('smoke limita la espera de la saga asíncrona por paso', async () => {
       return redirigir(res, `/api/v2/tiendas/${slugTienda}`);
     }
     if (ruta.startsWith('/api/v2/tiendas/') && req.method === 'GET') {
-      const ofertas = ruta === '/api/v2/tiendas/tienda-1' ? [{}] : [];
+      const ofertas =
+        ruta === '/api/v2/tiendas/tienda-1'
+          ? [{ id: 'oferta-1', item_id: 'producto-1', precio_venta: '1150.00' }]
+          : [];
       return json(res, 200, { tienda: { id: 'tienda-1', slug: slugTienda }, ofertas });
     }
     if (ruta === '/api/v2/vendedores/productos') {
-      return json(res, 201, { id: 'oferta-1', precio_venta: '1150.00' });
+      return json(res, 409, { codigo: 'CONFLICTO', mensaje: 'Este item ya esta publicado en tu tienda.' });
     }
     if (ruta === '/api/v2/orders' && req.method === 'POST') {
       return json(res, 201, { id: 'orden-1' });
@@ -209,6 +212,8 @@ test('smoke limita la espera de la saga asíncrona por paso', async () => {
   }, 1_000, 200);
 
   assert.equal(result.code, 1);
+  assert.match(result.output, /Publica oferta con margen 15 %.*precio_venta=1150\.00/s);
+  assert.doesNotMatch(result.output, /oferta → 409/);
   assert.match(result.output, /Expiró la espera de 200 ms: orden pagada/);
   assert.equal(result.requests.some((ruta) => ruta.includes('/estado')), false);
 });
