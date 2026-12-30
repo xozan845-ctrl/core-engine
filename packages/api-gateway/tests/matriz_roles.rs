@@ -196,12 +196,6 @@ const MATRIZ: &[(&str, &str, &str, &str)] = &[
         "ROLES_INVENTARIO",
     ),
     (
-        "/api/v2/comercio/clientes",
-        "GET",
-        "finance-service",
-        "ROLES_COMERCIO",
-    ),
-    (
         "/api/v2/comercio/gastos",
         "POST",
         "finance-service",
@@ -224,12 +218,6 @@ const MATRIZ: &[(&str, &str, &str, &str)] = &[
         "POST",
         "finance-service",
         "ROLES_FINANZAS",
-    ),
-    (
-        "/api/v2/orders/abc/estado",
-        "PATCH",
-        "logistics-service",
-        "ROLES_ORDEN",
     ),
     ("/api/v2/field/sync", "POST", "field-service", "ROLES_CAMPO"),
     (
@@ -339,6 +327,23 @@ fn politicas_delegadas_documentadas_son_superconjunto_del_rol_base() {
             "GET",
             "stores-service",
             "ROLES_VENDEDOR",
+        ),
+        (
+            // El personal de tienda con `ordenes.leer` accede a la cartera de
+            // clientes en el ámbito de su tienda; finance-service conserva la
+            // autorización fina en `Comercio::ambito`.
+            "/api/v2/comercio/clientes",
+            "GET",
+            "finance-service",
+            "ROLES_COMERCIO",
+        ),
+        (
+            // El personal de tienda solo avanza estados si logistics-service
+            // valida el permiso `logistica.ordenes.actualizar`.
+            "/api/v2/orders/abc/estado",
+            "PATCH",
+            "logistics-service",
+            "ROLES_ORDEN",
         ),
     ];
     for (ruta, metodo, servicio, nombre) in casos {
