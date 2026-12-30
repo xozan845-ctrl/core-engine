@@ -6,7 +6,7 @@
  * Al portar el motor a otro repositorio del stack se edita este archivo (y
  * `manifest.mjs`); `scripts/engine/` no se toca.
  *
- * Core Engine es un **monorepo de crates Rust independientes**. El inventario
+ * Core Engine es un **monorepo de crates Rust en un workspace virtual**. El inventario
  * de servicios ya **no se hardcodea aquí**: se deriva de
  * `packages/<servicio>/service.json` (R-MS-9) a través de `services.mjs`.
  * `SERVICES` y `RUST_SERVICES` se reexportan para conservar la API del motor.
