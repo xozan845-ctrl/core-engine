@@ -47,9 +47,6 @@ impl Personal {
                 "La asignación debe incluir tienda o puesto.",
             ));
         }
-        if let Some(tienda_id) = datos.tienda_id.as_deref() {
-            self.assert_tienda(empresa_id, tienda_id).await?;
-        }
         let puesto_negocio = if let Some(puesto_id) = datos.puesto_id.as_deref() {
             self.assert_puesto(empresa_id, puesto_id, datos.tienda_id.as_deref())
                 .await?
@@ -68,6 +65,10 @@ impl Personal {
         Self::exigir_gestion(&contexto, negocio_id.as_deref())?;
         validar_alcance_negocio(negocio_id.as_deref(), rol_negocio.as_deref(), "rol")?;
         validar_alcance_negocio(negocio_id.as_deref(), puesto_negocio.as_deref(), "puesto")?;
+        if let Some(tienda_id) = datos.tienda_id.as_deref() {
+            self.assert_tienda_en_negocio(empresa_id, tienda_id, negocio_id.as_deref())
+                .await?;
+        }
         let mut tx = self.db.transaccion().await.map_err(interno)?;
         let fila = sqlx::query(
             "INSERT INTO identity.asignaciones_personal AS a
@@ -298,7 +299,8 @@ impl Personal {
         };
         if let Some(tienda_id) = tienda_deseada.as_deref() {
             if Some(tienda_id) != tienda_actual_texto.as_deref() {
-                self.assert_tienda(empresa_id, tienda_id).await?;
+                self.assert_tienda_en_negocio(empresa_id, tienda_id, negocio_texto.as_deref())
+                    .await?;
             }
         }
         let puesto_actual_texto = puesto_actual.map(|id| id.to_string());
@@ -505,6 +507,10 @@ impl Personal {
             None
         };
         validar_alcance_negocio(destino.as_deref(), puesto_negocio.as_deref(), "puesto")?;
+        if let Some(tienda_id) = datos.tienda_id.as_deref() {
+            self.assert_tienda_en_negocio(empresa_id, tienda_id, destino.as_deref())
+                .await?;
+        }
         let mut tx = self.db.transaccion().await.map_err(interno)?;
         let fila = sqlx::query(
             "UPDATE identity.asignaciones_personal AS a

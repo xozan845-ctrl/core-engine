@@ -27,6 +27,23 @@ pub const CAPACIDAD_CATALOGO_ITEMS: &str = "catalogo_items";
 
 pub const ROLES_VENDEDOR: &[&str] = &["vendedor", "empresario"];
 pub const ROLES_EMPRESARIO: &[&str] = &["empresario"];
+pub const ROLES_TIENDAS_LECTURA: &[&str] = &["vendedor", "coordinador", "supervisor", "operativo"];
+
+/// El empresario siempre puede listar las tiendas de su empresa; el personal
+/// delegado con permisos de personal/tiendas también, para elegir tiendas al
+/// gestionar asignaciones e invitaciones desde el workspace de empresa.
+pub fn puede_listar_tiendas_empresa(usuario: &UsuarioContexto) -> bool {
+    if usuario.rol == "empresario" {
+        return true;
+    }
+    ROLES_TIENDAS_LECTURA.contains(&usuario.rol.as_str())
+        && usuario.permisos.iter().any(|permiso| {
+            matches!(
+                permiso.as_str(),
+                "personal.leer" | "personal.gestionar" | "tiendas.leer"
+            )
+        })
+}
 pub const ROLES_TIENDA_GESTION: &[&str] =
     &["super_admin", "platform_admin", "vendedor", "empresario"];
 pub const ROLES_SOLO_VENDEDOR: &[&str] = &["vendedor"];
@@ -672,5 +689,46 @@ mod tests {
         assert!(!clave_interna_valida(&map, Some("otra")));
         assert!(!clave_interna_valida(&map, None));
         assert!(!clave_interna_valida(&HeaderMap::new(), Some("secreta")));
+    }
+    #[test]
+    fn debe_autorizar_listado_de_tiendas_de_empresa_solo_a_empresario_o_personal_delegado() {
+        let empresario = UsuarioContexto {
+            user_id: "u-1".into(),
+            rol: "empresario".into(),
+            ..Default::default()
+        };
+        assert!(puede_listar_tiendas_empresa(&empresario));
+
+        let delegado = UsuarioContexto {
+            user_id: "u-2".into(),
+            rol: "operativo".into(),
+            rol_empresa_id: Some("r-1".into()),
+            permisos: vec!["personal.leer".into()],
+            ..Default::default()
+        };
+        assert!(puede_listar_tiendas_empresa(&delegado));
+
+        let vendedor_con_permiso = UsuarioContexto {
+            user_id: "u-3".into(),
+            rol: "vendedor".into(),
+            permisos: vec!["tiendas.leer".into()],
+            ..Default::default()
+        };
+        assert!(puede_listar_tiendas_empresa(&vendedor_con_permiso));
+
+        let operativo_sin_permiso = UsuarioContexto {
+            user_id: "u-4".into(),
+            rol: "operativo".into(),
+            ..Default::default()
+        };
+        assert!(!puede_listar_tiendas_empresa(&operativo_sin_permiso));
+
+        let comprador_con_permiso = UsuarioContexto {
+            user_id: "u-5".into(),
+            rol: "comprador".into(),
+            permisos: vec!["personal.leer".into()],
+            ..Default::default()
+        };
+        assert!(!puede_listar_tiendas_empresa(&comprador_con_permiso));
     }
 }

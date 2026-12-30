@@ -14,6 +14,7 @@ pub mod empresas_logistica;
 pub mod envelope;
 pub mod extensiones;
 pub mod internal;
+pub mod invitaciones_tienda;
 pub mod negocios;
 pub mod onboarding;
 pub mod packs;
@@ -354,6 +355,14 @@ pub fn build_router(state: AppState) -> Router {
             post(personal::reenviar_invitacion),
         )
         .route(
+            "/api/v2/empresas/{empresa_id}/invitaciones/tienda",
+            get(invitaciones_tienda::listar).post(invitaciones_tienda::crear),
+        )
+        .route(
+            "/api/v2/empresas/{empresa_id}/invitaciones/tienda/{invitacion_id}/revocar",
+            post(invitaciones_tienda::revocar),
+        )
+        .route(
             "/api/v2/incorporaciones/{token}",
             get(personal::consultar_invitacion),
         )
@@ -364,6 +373,18 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v2/incorporaciones/{token}/aceptar-existente",
             post(personal::aceptar_invitacion_existente),
+        )
+        .route(
+            "/api/v2/incorporaciones/tienda/{token}",
+            get(invitaciones_tienda::consultar),
+        )
+        .route(
+            "/api/v2/incorporaciones/tienda/{token}/aceptar",
+            post(invitaciones_tienda::aceptar),
+        )
+        .route(
+            "/api/v2/incorporaciones/tienda/{token}/aceptar-existente",
+            post(invitaciones_tienda::aceptar_existente),
         )
         .route("/api/v2/regiones-tributarias", get(regiones::listar))
         .route(
@@ -592,16 +613,24 @@ async fn correlacion(State(state): State<AppState>, request: Request, next: Next
         .as_ref()
         .map(|u| u.user_id.clone())
         .or_else(|| Some("00000000-0000-0000-0000-000000000000".to_string()));
-    let rol_ctx = usuario.as_ref().map(|u| u.rol.clone()).or_else(|| {
-        Some(
-            if interna || auth_publico {
-                "super_admin"
-            } else {
-                "anon"
-            }
-            .to_string(),
-        )
-    });
+    // Las incorporaciones resuelven la invitación por token antes de aplicar
+    // la membresía; el contexto RLS debe poder leerla aunque el invitado ya
+    // tenga sesión de otro tenant (aceptar-existente). La autorización fina la
+    // hace el handler a partir del token firmado y del actor autenticado.
+    let rol_ctx = if ruta_actual.starts_with("/api/v2/incorporaciones/") {
+        Some("super_admin".to_string())
+    } else {
+        usuario.as_ref().map(|u| u.rol.clone()).or_else(|| {
+            Some(
+                if interna || auth_publico {
+                    "super_admin"
+                } else {
+                    "anon"
+                }
+                .to_string(),
+            )
+        })
+    };
     let metodo = request.method().as_str().to_string();
     let ruta = request
         .uri()
