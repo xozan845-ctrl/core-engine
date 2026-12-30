@@ -51,8 +51,9 @@ Es la fitness function del contrato de servicio. Contraste:
 
 1. **Manifiesto:** esquema JSON, campos obligatorios, nombre y bounded context.
 2. **Identidad:** carpeta = crate = binario = imagen = manifiesto.
-3. **Artefactos:** `Cargo.toml`, `Cargo.lock`, `Dockerfile`, `README.md`,
-   `src/main.rs`, `src/lib.rs`.
+3. **Artefactos:** `Cargo.toml`, `Dockerfile`, `README.md`, `src/main.rs`,
+   `src/lib.rs`; el `Cargo.lock` es único y compartido en la raíz del workspace
+   virtual (ADR-0079/R-CD-15).
 4. **Compose:** presencia por entorno, `PORT`, `OUTBOX_TABLA`.
 5. **Esquema:** `spec.schema` existe como `CREATE SCHEMA` en `infra/db/init`.
 6. **Módulos:** mínimos del perfil, declarados en `lib.rs`.
