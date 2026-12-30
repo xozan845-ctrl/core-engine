@@ -1,8 +1,18 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'fs';
 import { join, dirname } from 'path';
 import { createRequire } from 'module';
+import { randomUUID } from 'node:crypto';
 
 const require = createRequire(import.meta.url);
+
+function cabecerasIdempotencia(method, headers) {
+  const h = { 'Content-Type': 'application/json', ...headers };
+  if (String(method).toUpperCase() === 'POST') {
+    const existente = Object.keys(h).find((clave) => clave.toLowerCase() === 'idempotency-key');
+    if (!existente) h['Idempotency-Key'] = randomUUID();
+  }
+  return h;
+}
 
 /** Desenvuelve `{data,meta}` (R-C-1) sin alterar respuestas no migradas. */
 function desenvolver(body) {
@@ -37,7 +47,7 @@ export class ClientoHTTP {
 
   async post(path, body, headers) {
     const url = `${this.base}${path}`;
-    const h = { 'Content-Type': 'application/json', ...this.headers, ...(headers || {}) };
+    const h = cabecerasIdempotencia('POST', { ...this.headers, ...(headers || {}) });
     const res = await fetch(url, { method: 'POST', headers: h, body: body ? JSON.stringify(body) : undefined });
     const text = await res.text();
     let responseBody;
@@ -77,7 +87,7 @@ export class ClientoHTTP {
 
   async request(method, path, body, headers) {
     const url = `${this.base}${path}`;
-    const h = { 'Content-Type': 'application/json', ...this.headers, ...(headers || {}) };
+    const h = cabecerasIdempotencia(method, { ...this.headers, ...(headers || {}) });
     const res = await fetch(url, { method, headers: h, body: body ? JSON.stringify(body) : undefined });
     const text = await res.text();
     let responseBody;
