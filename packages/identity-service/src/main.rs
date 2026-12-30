@@ -181,6 +181,7 @@ async fn main() {
         Arc::clone(&email),
         stores,
         config.frontend_url.clone(),
+        config.jwt_secret.clone(),
     ));
     seed::sembrar(&usuarios, &db, &config).await;
     let estado = AppState::con_servicios(

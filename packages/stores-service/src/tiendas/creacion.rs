@@ -95,6 +95,17 @@ impl Tiendas {
                     if !es_violacion_unicidad(&error) {
                         return Err(ApiError::interno());
                     }
+                    if matches!(
+                        &error,
+                        sqlx::Error::Database(db)
+                            if db.constraint() == Some("idx_tiendas_vendedor_unico")
+                    ) {
+                        return Err(ApiError::conflicto_codigo(
+                            "Este vendedor ya tiene una tienda asignada.",
+                            "VENDEDOR_YA_TIENE_TIENDA",
+                            serde_json::json!({ "vendedor_id": vendedor_id }),
+                        ));
+                    }
                     if slug_explicito.is_some() || intento == max_intentos {
                         let usado = slug_explicito.as_deref().unwrap_or(&slug);
                         return Err(ApiError::conflicto(format!(

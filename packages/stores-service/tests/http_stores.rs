@@ -1024,6 +1024,65 @@ async fn debe_permitir_al_personal_asignado_gestionar_ofertas_de_su_tienda() {
     .await
 }
 
+#[tokio::test]
+async fn debe_permitir_listar_tiendas_de_empresa_a_personal_delegado() {
+    __core_engine_en_contexto(async {
+        let Some(url) = url() else { return };
+        let _guard = DB_LOCK.lock().await;
+        provisionar(&url).await;
+        let app = build_router(estado_completo(db().await));
+
+        let (status, creada, _) = enviar(
+            &app,
+            "POST",
+            "/api/v2/vendedores/tienda",
+            &[
+                ("x-user-id", USUARIO),
+                ("x-user-rol", "empresario"),
+                ("x-tenant", EMPRESA),
+            ],
+            Some(json!({"nombre": "Tienda lista", "slug": "tienda-lista"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{creada}");
+
+        let delegado = [
+            ("x-user-id", OTRO_USUARIO),
+            ("x-user-rol", "operativo"),
+            ("x-tenant", EMPRESA),
+            ("x-user-permisos", "personal.leer"),
+        ];
+        let (status, listado, _) = enviar(
+            &app,
+            "GET",
+            "/api/v2/empresarios/me/tiendas",
+            &delegado,
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{listado}");
+        assert_eq!(listado["data"].as_array().expect("tiendas").len(), 1);
+        assert_eq!(listado["data"][0]["nombre"], "Tienda lista");
+
+        let sin_permiso = [
+            ("x-user-id", OTRO_USUARIO),
+            ("x-user-rol", "operativo"),
+            ("x-tenant", EMPRESA),
+        ];
+        let (status, error, _) = enviar(
+            &app,
+            "GET",
+            "/api/v2/empresarios/me/tiendas",
+            &sin_permiso,
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(error["codigo"], "ACCESO_DENEGADO");
+    })
+    .await
+}
+
 fn __core_engine_contexto_pruebas() -> stores_service::logs::ContextoCorrelacion {
     stores_service::logs::ContextoCorrelacion {
         request_id: "pruebas".to_string(),
