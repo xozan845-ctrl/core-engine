@@ -37,6 +37,7 @@ Toda entrada del catálogo de conformidad declara:
 |---|---|---|
 | `services-contract` | R-MS-9..16, R-AF-1..3 | Manifiesto, perfil, módulos, compose, esquema, arranque, observabilidad, eventos, documentación |
 | `services-monorepo` | R-CD-3/4/14 | Artefactos de crate e imagen |
+| `delivery-supply-chain` | R-DS-7, R-CD-14/15, R-CI-5 | Workspace/lockfile único, imágenes/Actions por digest/SHA, advisories con caducidad y Dependabot |
 | `microservices-ci-contract` | R-MS-1, R-CI-5, R-COV-1/4 | Inventario y matriz de CI derivados de los manifiestos |
 | `microservices-tamano-modulos` | R-MS-7 | Presupuesto de tamaño y funciones por archivo |
 | `architecture-agnosticismo` | R-AR-5 | Sin acoplamiento a un vertical concreto; el alcance soportado (`retail` y `flota`) se fija por allowlist explícita según ADR-0059 |
