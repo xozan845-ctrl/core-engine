@@ -73,6 +73,18 @@ impl Db {
             .is_ok()
     }
 
+    /// Comprueba que la versión publicada por las migraciones coincida con la
+    /// esperada por este servicio (R-MS-11).
+    pub(crate) async fn esquema_migrado(&self, version: &str) -> bool {
+        sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM schema_version WHERE id = 1 AND version = $1)",
+        )
+        .bind(version)
+        .fetch_one(&self.pool)
+        .await
+        .unwrap_or(false)
+    }
+
     /// Transacción con los claims de RLS del contexto actual.
     /// Transacción con los claims de RLS del contexto actual (fail-closed, R-DB-2).
     pub async fn transaccion(&self) -> Result<Transaction<'static, Postgres>, sqlx::Error> {

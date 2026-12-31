@@ -69,7 +69,8 @@ async fn main() {
         Arc::clone(&metrics),
     );
 
-    let estado = AppState::con_db(config, Arc::clone(&metrics), Arc::clone(&db), capacidades);
+    let estado = AppState::con_db(config, Arc::clone(&metrics), Arc::clone(&db), capacidades)
+        .con_rabbit(Arc::clone(&rabbit));
     let app = build_router(estado);
 
     let listener = match tokio::net::TcpListener::bind(("0.0.0.0", puerto)).await {

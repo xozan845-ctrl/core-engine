@@ -8,6 +8,7 @@ use crate::items::Items;
 use crate::metrics::Metrics;
 use crate::operaciones::Operaciones;
 use crate::productos::Productos;
+use crate::rabbit::Rabbit;
 use crate::series::Series;
 use crate::servicios::Servicios;
 use std::sync::Arc;
@@ -17,6 +18,7 @@ use std::time::Instant;
 pub struct AppState {
     pub config: Arc<Config>,
     pub metrics: Arc<Metrics>,
+    pub rabbit: Option<Arc<Rabbit>>,
     pub capacidades: Arc<dyn Capacidades>,
     /// `None` solo en el estado de pruebas de infraestructura; las rutas de
     /// negocio fallan con 500 si no hay base de datos.
@@ -36,6 +38,7 @@ impl AppState {
         Self {
             config: Arc::new(config),
             metrics: Arc::new(metrics),
+            rabbit: None,
             capacidades: Arc::new(CapacidadesNoDisponible),
             db: None,
             items: None,
@@ -64,6 +67,7 @@ impl AppState {
         Self {
             config: Arc::new(config),
             metrics,
+            rabbit: None,
             capacidades,
             items: Some(items),
             productos: Some(productos),
@@ -74,6 +78,11 @@ impl AppState {
             db: Some(db),
             inicio: Instant::now(),
         }
+    }
+
+    pub fn con_rabbit(mut self, rabbit: Arc<Rabbit>) -> Self {
+        self.rabbit = Some(rabbit);
+        self
     }
 
     pub fn items(&self) -> Result<&Arc<Items>, crate::errors::ApiError> {
