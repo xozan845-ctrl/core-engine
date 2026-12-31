@@ -3,7 +3,7 @@
 use crate::errors::ApiError;
 use crate::jwt_keys::ClavesJwt;
 use crate::policy::{Politica, ROLES};
-use axum::http::{HeaderMap, HeaderValue};
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use jsonwebtoken::{decode, Algorithm, DecodingKey, Validation};
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -33,6 +33,9 @@ pub struct TokenPayload {
     pub logistics_company_id: Option<String>,
     #[serde(default)]
     pub permisos: Vec<String>,
+    /// Scopes de una API key (ADR-0083). Vacio en tokens de usuario.
+    #[serde(default)]
+    pub scopes: Vec<String>,
 }
 
 pub fn verificar_token(token: &str, claves: &ClavesJwt) -> Result<TokenPayload, ApiError> {
@@ -84,6 +87,34 @@ pub fn aplicar_auth(
             )));
         }
     }
+    if !payload.scopes.is_empty() {
+        match api_scopes::scope_requerido(metodo, ruta) {
+            Some(requerido) if api_scopes::permite_scope(&payload.scopes, requerido) => {}
+            Some(requerido) => {
+                return Err(ApiError::nueva(
+                    "SCOPE_INSUFICIENTE",
+                    format!("La API key no tiene el scope requerido: {requerido}."),
+                    StatusCode::FORBIDDEN,
+                )
+                .con_detalles(serde_json::json!({
+                    "scope_requerido": requerido,
+                    "scopes": payload.scopes,
+                })));
+            }
+            None if necesita_token => {
+                return Err(ApiError::nueva(
+                    "SCOPE_INSUFICIENTE",
+                    "La ruta no tiene un scope definido para API keys.",
+                    StatusCode::FORBIDDEN,
+                )
+                .con_detalles(serde_json::json!({
+                    "scope_requerido": null,
+                    "scopes": payload.scopes,
+                })));
+            }
+            None => {}
+        }
+    }
     let mut salida = HashMap::new();
     salida.insert("x-user-id".to_string(), payload.sub);
     salida.insert("x-user-email".to_string(), payload.email);
@@ -112,7 +143,12 @@ pub fn aplicar_auth(
     if !payload.permisos.is_empty() {
         salida.insert(PERMISOS_HEADER.to_string(), payload.permisos.join(","));
     }
-    let _ = (metodo, ruta);
+    if !payload.scopes.is_empty() {
+        salida.insert(
+            api_scopes::SCOPES_HEADER.to_string(),
+            payload.scopes.join(","),
+        );
+    }
     Ok(salida)
 }
 
@@ -312,6 +348,106 @@ mod tests {
                 .and_then(|valor| valor.to_str().ok()),
             Some("1700000000")
         );
+    }
+
+    fn token_con_scopes(secret: &str, rol: &str, scopes: &[&str]) -> String {
+        let payload = serde_json::json!({
+            "sub": "api-key:11111111-1111-4111-8111-111111111111",
+            "email": "api-key+deadbeef@core-engine.local",
+            "rol": rol,
+            "tipo": "access",
+            "tenant_id": "11111111-1111-4111-8111-111111111111",
+            "scopes": scopes,
+            "exp": chrono::Utc::now().timestamp() + 3600,
+        });
+        encode(
+            &Header::new(Algorithm::HS256),
+            &payload,
+            &EncodingKey::from_secret(secret.as_bytes()).expect("secret key"),
+        )
+        .expect("token")
+    }
+
+    #[test]
+    fn debe_exigir_scopes_en_api_keys_y_propagar_la_cabecera() {
+        let politica_catalogo =
+            encontrar_politica("/api/v2/catalog/items", "GET").expect("politica");
+        let mut map = HeaderMap::new();
+        map.insert(
+            "authorization",
+            format!(
+                "Bearer {}",
+                token_con_scopes("secreto", "empresario", &["catalogo:leer"])
+            )
+            .parse()
+            .expect("header"),
+        );
+        let inyectadas = aplicar_auth(
+            &map,
+            "GET",
+            "/api/v2/catalog/items",
+            Some(politica_catalogo),
+            &claves(),
+        )
+        .expect("scope permitido");
+        assert_eq!(
+            inyectadas
+                .get(api_scopes::SCOPES_HEADER)
+                .map(String::as_str),
+            Some("catalogo:leer")
+        );
+
+        let error = aplicar_auth(
+            &map,
+            "POST",
+            "/api/v2/catalog/items",
+            Some(politica_catalogo),
+            &claves(),
+        )
+        .expect_err("falta catalogo:escribir");
+        assert_eq!(error.codigo, "SCOPE_INSUFICIENTE");
+        assert_eq!(error.status, StatusCode::FORBIDDEN);
+
+        let politica_finanzas =
+            encontrar_politica("/api/v2/finanzas/kpis", "GET").expect("politica");
+        let error = aplicar_auth(
+            &map,
+            "GET",
+            "/api/v2/finanzas/kpis",
+            Some(politica_finanzas),
+            &claves(),
+        )
+        .expect_err("falta finanzas:leer");
+        assert_eq!(error.codigo, "SCOPE_INSUFICIENTE");
+
+        let politica_me = encontrar_politica("/api/v2/auth/me", "GET").expect("politica");
+        let error = aplicar_auth(&map, "GET", "/api/v2/auth/me", Some(politica_me), &claves())
+            .expect_err("falta cuenta:administrar");
+        assert_eq!(error.codigo, "SCOPE_INSUFICIENTE");
+
+        let mut sin_scopes = HeaderMap::new();
+        sin_scopes.insert(
+            "authorization",
+            format!("Bearer {}", token("secreto", "empresario", "access"))
+                .parse()
+                .expect("header"),
+        );
+        assert!(aplicar_auth(
+            &sin_scopes,
+            "GET",
+            "/api/v2/finanzas/kpis",
+            Some(politica_finanzas),
+            &claves()
+        )
+        .is_ok());
+        assert!(aplicar_auth(
+            &sin_scopes,
+            "GET",
+            "/api/v2/auth/me",
+            Some(politica_me),
+            &claves()
+        )
+        .is_ok());
     }
 
     #[test]
