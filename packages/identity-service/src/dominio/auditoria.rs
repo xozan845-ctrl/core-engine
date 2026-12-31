@@ -48,7 +48,7 @@ impl Auditoria {
             "SELECT to_jsonb(a) AS datos
                FROM identity.auditoria a
               WHERE a.empresa_id = $1::uuid
-                AND ($2::uuid IS NULL OR a.negocio_id = $2::uuid)
+                AND ($2::uuid IS NULL OR a.negocio_id IS NULL OR a.negocio_id = $2::uuid)
                 AND ($3::text IS NULL OR a.accion = $3)
                 AND ($4::timestamptz IS NULL OR a.creado_en >= $4::timestamptz)
                 AND ($5::timestamptz IS NULL OR a.creado_en <= $5::timestamptz)
