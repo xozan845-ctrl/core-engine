@@ -240,3 +240,41 @@ groups:
           summary: "Contenedor {{ $labels.name }} al 90% de memoria"
           description: "Revisar fuga o subir el límite."
           runbook_url: "https://github.com/xozan845-ctrl/core-engine/blob/develop/docs/runbook-observabilidad.md"
+
+  - name: core-engine-backups
+    rules:
+      - alert: BackupSinExito
+        expr: |
+          (time() - backup_last_success_timestamp_seconds > 93600)
+          or absent(backup_last_success_timestamp_seconds)
+        for: 30m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Backup lógico sin éxito en las últimas 26 h"
+          description: "El sidecar db-backup no actualiza backup_last_success_timestamp_seconds; revisar logs y ejecutar restore-verify."
+          runbook_url: "https://github.com/xozan845-ctrl/core-engine/blob/develop/docs/runbook-backup-restore.md"
+
+      - alert: BaseBackupSinExito
+        expr: |
+          (time() - backup_base_last_success_timestamp_seconds > 691200)
+          or absent(backup_base_last_success_timestamp_seconds)
+        for: 1h
+        labels:
+          severity: critical
+        annotations:
+          summary: "Base backup PITR sin éxito en los últimos 8 días"
+          description: "El sidecar db-basebackup no actualiza su marca; sin base backup no hay PITR real (ADR-0082)."
+          runbook_url: "https://github.com/xozan845-ctrl/core-engine/blob/develop/docs/runbook-pitr.md"
+
+      - alert: MinIOBackupSinExito
+        expr: |
+          (time() - backup_minio_last_success_timestamp_seconds > 93600)
+          or absent(backup_minio_last_success_timestamp_seconds)
+        for: 30m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Backup de MinIO sin éxito en las últimas 26 h"
+          description: "El sidecar minio-backup no actualiza su marca; revisar mc mirror y el bucket destino."
+          runbook_url: "https://github.com/xozan845-ctrl/core-engine/blob/develop/docs/runbook-backup-restore.md"
