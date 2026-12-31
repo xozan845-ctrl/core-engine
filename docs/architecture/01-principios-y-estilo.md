@@ -141,7 +141,8 @@ manifiesto (`dependencies.sync`).
 - Fechas ISO 8601 UTC con `Z`.
 - `Idempotency-Key` obligatoria en `POST` de dinero, stock y liquidaciones y
   opcional en el resto de mutaciones públicas (R-DI-4, ADR-0033); middleware y
-  contrato compartidos en `packages/idempotencia-http`.
+  contrato compartidos en `packages/idempotencia-http`; el catálogo de scopes de
+  API keys y su middleware viven en `packages/api-scopes` (ADR-0083).
 
 OpenAPI es la fuente del contrato público; `swagger:export` se versiona y CI
 falla si hay diff (R-DO-6/R-C-7).
