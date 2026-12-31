@@ -9,14 +9,15 @@ para que las decisiones no se diluyan (R-DO-7).
 
 | Área | Entrega | ADR / runbook |
 |---|---|---|
-| Backup/restore | Dump diario, retención, offsite manual y restore drill | [ADR-0044](./adr/0044-backup-restore-verificado.md), [runbook](./runbook-backup-restore.md) |
+| Backup/restore | Dump diario + MinIO + PITR activo, retención, offsite automatizado y restore drill | [ADR-0044](./adr/0044-backup-restore-verificado.md), [ADR-0081](./adr/0081-backup-minio-pitr-alertas.md), [runbook](./runbook-pitr.md) |
 | Webhooks salientes | Suscripciones por tenant, HMAC, reintentos, API admin | [ADR-0045](./adr/0045-webhooks-salientes.md) |
 | Cobro de plataforma | Plan `empresario_plus` USD 35/mes para >1 negocio, cobro manual | [ADR-0046](./adr/0046-suscripcion-plataforma-expansion.md) |
 | Onboarding | Alta autenticada e idempotente con estado y token fresco | [ADR-0047](./adr/0047-onboarding-idempotente.md) |
 | Regiones tributarias | Selección por pack/tenant, manifiesto fiscal y resolución fail-closed | [ADR-0049](./adr/0049-regiones-tributarias.md), [runbook](./runbook-regiones-tributarias.md) |
 | Rotación JWT | `kid` en el header, mapa `JWT_KEYS`/`JWT_ACTIVE_KID` y ventana de convivencia sin cortar sesiones | [ADR-0055](./adr/0055-rotacion-claves-jwt.md), [runbook](./runbook-gateway-auth.md) |
 | Resiliencia del gateway | Circuit breaker por destino, reintento idempotente y timeout por destino | [ADR-0056](./adr/0056-resiliencia-proxy-gateway.md) |
-| Readiness real | `/ready` con `SELECT 1` en los 15 servicios con BD y gateway sondeando `/ready` de los 15 en paralelo | [Cierre readiness](./audits/2026-12-03-cierre-readiness.md), R-MS-11 |
+| Readiness profundo | `/ready` con DB + RabbitMQ + `schema_version` en los 14 servicios con BD; gateway agregando `/ready` y deploy esperando `/ready` en prod | [Cierre readiness](./audits/2026-12-03-cierre-readiness.md), [ADR-0082](./adr/0082-readiness-profundo-y-estado-compartido.md), R-MS-11 |
+| Estado compartido y resiliencia | Redis para rate limit/circuit breaker con ≥2 réplicas, outbox sin locks durante publish, poller DLQ por cola y alertas de backup verificadas | [ADR-0082](./adr/0082-readiness-profundo-y-estado-compartido.md), R-CD-16 |
 | Cierre fiscal multirregión | Series por empresa/región, catálogo de tasas, exenciones, retenciones, declaraciones por tenant, formato de moneda y adaptador DGI de referencia | [ADR-0049](./adr/0049-regiones-tributarias.md) |
 
 ## Backlog priorizado
@@ -45,7 +46,7 @@ para que las decisiones no se diluyan (R-DO-7).
 
 | # | Tema | Estado actual | Disparador | Diseño mínimo | Aceptación |
 |---|---|---|---|---|---|
-| 1 | **PITR real** | Dump lógico diario; RPO 24 h | Un tenant con volumen alto o requisito de RPO < 24 h | `wal_level=replica`, `archive_mode=on`, archivado WAL fuera del host, `pg_basebackup`/pgBackRest y restore drill con timestamp | Restaurar a un minuto concreto en staging y documentar RPO/RTO |
+| 1 | **PITR real** | Implementado (2026-12-30, ADR-0081): `archive_mode=on` + `archive_timeout=60`, `wal_archive`, `db-basebackup`, `pitr-drill.sh` y restore a timestamp; RPO objetivo < 15 min | Un tenant con volumen alto o requisito de RPO < 15 min | Mantener retención y copia offsite del archivo WAL/base backup; medir RPO real en game day | Restaurar a un minuto concreto en staging y documentar RPO/RTO |
 | 2 | **Scopes de API keys + auditoría de eventos** | La key solo tiene `rol`; rotación manual; `creado_por`/`ultimo_uso_en`, sin eventos de auditoría | Integrador tercero o requisito de mínimo privilegio | Columna `scopes text[]` (o tabla), incluir en JWT, enforce en gateway/servicios, registrar creación/rotación/revocación/uso en `identity.auditoria` | Una key con scopes limitados no puede llamar rutas fuera de su alcance; la auditoría muestra cada evento |
 | 3 | **SSRF hardening de webhooks** | Implementado (2026-12-03): bloquea IP literal, loopback, privadas, CGNAT, IPv4 mapeada y nombres que resuelven a la red interna (DNS rebinding); allowlist por tenant y egress proxy pendientes. Ver [cierre](./audits/2026-12-03-endurecimiento-ssrf-webhooks.md) | Webhooks de tenant ya operativos y auditoría de seguridad | Resolver DNS en la conexión y rechazar rangos no públicos; allowlist por tenant y egress proxy como siguiente capa | Alta de `http://127.0.0.1` rechazada; un nombre que resuelve a `127.0.0.1` tampoco se entrega |
 | 4 | **Circuit breaker, reintentos y timeout por ruta en gateway** | Implementado (ADR-0056): breaker por destino, retry idempotente y timeout por destino | Latencia de un upstream afectando al resto | Estados cerrado/abierto/semiabierto, retry idempotente y timeout por destino | Un upstream caído no arrastra al gateway y se recupera solo |
@@ -55,7 +56,7 @@ para que las decisiones no se diluyan (R-DO-7).
 
 | # | Tema | Estado actual | Disparador | Diseño mínimo | Aceptación |
 |---|---|---|---|---|---|
-| 6 | **Rate limit y caché distribuidos** | `RateLimit` en memoria por réplica; solo caché de readiness | Más de una réplica del gateway o picos entre instancias | Redis (o Postgres con `pg_advisory`/tabla TTL) para ventanas y caché de lectura | Dos réplicas comparten el mismo límite y no duplican conteos |
+| 6 | **Rate limit y caché distribuidos** | Implementado para rate limit y circuit breaker (2026-12-30, ADR-0082): Redis compartido con `REDIS_URL`; con `GATEWAY_REPLICAS > 1` es obligatorio. La caché de lectura queda para otro ciclo | Más de una réplica del gateway o picos entre instancias | Extender Redis a caché de lectura solo cuando se mida contención | Dos réplicas comparten el mismo límite/circuito y no duplican conteos |
 | 7 | **Réplicas de lectura** | Una `DATABASE_URL` para lectura/escritura | Reportes/analytics compitiendo con checkout | `DATABASE_REPLICA_URL` y pool de lectura separado por servicio; consistencia explícita | Reportes leen de réplica sin afectar la latencia de escritura |
 | 8 | **Búsqueda dedicada** | Trigram GIN en PostgreSQL (`99_busqueda_trigram.sql`) | Catálogo > ~1M ítems o búsqueda semántica/facetada | Índice externo (OpenSearch/Meilisearch) con outbox de indexación y fallback a SQL | Búsqueda con facetas y relevancia sin degradar checkout |
 | 9 | **OpenTelemetry real** | `OTEL_EXPORTER_OTLP_ENDPOINT` en `.env*`, sin crate ni exportador; logs JSON + Prometheus/Grafana propios | Necesidad de trazas entre servicios o correlación con APM | `tracing` + `opentelemetry-otlp` en un crate compartido, propagación W3C y muestreo configurable | Una orden se sigue de gateway a finance en el APM |
@@ -72,14 +73,16 @@ para que las decisiones no se diluyan (R-DO-7).
 
 ## Qué no se hará ahora (y por qué)
 
-- **No** se introduce Redis solo para el rate limit: el despliegue actual es de
-  una réplica y el propio README del gateway lo documenta como “por réplica”.
+- **No** se usa Redis como caché general ni para lógica de negocio: solo es el
+  estado compartido del gateway cuando hay ≥2 réplicas (ADR-0082); con una
+  réplica/tests se conserva el estado local.
 - **No** se cambia PostgreSQL por un motor de búsqueda: el trigram cubre el MVP
   y el costo operativo de un índice externo no se justifica todavía.
 - **No** se convierte la plataforma en un motor de plugins: ADR-0001 decide
   explícitamente no construir un ERP universal ni un workflow genérico.
-- **No** se activa PITR sin ventana de mantenimiento y restore drill: un
-  `archive_command` mal configurado es peor que no tener PITR.
+- **No** se amplía el RPO del PITR sin restore drill: ya está activo con
+  `archive_mode=on`, base backup y ensayo `pitr-drill.sh` (ADR-0081); cualquier
+  cambio de retención o archivo WAL exige actualizar el runbook y evidencia.
 
 ## Cómo se prioriza
 

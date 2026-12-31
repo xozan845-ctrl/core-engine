@@ -1,0 +1,12 @@
+# 05 — Operación, DR y resiliencia (`R-CD-16`)
+
+Reglas para que la operación deje de ser de laboratorio: backups fuera del
+host, PITR activo con ensayo reproducible, readiness profundo, estado
+compartido del gateway, backpressure acotado y alertas que llegan a guardia.
+Complementa [`../microservice/03-contrato-servicio.md`](../microservice/03-contrato-servicio.md)
+(`R-MS-11`), [`../data/02-seguridad.md`](../data/02-seguridad.md) (`R-DS-6`) y
+[`../observability/02-telemetria.md`](../observability/02-telemetria.md) (`R-TM-5`).
+
+| ID | Regla |
+|---|---|
+| R-CD-16 | **Operación, DR y resiliencia verificables**: (a) los compose de stage/prod (y dev) activan PostgreSQL con `archive_mode=on`, `archive_command` al volumen `wal_archive` y sidecar `db-basebackup` con retención; el restore se prueba con `scripts/tools/pitr-drill.sh` y `infra/db/restore-pitr.sh` contra una instancia nueva, y la evidencia se registra en `docs/runbook-pitr.md`; (b) MinIO se respalda con el sidecar `minio-backup` (snapshots con retención) y el workflow `backup.yml` hace espejo offsite verificado con `mc diff`; las ejecuciones programadas del workflow fallan cerrado si faltan `BACKUP_DATABASE_URL` o los secretos de MinIO; (c) el workflow `backup.yml` incluye un job `restore-verify` y un job `pitr-drill` en PostgreSQL efímero; (d) Alertmanager exige `ALERTMANAGER_WEBHOOK_URL` no vacío, lo expande con `infra/alertmanager/render-config.sh` y `npm run alerts:verify` comprueba la entrega real al webhook en CI; existen alertas y métricas de backup lógico, base backup, MinIO, outbox y DLQ; (e) todo `/ready` con BD comprueba PostgreSQL, RabbitMQ (si el perfil lo usa) y la versión de esquema de `public.schema_version` frente a la última migración, devolviendo `503` y detalle `checks` si falla alguno; `deploy.yml` espera `/ready` también en producción (nunca solo `/health`); (f) rate limit y circuit breaker del gateway usan Redis como estado compartido cuando se configura; con `GATEWAY_REPLICAS > 1` el arranque falla si falta `REDIS_URL`, y sin Redis (una réplica/tests) se conserva el estado local; (g) el outbox reclama el lote y confirma la transacción antes de publicar en RabbitMQ (sin mantener `FOR UPDATE` durante la red, con lease de 5 min y liberación al fallar) y cada cola DLQ tiene su propia tarea de reintento, sin dormir secuencialmente el poller compartido. La suite `delivery-operacion` verifica estos invariantes y `pitr-drill`/`alerts:verify` aportan la prueba ejecutable. |

@@ -7,7 +7,8 @@ tocar producción y cómo se revierte un despliegue malo.
 **`R-CD-1..8`** vinieron de `ci/03-deploy.md` el 2026-10-01 al crearse esta área
 (mismas IDs, nunca se renumeran); **`R-CD-9..13`** son las reglas nuevas de
 entornos y Dockploy; **`R-CD-14`** es la higiene de la imagen de runtime y
-**`R-CD-15`** la cadena de suministro reproducible.
+**`R-CD-15`** la cadena de suministro reproducible y **`R-CD-16`** la
+operación, DR y resiliencia verificables.
 
 ## Archivos
 
@@ -17,6 +18,7 @@ entornos y Dockploy; **`R-CD-14`** es la higiene de la imagen de runtime y
 | `02-entornos.md` | Etapas (desarrollo local + stage + producción), un proyecto Dockploy con environments, promoción y gate de producción, smoke post-despliegue, rollback | `R-CD` (9–13) |
 | `03-imagen.md` | Higiene de la imagen de runtime: usuario no-root y poda de devDependencies | `R-CD` (14) |
 | `04-cadena-suministro.md` | Workspace Rust único, imágenes y Actions fijadas por digest/SHA, advisories con caducidad y auditoría periódica | `R-CD` (15) |
+| `05-operacion-dr-y-resiliencia.md` | PITR y backup de MinIO, readiness profundo, estado compartido, outbox sin locks y alertas verificables | `R-CD` (16) |
 
 > El modelo de ramas que estos despliegues consumen vive en
 > [`../git/00-entornos.md`](../git/00-entornos.md) (`R-GE-*`): aquí se despliega
@@ -30,6 +32,7 @@ entornos y Dockploy; **`R-CD-14`** es la higiene de la imagen de runtime y
 | `R-CD-*` | 9–13 | `02-entornos.md` | Entornos Dockploy, promoción, gate, smoke y rollback |
 | `R-CD-*` | 14 | `03-imagen.md` | Higiene de la imagen de runtime (usuario no-root, poda de devDependencies) |
 | `R-CD-*` | 15 | `04-cadena-suministro.md` | Cadena de suministro reproducible, lockfile único y excepciones con caducidad |
+| `R-CD-*` | 16 | `05-operacion-dr-y-resiliencia.md` | Operación, DR y resiliencia verificables (PITR, MinIO, readiness profundo, Redis compartido, outbox/DLQ, alertas) |
 
 ## Guía rápida del despliegue
 
@@ -64,6 +67,6 @@ gh run list --branch develop --limit 3
 gh run list --branch staging --limit 3
 gh run list --branch main --limit 3
 
-# sanidad del deploy de producción (smoke, R-CD-12)
-curl -fsS http://<gateway-prod>/health
+# sanidad del deploy de producción (readiness + smoke, R-CD-12/R-CD-16)
+curl -fsS -H "x-internal-key: $INTERNAL_API_KEY" http://<gateway-prod>/ready
 ```
