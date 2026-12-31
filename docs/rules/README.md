@@ -44,13 +44,13 @@ rules/
 | `architecture/` | ✅ **activa** (sin auditar) | [`architecture/README.md`](./architecture/README.md) | Arquitectura: CQRS/Event Sourcing por dominio, coreografía, outbox, DLQ, autonomía, caché TTL; naming de archivos/clases/tablas/commits; fitness functions, baseline de deuda y ADR (IDs `R-AR/R-NC/R-AF`) |
 | `microservice/` | ✅ **activa** (sin auditar) | [`microservice/README.md`](./microservice/README.md) | Estructura de crates Rust (capas `http/` y dominio, DI por `AppState`, DTOs, fail-fast, shutdown, división de módulos, README por paquete), **manifiesto `service.json`, perfiles, `/health` vs `/ready` y propiedad de datos** (IDs `R-MS/R-MI`) |
 | `gateway/` | ✅ **activa** (sin auditar) | [`gateway/README.md`](./gateway/README.md) | API Gateway: single entry point, edge offloading, JWT + scrub de headers, TTLs, errores normalizados (ADR-06), versionamiento (IDs `R-GW`) |
-| `data/` | ✅ **activa** (sin auditar) | [`data/README.md`](./data/README.md) | Integridad (centavos, stock atómico, estados, idempotencia, partida doble) y seguridad (secretos, PII, DTOs, rate limiting, `npm audit`, `cargo audit`/`cargo deny`) (IDs `R-DI/R-DS`) |
+| `data/` | ✅ **activa** (sin auditar) | [`data/README.md`](./data/README.md) | Integridad (centavos, stock atómico, estados, idempotencia, partida doble) y seguridad (secretos, PII, DTOs, rate limiting compartido, `npm audit`, `cargo audit`/`cargo deny`) (IDs `R-DI/R-DS`) |
 | `db/` | ✅ **activa** (sin auditar) | [`db/README.md`](./db/README.md) | Postgres: schema-per-service, RLS, transacciones, índices, soft delete, migraciones; Supabase: paridad, Auth, secretos (IDs `R-DB/R-SB`) |
 | `observability/` | ✅ **activa** (sin auditar) | [`observability/README.md`](./observability/README.md) | Logs JSON + `x-request-id`; métricas Prometheus, labels RED, dashboards as code, alertas (IDs `R-OB/R-TM`) |
 | `test/` | ✅ **activa** ⚠️ snapshot heredado | [`test/README.md`](./test/README.md) | Reglas de testing: unit, integración, E2E, contrato, robustez, cobertura, QA gates (IDs `R-U/R-I/R-E/R-C/…/R-QA`) |
 | `git/` | ✅ **activa** (sin auditar) | [`git/README.md`](./git/README.md) | Flujo git profesional: `git add`, `git commit -m`, `git push`, `gh pr` y el modelo de tres entornos (`develop` → `staging` → `main`, hotfix) (IDs `R-GA/R-GC/R-GP/R-PR/R-GE`) |
 | `ci/` | ✅ **activa** (sin auditar) | [`ci/README.md`](./ci/README.md) | CI: gatillos push/PR (incluye `staging`), entorno, evidencia (IDs `R-CI/R-EN`) |
-| `cd/` | ✅ **activa** (2026-10-01) | [`cd/README.md`](./cd/README.md) | Deploy continuo en Dockploy: un proyecto con environments `staging`/`produccion` (desarrollo local, R-CD-9), artefactos de release, gate de producción, smoke y rollback, higiene de imagen y cadena de suministro reproducible (IDs `R-CD` 1–15, venidas de `ci/03`) |
+| `cd/` | ✅ **activa** (2026-10-01) | [`cd/README.md`](./cd/README.md) | Deploy continuo en Dockploy: un proyecto con environments `staging`/`produccion` (desarrollo local, R-CD-9), artefactos de release, gate de producción, smoke y rollback, higiene de imagen, cadena de suministro reproducible y operación/DR/resiliencia verificable (IDs `R-CD` 1–16, venidas de `ci/03`) |
 | `ai/` | ✅ **activa** (nueva) | [`ai/README.md`](./ai/README.md) | Reglas obligatorias para IAs: contexto, atomicidad, uso correcto de tools y estricto apego al workflow (IDs `R-IA`) |
 | `documentation/` | ✅ **activa** (nueva) | [`documentation/README.md`](./documentation/README.md) | Reglas sobre documentación como código: READMEs, ADRs, variables de entorno, contrato OpenAPI y taxonomía de superficies (IDs `R-DO`) |
 | `_meta/` | ⚠️ **no normativo** | [`_meta/README.md`](./_meta/README.md) | Derivados: checklist, snapshots de auditoría, histórico |
@@ -86,6 +86,10 @@ El área `test/` es el ejemplo canónico al que apuntan las demás.
   rollback) + `R-GE-*` en [`git/00-entornos.md`](./git/00-entornos.md); `R-CI-1`
   se enmendó para incluir `staging` en los gatillos (`ci.yml`). La decisión
   queda registrada en [`../decisiones.md`](../decisiones.md) como ADR-12.
+- **Operación, DR y resiliencia (2026-12-30):** se añadió `R-CD-16`
+  ([`cd/05-operacion-dr-y-resiliencia.md`](./cd/05-operacion-dr-y-resiliencia.md)),
+  se actualizó `R-MS-11` (readiness profundo) y `R-DS-6` (estado compartido),
+  con ADR-0081 y ADR-0082.
 - **Cadena de suministro reproducible (2026-12-30):** se añadió `R-CD-15`
   ([`cd/04-cadena-suministro.md`](./cd/04-cadena-suministro.md)), se enmendó
   `R-CD-14` y `R-DS-7`, y se pasó a un workspace Rust virtual con un único

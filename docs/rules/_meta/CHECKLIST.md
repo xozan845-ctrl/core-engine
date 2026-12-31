@@ -36,6 +36,7 @@ Matriz completa en [`06-estandares-cobertura.md`](../test/06-estandares-cobertur
 - [ ] **R-MS-7** — Ningún archivo de `src/` nuevo supera 800 líneas de producción o 20 funciones públicas (dominio con SQL); si el PR toca uno del baseline, lo divide y retira su entrada de `scripts/config/module-size-baseline.json`.
 - [ ] **G-7** — `npm run lint` + `cargo fmt --check` + `cargo clippy --locked --all-targets -- -D warnings` en verde.
 - [ ] **R-CD-15/R-DS-7** — Imágenes base y Actions por digest/SHA, workspace con `Cargo.lock` único, `supply-chain` en CI, excepciones con caducidad vigente y evidencia en `docs/cadena-suministro.md`.
+- [ ] **R-CD-16** — PITR (`archive_mode=on` + `db-basebackup` + `pitr-drill`), backup de MinIO, readiness profundo, estado compartido Redis con ≥2 réplicas, outbox sin locks durante publish, alertas de backup/DLQ y `alerts:verify` en CI.
 
 ## 3. Unit ([`01-reglas-unit.md`](../test/01-reglas-unit.md))
 
@@ -144,7 +145,7 @@ Matriz completa en [`06-estandares-cobertura.md`](../test/06-estandares-cobertur
 
 - [ ] **R-MS-9** — El PR actualiza `packages/<servicio>/service.json` si cambia puerto, esquema, perfil, capacidades, eventos, dependencias, SLO u owner.
 - [ ] **R-MS-10** — El servicio cumple los módulos mínimos de su perfil (`edge/core/transactional/consumer/olap`).
-- [ ] **R-MS-11** — `/health` (liveness) y `/ready` (readiness, 503 si falta BD/Rabbit) existen y tienen semántica correcta.
+- [ ] **R-MS-11** — `/health` (liveness) y `/ready` profundo (DB + RabbitMQ + `schema_version`, 503 y `checks` si falla alguno); `deploy.yml` espera `/ready` también en prod.
 - [ ] **R-MS-12** — `PORT`, `EXPOSE` y `spec.port` coinciden; escucha en `0.0.0.0`; sin estado local.
 - [ ] **R-MS-13** — `owner`, `lifecycle` y `slo` son reales y están alineados con `docs/slo.md`.
 - [ ] **R-MS-14** — Eventos declarados, con un solo dueño, presentes en `src/`, consumidores idempotentes y outbox si publica.
