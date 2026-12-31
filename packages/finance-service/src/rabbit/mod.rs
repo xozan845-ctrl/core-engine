@@ -327,6 +327,13 @@ impl Rabbit {
         });
     }
 
+    /// Indica si el cliente conserva una conexión y canal activos para
+    /// publicar/consumir (usado por `/ready`).
+    pub async fn disponible(&self) -> bool {
+        let estado = self.estado.lock().await;
+        estado.conectado && estado.canal.is_some()
+    }
+
     pub async fn cerrar(&self) {
         let mut estado = self.estado.lock().await;
         estado.conectado = false;

@@ -7,6 +7,7 @@ use crate::db::Db;
 use crate::metrics::Metrics;
 use crate::precios::Precios;
 use crate::promociones::Promociones;
+use crate::rabbit::Rabbit;
 use crate::tarifas::Tarifas;
 use std::sync::Arc;
 use std::time::Instant;
@@ -15,6 +16,7 @@ use std::time::Instant;
 pub struct AppState {
     pub config: Arc<Config>,
     pub metrics: Arc<Metrics>,
+    pub rabbit: Option<Arc<Rabbit>>,
     pub capacidades: Arc<dyn Capacidades>,
     pub db: Option<Arc<Db>>,
     pub precios: Option<Arc<Precios>>,
@@ -29,6 +31,7 @@ impl AppState {
         Self {
             config: Arc::new(config),
             metrics: Arc::new(metrics),
+            rabbit: None,
             capacidades: Arc::new(CapacidadesNoDisponible),
             db: None,
             precios: None,
@@ -48,6 +51,7 @@ impl AppState {
         Self {
             config: Arc::new(config),
             metrics,
+            rabbit: None,
             capacidades,
             precios: Some(Arc::new(Precios::nueva(Arc::clone(&db)))),
             tarifas: Some(Arc::new(Tarifas::nueva(Arc::clone(&db)))),
@@ -56,6 +60,11 @@ impl AppState {
             db: Some(db),
             inicio: Instant::now(),
         }
+    }
+
+    pub fn con_rabbit(mut self, rabbit: Arc<Rabbit>) -> Self {
+        self.rabbit = Some(rabbit);
+        self
     }
 
     pub fn db(&self) -> Result<&Arc<Db>, crate::errors::ApiError> {
