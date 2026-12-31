@@ -2170,12 +2170,19 @@ async fn debe_crear_listar_y_canjear_api_keys() {
         let mut headers_actor = autorizacion(&empresario.id, "empresario");
         headers_actor.push(("x-tenant", empresa.clone()));
         let actor_headers = headers(&headers_actor);
+        let mut headers_negocio = headers_actor.clone();
+        headers_negocio.push(("x-negocio", Uuid::new_v4().to_string()));
+        let auditoria_headers = headers(&headers_negocio);
 
         let (status, creada) = enviar(
             &ctx.app,
             "POST",
             "/api/v2/api-keys",
-            json!({ "nombre": "Integración de prueba", "rol": "operativo" }),
+            json!({
+                "nombre": "Integración de prueba",
+                "rol": "operativo",
+                "scopes": ["pedidos:leer", "catalogo:leer", "pedidos:leer"]
+            }),
             &actor_headers,
         )
         .await;
@@ -2185,6 +2192,10 @@ async fn debe_crear_listar_y_canjear_api_keys() {
         assert!(key.starts_with("cek_"));
         assert_eq!(creada["data"]["empresa_id"], empresa);
         assert_eq!(creada["data"]["estado"], "activa");
+        assert_eq!(
+            creada["data"]["scopes"],
+            json!(["catalogo:leer", "pedidos:leer"])
+        );
 
         let (status, listado) = enviar(
             &ctx.app,
@@ -2195,11 +2206,13 @@ async fn debe_crear_listar_y_canjear_api_keys() {
         )
         .await;
         assert_eq!(status, StatusCode::OK);
-        assert!(listado["data"]
+        let item = listado["data"]
             .as_array()
             .expect("keys")
             .iter()
-            .any(|item| item["id"] == id));
+            .find(|item| item["id"] == id)
+            .expect("key listada");
+        assert_eq!(item["scopes"], json!(["catalogo:leer", "pedidos:leer"]));
 
         let (status, token) = enviar(
             &ctx.app,
@@ -2219,11 +2232,78 @@ async fn debe_crear_listar_y_canjear_api_keys() {
         .expect("jwt");
         assert_eq!(payload.rol, "operativo");
         assert_eq!(payload.tenant_id.as_deref(), Some(empresa.as_str()));
+        assert_eq!(payload.scopes, vec!["catalogo:leer", "pedidos:leer"]);
+
+        let (status, auditoria) = enviar(
+            &ctx.app,
+            "GET",
+            &format!("/api/v2/empresas/{empresa}/auditoria"),
+            Value::Null,
+            &auditoria_headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let acciones: Vec<&str> = auditoria["data"]
+            .as_array()
+            .expect("auditoria")
+            .iter()
+            .filter_map(|evento| evento["accion"].as_str())
+            .collect();
+        assert!(acciones.contains(&"api_key.creada"));
+        assert!(acciones.contains(&"api_key.uso"));
+
+        let (status, rotada) = enviar(
+            &ctx.app,
+            "POST",
+            &format!("/api/v2/api-keys/{id}/rotar"),
+            json!({ "expira_en_dias": 30 }),
+            &actor_headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        let nueva_key = rotada["data"]["key"]
+            .as_str()
+            .expect("nueva key")
+            .to_string();
+        let nuevo_id = rotada["data"]["id"].as_str().expect("nuevo id").to_string();
+        assert_ne!(nuevo_id, id);
+        assert!(nueva_key.starts_with("cek_"));
+        assert_eq!(rotada["data"]["rol"], "operativo");
+        assert_eq!(
+            rotada["data"]["scopes"],
+            json!(["catalogo:leer", "pedidos:leer"])
+        );
+
+        let (status, _) = enviar(
+            &ctx.app,
+            "POST",
+            "/api/v2/auth/token",
+            Value::Null,
+            &[("x-api-key", key.as_str())],
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+        let (status, token_nuevo) = enviar(
+            &ctx.app,
+            "POST",
+            "/api/v2/auth/token",
+            Value::Null,
+            &[("x-api-key", nueva_key.as_str())],
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let payload_nuevo = identity_service::auth::verificar_token(
+            token_nuevo["data"]["access_token"].as_str().expect("jwt"),
+            &identity_service::jwt_keys::ClavesJwt::solo_legado("secreto-de-prueba"),
+        )
+        .expect("jwt");
+        assert_eq!(payload_nuevo.scopes, vec!["catalogo:leer", "pedidos:leer"]);
 
         let (status, revocada) = enviar(
             &ctx.app,
             "DELETE",
-            &format!("/api/v2/api-keys/{id}"),
+            &format!("/api/v2/api-keys/{nuevo_id}"),
             Value::Null,
             &actor_headers,
         )
@@ -2236,10 +2316,75 @@ async fn debe_crear_listar_y_canjear_api_keys() {
             "POST",
             "/api/v2/auth/token",
             Value::Null,
-            &[("x-api-key", key.as_str())],
+            &[("x-api-key", nueva_key.as_str())],
         )
         .await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+        let (status, auditoria) = enviar(
+            &ctx.app,
+            "GET",
+            &format!("/api/v2/empresas/{empresa}/auditoria"),
+            Value::Null,
+            &auditoria_headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let acciones: Vec<&str> = auditoria["data"]
+            .as_array()
+            .expect("auditoria")
+            .iter()
+            .filter_map(|evento| evento["accion"].as_str())
+            .collect();
+        assert!(acciones.contains(&"api_key.rotada"));
+        assert!(acciones.contains(&"api_key.revocada"));
+
+        let (status, por_defecto) = enviar(
+            &ctx.app,
+            "POST",
+            "/api/v2/api-keys",
+            json!({ "nombre": "Integración default", "rol": "vendedor" }),
+            &actor_headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(
+            por_defecto["data"]["scopes"]
+                .as_array()
+                .expect("scopes")
+                .len(),
+            api_scopes::SCOPES.len()
+        );
+
+        let (status, error) = enviar(
+            &ctx.app,
+            "POST",
+            "/api/v2/api-keys",
+            json!({
+                "nombre": "Integración inválida",
+                "rol": "vendedor",
+                "scopes": ["catalogo:borrar"]
+            }),
+            &actor_headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(error["codigo"], "SCOPE_NO_PERMITIDO");
+
+        let (status, error) = enviar(
+            &ctx.app,
+            "POST",
+            "/api/v2/api-keys",
+            json!({
+                "nombre": "Integración vacía",
+                "rol": "vendedor",
+                "scopes": []
+            }),
+            &actor_headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(error["codigo"], "SCOPE_NO_PERMITIDO");
 
         let (status, error) = enviar(
             &ctx.app,
