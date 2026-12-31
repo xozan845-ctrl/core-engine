@@ -13,8 +13,9 @@ por trimestre; un cambio de SLO exige ADR.
 | Outbox | eventos pendientes por servicio | **< 100** | 5 min |
 | DLQ | crecimiento neto de `.dlq` | **0** | 15 min |
 | Parking DLQ | `core_engine_dlq_pending_messages` sin remediar | **0** | 4 h (ADR-0065) |
-| Backup | último dump correcto | **< 26 h** | diario |
-| Recuperación | restore verificado | **RTO 2 h / RPO 24 h** | por incidente |
+| Backup | último dump/base backup/MinIO correcto | **< 26 h** (base **< 8 días**) | diario/semanal |
+| Recuperación | restore verificado/PITR | **RTO 2 h / RPO < 15 min** | por incidente |
+| PITR | `pitr-drill.sh` en verde | **100 %** de ensayos | semanal |
 
 El error budget es **0,5 % mensual** (≈ 3 h 36 min de indisponibilidad). Las
 alertas de quema están en `infra/prometheus/rules/slo.yml`.
@@ -26,9 +27,10 @@ alertas de quema están en `infra/prometheus/rules/slo.yml`.
 - **Secundario:** backend de la plataforma; entra si el primario no responde en
   15 min o si el incidente toca datos/dinero.
 - **Escalado:** primario → secundario → responsable de plataforma → CTO.
-- **Canal:** el webhook de Alertmanager (`ALERTMANAGER_WEBHOOK_URL`) debe apuntar
-  a Slack/PagerDuty/telefono del primario. Sin esa URL, las alertas solo se ven
-  en la UI de Alertmanager y **no hay guardia real**.
+- **Canal:** `ALERTMANAGER_WEBHOOK_URL` es obligatoria (Alertmanager falla al
+  arrancar si está vacía) y debe apuntar a Slack/PagerDuty/teléfono del
+  primario; `npm run alerts:verify` comprueba la entrega real en CI. Sin esa
+  URL no hay guardia real.
 - **Traspaso:** cada cambio de guardia deja un resumen de alertas abiertas,
   incidentes y despliegues recientes.
 
@@ -44,6 +46,7 @@ alertas de quema están en `infra/prometheus/rules/slo.yml`.
 ## 4. Runbooks
 
 - Observabilidad y alertas: [`runbook-observabilidad.md`](./runbook-observabilidad.md)
+- PITR: [`runbook-pitr.md`](./runbook-pitr.md)
 - Entrega y rollback: [`runbook-entrega.md`](./runbook-entrega.md)
 - Backup/restore: [`runbook-backup-restore.md`](./runbook-backup-restore.md)
 - Incidentes y postmortem: [`runbook-incidentes.md`](./runbook-incidentes.md)
