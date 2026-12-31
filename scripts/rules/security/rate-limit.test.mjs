@@ -36,7 +36,7 @@ export default defineSuite({
     test('R-DS-6: /ready pasa por el limitador', () => {
       assert.ok(LIMITE.includes('"/ready"'), 'falta la ruta /ready en el limitador');
       assert.ok(
-        /\.rate\s*\.\s*consumir\(/.test(HTTP),
+        /\.rate\s*\.\s*consumir(?:_compartido)?\(/.test(HTTP),
         '/ready no consume el limitador',
       );
     });
