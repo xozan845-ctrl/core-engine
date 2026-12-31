@@ -50,6 +50,7 @@ export const requiredSuites = [
     file: 'rules/security/excessive-data-exposure.test.mjs',
   },
   { id: 'security-authz-matrix', file: 'rules/security/authz-matrix.test.mjs' },
+  { id: 'security-api-key-scopes', file: 'rules/security/api-key-scopes.test.mjs' },
   { id: 'security-headers-cors', file: 'rules/security/headers-cors.test.mjs' },
   { id: 'security-rate-limit', file: 'rules/security/rate-limit.test.mjs' },
   { id: 'security-sql-injection', file: 'rules/security/sql-injection.test.mjs' },

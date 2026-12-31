@@ -136,22 +136,27 @@ export default defineSuite({
           problemas.push(`packages/${paquete}/Cargo.toml: debe heredar rust-version.workspace`);
         }
       }
-      const servicios = paquetes.filter((paquete) => paquete !== 'idempotencia-http');
+      const cratesCompartidas = ['api-scopes', 'idempotencia-http'];
+      const servicios = paquetes.filter((paquete) => !cratesCompartidas.includes(paquete));
       for (const servicio of SERVICES) {
         if (!paquetes.includes(servicio)) {
           problemas.push(`${servicio}: no está en los miembros del workspace`);
         }
       }
-      if (!paquetes.includes('idempotencia-http')) {
-        problemas.push('idempotencia-http debe ser miembro del workspace');
+      for (const crate of cratesCompartidas) {
+        if (!paquetes.includes(crate)) {
+          problemas.push(`${crate} debe ser miembro del workspace`);
+        }
       }
       for (const archivo of dockerfiles) {
         const dockerfile = leer(archivo);
         if (!dockerfile.includes('COPY Cargo.toml Cargo.lock ./')) {
           problemas.push(`${archivo}: no copia el workspace raíz`);
         }
-        if (!dockerfile.includes('COPY packages/idempotencia-http ./packages/idempotencia-http')) {
-          problemas.push(`${archivo}: no copia la crate compartida idempotencia-http`);
+        for (const crate of cratesCompartidas) {
+          if (!dockerfile.includes(`COPY packages/${crate} ./packages/${crate}`)) {
+            problemas.push(`${archivo}: no copia la crate compartida ${crate}`);
+          }
         }
         for (const paquete of servicios) {
           const patron = `COPY packages/${paquete}/Cargo.toml packages/${paquete}/Cargo.toml`;
