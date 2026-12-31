@@ -35,8 +35,8 @@ impl Outbox {
         &self.tabla
     }
 
-    /// Reclama y publica hasta 50 eventos pendientes. La transacción mantiene
-    /// el `FOR UPDATE SKIP LOCKED` mientras se confirma la publicación.
+    /// Reclama y publica hasta 50 eventos pendientes: el lote se marca con un
+    /// lease de 5 min y se confirma la transacción antes de publicar en RabbitMQ.
     pub async fn publicar_pendientes(
         &self,
         db: &Db,
