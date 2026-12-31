@@ -6,6 +6,7 @@ WORKDIR /repo
 # El workspace virtual usa un único Cargo.lock; --locked exige todos los manifiestos.
 COPY Cargo.toml Cargo.lock ./
 COPY packages/idempotencia-http ./packages/idempotencia-http
+COPY packages/api-scopes ./packages/api-scopes
 COPY packages/analytics-service/Cargo.toml packages/analytics-service/Cargo.toml
 COPY packages/api-gateway/Cargo.toml packages/api-gateway/Cargo.toml
 COPY packages/commissions-service/Cargo.toml packages/commissions-service/Cargo.toml

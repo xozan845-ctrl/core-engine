@@ -205,5 +205,6 @@
   "20261229_06_logistica_zonas.sql": "a5f1db1fb8d22f84f376b9b0f25ba2233f28ade57db687ef8077e5c1ed46fd98",
   "20261229_07_logistica_configuracion.sql": "3f38a56da454f47277564e0b8a532826599f7db480245732b18f4f41c367a383",
   "20261230_01_invitaciones_tienda.sql": "93ad05d8172ae65a0f39587a67fdfd4832cc30fa08991ba5c6ea353a6d64dbeb",
-  "20261230_02_invitaciones_tienda_consistencia.sql": "7a7485a75a51f5a0c2a9c49dbac6ce3e944dc08eadb268673f1f2f4a234a2ac8"
+  "20261230_02_invitaciones_tienda_consistencia.sql": "7a7485a75a51f5a0c2a9c49dbac6ce3e944dc08eadb268673f1f2f4a234a2ac8",
+  "20261231_01_api_key_scopes_auditoria.sql": "eabdd7e228223d78eaf9c6a39d97bb4212b8645f9a7f8ee6bdd2ceb523b1d428"
 }

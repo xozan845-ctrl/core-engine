@@ -44,7 +44,7 @@ const DOCS_HTML: &str = r#"<!doctype html>
 </html>
 "#;
 
-const ESQUEMA_VERSION_ESPERADA: &str = "20261230_02_invitaciones_tienda_consistencia.sql";
+const ESQUEMA_VERSION_ESPERADA: &str = "20261231_01_api_key_scopes_auditoria.sql";
 
 pub fn build_router(state: AppState) -> Router {
     let router = Router::new()
@@ -145,6 +145,7 @@ pub(crate) fn aplicar_capas(router: Router, state: AppState) -> Router {
             idempotencia,
             idempotencia_http::middleware::<crate::db::Db>,
         ))
+        .layer(axum::middleware::from_fn(api_scopes::exigir_scopes))
         .layer(middleware::from_fn_with_state(state, correlacion))
 }
 
