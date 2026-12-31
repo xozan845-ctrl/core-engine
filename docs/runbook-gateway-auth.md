@@ -37,11 +37,23 @@ Crear (empresario sobre su tenant; admin con `empresa_id`):
 curl -X POST https://api.example.com/api/v2/api-keys \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
-  -d '{"nombre":"Contabilidad","rol":"vendedor","expira_en_dias":90}'
+  -d '{"nombre":"Contabilidad","rol":"vendedor","expira_en_dias":90,"scopes":["catalogo:leer","pedidos:leer"]}'
 ```
 
 La respuesta incluye `key` **una sola vez**. Guardarla en el gestor de secretos
 del cliente; el servidor solo conserva el hash SHA-256 y el prefijo.
+`scopes` es opcional: si se omite se conceden todos los scopes (compatibilidad
+con keys existentes); para mínimo privilegio declarar solo los necesarios.
+La respuesta y el listado incluyen `scopes`.
+
+Scopes disponibles (catálogo `packages/api-scopes`, 28 en total):
+`catalogo`, `inventario`, `pedidos`, `tiendas`, `finanzas`, `logistica`,
+`campo`, `personal`, `empresa`, `analitica`, `inteligencia`,
+`notificaciones` y `storage` con `:leer`/`:escribir`, más
+`api_keys:administrar` y `cuenta:administrar`. El método de la petición decide
+lectura/escritura; una ruta fuera del alcance responde `403
+SCOPE_INSUFICIENTE` (el gateway y el middleware de cada servicio aplican el
+mismo catálogo, y el rol de la key sigue siendo el límite superior).
 
 Intercambiar por JWT corto (900 s por defecto):
 
@@ -51,15 +63,28 @@ curl -X POST https://api.example.com/api/v2/auth/token \
 ```
 
 Usar el `access_token` como `Authorization: Bearer` en el resto de llamadas.
-Sin refresh: volver a intercambiar al caducar.
+El JWT lleva el claim `scopes` de la key. Sin refresh: volver a intercambiar al
+caducar.
 
-Listar y revocar:
+Listar, rotar y revocar:
 
 ```bash
 curl https://api.example.com/api/v2/api-keys -H "Authorization: Bearer $TOKEN"
+curl -X POST https://api.example.com/api/v2/api-keys/<id>/rotar \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"expira_en_dias":90}'
 curl -X DELETE https://api.example.com/api/v2/api-keys/<id> \
   -H "Authorization: Bearer $TOKEN"
 ```
+
+Rotar crea una key nueva con el mismo nombre/rol/scopes (opcional
+`expira_en_dias`), revoca la anterior en la misma transacción y devuelve el
+secreto nuevo una sola vez.
+
+Auditoría: `GET /api/v2/empresas/<empresa_id>/auditoria` muestra los eventos
+`api_key.creada`, `api_key.rotada`, `api_key.revocada` y `api_key.uso` (prefijo,
+rol y scopes; nunca el secreto ni el hash). Se pueden filtrar con
+`?accion=api_key.uso`.
 
 Reglas de uso:
 
@@ -67,8 +92,9 @@ Reglas de uso:
   intercambio por TLS.
 - Roles permitidos: `empresario`, `vendedor`, `logistica`, `coordinador`,
   `supervisor`, `operativo`. Nunca `admin`/`super_admin`/`platform_admin`.
-- Rotación: crear una key nueva, desplegar el cliente con ella y revocar la
-  anterior. Los JWT ya emitidos caducan en el TTL.
+- Rotación: usar `POST /api/v2/api-keys/{id}/rotar` (o crear una nueva y
+  revocar la anterior). Los JWT ya emitidos de la key anterior caducan en el
+  TTL de acceso.
 - El endpoint de intercambio comparte el límite estricto de 10/min con login.
 
 ## 3. Rotación de claves JWT (`kid`)

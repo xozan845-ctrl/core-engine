@@ -184,7 +184,11 @@ Microservicio destino
 - No se valida `aud` ni `iss` ni se endurece el `leeway`; el contrato es el
   payload de `identity`. Incorporar esos controles exige coordinación previa
   con `identity` (ADR-0055) para no rechazar tokens vigentes; JWKS/RS256/EdDSA
-  o scopes de API key solo entran cuando exista ese emisor/trigger acordado.
+  solo entran cuando exista ese emisor/trigger acordado.
+- Los tokens emitidos por una API key llevan `scopes`: el gateway exige rol
+  permitido y scope de la ruta+método (`packages/api-scopes`) y propaga
+  `x-user-scopes` firmado. Sin scope responde `403 SCOPE_INSUFICIENTE`
+  (ADR-0083, R-GW-10).
 
 ### Claims leídos (`TokenPayload`)
 
@@ -198,6 +202,7 @@ Microservicio destino
 | `personal_id` | UUID? | `x-user-personal` |
 | `rol_empresa_id` | UUID? | `x-user-rol-empresa` |
 | `negocio_id` | UUID? | `x-negocio` |
+| `scopes` | string[]? | `x-user-scopes` (solo API keys; el gateway exige scope por ruta+método) |
 | `permisos` | string[] | `x-user-permisos` (separados por coma) |
 | `tipo` | `access` | No se propaga |
 

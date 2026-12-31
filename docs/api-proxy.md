@@ -21,8 +21,10 @@ curl -X POST https://api.kbcoleccion.com/api/v2/auth/token \
   -H 'x-api-key: cek_<prefijo>_<secreto>'
 ```
 
-El resto de llamadas usan el `access_token` devuelto como Bearer. La key no se
-envía a los microservicios ni se guarda en el navegador.
+El resto de llamadas usan el `access_token` devuelto como Bearer; el JWT lleva
+los `scopes` declarados al crear la key y el gateway rechaza rutas fuera de su
+alcance con `403 SCOPE_INSUFICIENTE` (ADR-0083). La key no se envía a los
+microservicios ni se guarda en el navegador.
 
 ## Rollback
 
