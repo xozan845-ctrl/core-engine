@@ -122,6 +122,9 @@ pub struct TokenPayload {
     pub logistics_company_id: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub permisos: Vec<String>,
+    /// Scopes de una API key (ADR-0083). Vacio en tokens de usuario.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scopes: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub jti: Option<String>,
     #[serde(default)]
@@ -144,6 +147,7 @@ pub struct UsuarioToken {
     pub tienda_id: Option<String>,
     pub logistics_company_id: Option<String>,
     pub permisos: Vec<String>,
+    pub scopes: Vec<String>,
 }
 
 impl UsuarioToken {
@@ -161,6 +165,7 @@ impl UsuarioToken {
             tienda_id: None,
             logistics_company_id: None,
             permisos: Vec::new(),
+            scopes: Vec::new(),
         }
     }
 }
@@ -214,6 +219,7 @@ fn base_payload(usuario: &UsuarioToken, tipo: &str, ttl_segundos: u64) -> TokenP
         tienda_id: usuario.tienda_id.clone(),
         logistics_company_id: usuario.logistics_company_id.clone(),
         permisos: usuario.permisos.clone(),
+        scopes: usuario.scopes.clone(),
         jti: None,
         iat: ahora,
         exp: ahora + ttl_segundos as i64,
@@ -663,6 +669,7 @@ mod tests {
             tienda_id: Some("44444444-4444-4444-8444-444444444444".into()),
             logistics_company_id: Some("55555555-5555-4555-8555-555555555555".into()),
             permisos: vec!["ordenes.leer".into()],
+            scopes: Vec::new(),
         }
     }
 

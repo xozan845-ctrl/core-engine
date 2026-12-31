@@ -17642,6 +17642,76 @@
         ]
       }
     },
+    "/api/v2/api-keys/{id}/rotar": {
+      "post": {
+        "operationId": "ApiKeysController_rotar",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 255
+            },
+            "description": "Clave opaca opcional para reintentos seguros. La misma clave con el mismo payload devuelve la respuesta original; con otro payload responde 422."
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RotarApiKeyRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ApiKeyCreadaResponseDto"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/MetaRespuesta"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rotar una API key activa (crea una nueva y revoca la anterior)",
+        "tags": [
+          "API keys"
+        ]
+      }
+    },
     "/api/v2/auth/token": {
       "post": {
         "operationId": "TokenApiKeyController_token",
@@ -40893,6 +40963,45 @@
           "key": {
             "type": "string",
             "description": "Clave completa; solo se muestra esta vez"
+          },
+          "scopes": {
+            "type": "array",
+            "description": "Scopes concedidos a la API key; limitan las rutas que puede invocar ademas del rol.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "catalogo:leer",
+                "catalogo:escribir",
+                "inventario:leer",
+                "inventario:escribir",
+                "pedidos:leer",
+                "pedidos:escribir",
+                "tiendas:leer",
+                "tiendas:escribir",
+                "finanzas:leer",
+                "finanzas:escribir",
+                "logistica:leer",
+                "logistica:escribir",
+                "campo:leer",
+                "campo:escribir",
+                "personal:leer",
+                "personal:escribir",
+                "empresa:leer",
+                "empresa:escribir",
+                "analitica:leer",
+                "analitica:escribir",
+                "inteligencia:leer",
+                "inteligencia:escribir",
+                "notificaciones:leer",
+                "notificaciones:escribir",
+                "storage:leer",
+                "storage:escribir",
+                "api_keys:administrar",
+                "cuenta:administrar"
+              ]
+            },
+            "minItems": 1,
+            "uniqueItems": true
           }
         },
         "required": [
@@ -40903,6 +41012,7 @@
           "rol",
           "estado",
           "creado_en",
+          "scopes",
           "key"
         ]
       },
@@ -40954,6 +41064,45 @@
             "type": "object",
             "nullable": true,
             "format": "date-time"
+          },
+          "scopes": {
+            "type": "array",
+            "description": "Scopes concedidos a la API key; limitan las rutas que puede invocar ademas del rol.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "catalogo:leer",
+                "catalogo:escribir",
+                "inventario:leer",
+                "inventario:escribir",
+                "pedidos:leer",
+                "pedidos:escribir",
+                "tiendas:leer",
+                "tiendas:escribir",
+                "finanzas:leer",
+                "finanzas:escribir",
+                "logistica:leer",
+                "logistica:escribir",
+                "campo:leer",
+                "campo:escribir",
+                "personal:leer",
+                "personal:escribir",
+                "empresa:leer",
+                "empresa:escribir",
+                "analitica:leer",
+                "analitica:escribir",
+                "inteligencia:leer",
+                "inteligencia:escribir",
+                "notificaciones:leer",
+                "notificaciones:escribir",
+                "storage:leer",
+                "storage:escribir",
+                "api_keys:administrar",
+                "cuenta:administrar"
+              ]
+            },
+            "minItems": 1,
+            "uniqueItems": true
           }
         },
         "required": [
@@ -40963,7 +41112,8 @@
           "prefijo",
           "rol",
           "estado",
-          "creado_en"
+          "creado_en",
+          "scopes"
         ]
       },
       "AsignarPersonalRequestDto": {
@@ -41225,6 +41375,45 @@
             "description": "Días de vigencia (opcional)",
             "minimum": 1,
             "maximum": 365
+          },
+          "scopes": {
+            "type": "array",
+            "description": "Scopes solicitados. Si se omite se conceden todos los scopes conocidos (compatibilidad); para minimo privilegio declara solo los necesarios.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "catalogo:leer",
+                "catalogo:escribir",
+                "inventario:leer",
+                "inventario:escribir",
+                "pedidos:leer",
+                "pedidos:escribir",
+                "tiendas:leer",
+                "tiendas:escribir",
+                "finanzas:leer",
+                "finanzas:escribir",
+                "logistica:leer",
+                "logistica:escribir",
+                "campo:leer",
+                "campo:escribir",
+                "personal:leer",
+                "personal:escribir",
+                "empresa:leer",
+                "empresa:escribir",
+                "analitica:leer",
+                "analitica:escribir",
+                "inteligencia:leer",
+                "inteligencia:escribir",
+                "notificaciones:leer",
+                "notificaciones:escribir",
+                "storage:leer",
+                "storage:escribir",
+                "api_keys:administrar",
+                "cuenta:administrar"
+              ]
+            },
+            "minItems": 1,
+            "uniqueItems": true
           }
         },
         "required": [
@@ -44324,6 +44513,17 @@
           "contrasena": {
             "type": "string",
             "minLength": 12
+          }
+        }
+      },
+      "RotarApiKeyRequestDto": {
+        "type": "object",
+        "properties": {
+          "expira_en_dias": {
+            "type": "number",
+            "description": "Nueva vigencia en dias (opcional; si se omite conserva la expiracion actual).",
+            "minimum": 1,
+            "maximum": 365
           }
         }
       },
