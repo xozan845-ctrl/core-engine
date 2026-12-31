@@ -12,7 +12,7 @@ use crate::rabbit::Rabbit;
 use serde_json::{json, Map, Value};
 use sqlx::{Postgres, Row, Transaction};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use uuid::Uuid;
 
 pub const PARADA_COMPLETADA: &str = "field.parada.completada";
@@ -87,43 +87,73 @@ impl Outbox {
             .await
             .map_err(|_| error_db())?;
         metrics.registrar_gauge("core_engine_outbox_pending_events", pendientes as f64);
+
+        // Reclama el lote y confirma la transacción ANTES de hablar con el
+        // broker: así no se mantienen filas bloqueadas ni se agota el pool
+        // esperando la confirmación de RabbitMQ. La marca `publicado_en` actúa
+        // como lease de 5 min si el proceso muere a mitad de la publicación.
         let sql = format!(
-            "SELECT event_id, payload FROM {}
-             WHERE estado = 'pendiente'
-             ORDER BY creado_en ASC LIMIT 50
-             FOR UPDATE SKIP LOCKED",
-            self.tabla
+            "WITH lote AS (
+               SELECT event_id FROM {}
+               WHERE estado = 'pendiente'
+                 AND (publicado_en IS NULL OR publicado_en < NOW() - INTERVAL '5 minutes')
+               ORDER BY creado_en ASC
+               LIMIT 50
+               FOR UPDATE SKIP LOCKED
+             )
+             UPDATE {} AS o
+             SET publicado_en = NOW()
+             FROM lote
+             WHERE o.event_id = lote.event_id
+             RETURNING o.event_id::text AS event_id, o.payload",
+            self.tabla, self.tabla
         );
         let filas = sqlx::query(&sql)
             .fetch_all(&mut *tx)
             .await
             .map_err(|_| error_db())?;
+        tx.commit().await.map_err(|_| error_db())?;
+
+        let mut resultados: Vec<(String, bool)> = Vec::with_capacity(filas.len());
         for fila in filas {
-            let event_id: Uuid = fila.try_get("event_id").map_err(|_| error_db())?;
+            let event_id: String = fila.try_get("event_id").map_err(|_| error_db())?;
             let payload: Value = fila.try_get("payload").map_err(|_| error_db())?;
-            let inicio = Instant::now();
+            let inicio_publicacion = std::time::Instant::now();
             let publicado = rabbit.publicar(&payload).await;
-            metrics.observar_histograma(METRICA_DURACION, inicio.elapsed().as_secs_f64());
-            if publicado {
-                let sql_update = format!(
-                    "UPDATE {} SET estado = 'publicado', publicado_en = NOW()
-                     WHERE event_id = $1 AND estado = 'pendiente'",
-                    self.tabla
-                );
-                sqlx::query(&sql_update)
-                    .bind(event_id)
-                    .execute(&mut *tx)
-                    .await
-                    .map_err(|_| error_db())?;
-            } else {
+            metrics
+                .observar_histograma(METRICA_DURACION, inicio_publicacion.elapsed().as_secs_f64());
+            if !publicado {
                 crate::logs::error(
                     "outbox",
-                    campos! {
+                    crate::campos! {
                         "msg": "Fallo al publicar evento outbox",
-                        "event_id": event_id.to_string(),
+                        "event_id": event_id,
                     },
                 );
             }
+            resultados.push((event_id, publicado));
+        }
+
+        let mut tx = db.transaccion_servicio().await.map_err(|_| error_db())?;
+        for (event_id, publicado) in resultados {
+            let sql_update = if publicado {
+                format!(
+                    "UPDATE {} SET estado = 'publicado', publicado_en = NOW()
+                     WHERE event_id = $1::uuid AND estado = 'pendiente'",
+                    self.tabla
+                )
+            } else {
+                format!(
+                    "UPDATE {} SET publicado_en = NULL
+                     WHERE event_id = $1::uuid AND estado = 'pendiente'",
+                    self.tabla
+                )
+            };
+            sqlx::query(&sql_update)
+                .bind(&event_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(|_| error_db())?;
         }
         tx.commit().await.map_err(|_| error_db())?;
         Ok(())

@@ -3,13 +3,13 @@
 //! La tabla viene de `OUTBOX_TABLA` (`logistics.outbox` en compose) y el
 //! publicador corre cada segundo, con lote de 50 y `FOR UPDATE SKIP LOCKED`.
 
-use crate::db::{jsonb, uuid_texto, Db};
+use crate::db::Db;
 use crate::errors::ApiError;
 use crate::logs::contexto_actual;
 use crate::metrics::{ahora_iso, Metrics};
 use crate::rabbit::Rabbit;
 use serde_json::{json, Map, Value};
-use sqlx::{Postgres, Transaction};
+use sqlx::{Postgres, Row, Transaction};
 use uuid::Uuid;
 
 pub const SHIPMENT_STARTED: &str = "shipment.started";
@@ -51,7 +51,6 @@ impl Outbox {
             .transaccion_servicio()
             .await
             .map_err(crate::inteligencia::error_db)?;
-
         let sql_conteo = format!(
             "SELECT COUNT(*)::bigint FROM {} WHERE estado = 'pendiente'",
             self.tabla
@@ -62,51 +61,85 @@ impl Outbox {
             .map_err(crate::inteligencia::error_db)?;
         metrics.registrar_gauge(METRICAS_OUTBOX[0], pendientes as f64);
 
+        // Reclama el lote y confirma la transacción ANTES de hablar con el
+        // broker: así no se mantienen filas bloqueadas ni se agota el pool
+        // esperando la confirmación de RabbitMQ. La marca `publicado_en` actúa
+        // como lease de 5 min si el proceso muere a mitad de la publicación.
         let sql = format!(
-            "SELECT event_id, payload FROM {}
-             WHERE estado = 'pendiente'
-             ORDER BY creado_en ASC LIMIT 50
-             FOR UPDATE SKIP LOCKED",
-            self.tabla
+            "WITH lote AS (
+               SELECT event_id FROM {}
+               WHERE estado = 'pendiente'
+                 AND (publicado_en IS NULL OR publicado_en < NOW() - INTERVAL '5 minutes')
+               ORDER BY creado_en ASC
+               LIMIT 50
+               FOR UPDATE SKIP LOCKED
+             )
+             UPDATE {} AS o
+             SET publicado_en = NOW()
+             FROM lote
+             WHERE o.event_id = lote.event_id
+             RETURNING o.event_id::text AS event_id, o.payload",
+            self.tabla, self.tabla
         );
         let filas = sqlx::query(&sql)
             .fetch_all(&mut *tx)
             .await
             .map_err(crate::inteligencia::error_db)?;
+        tx.commit().await.map_err(crate::inteligencia::error_db)?;
 
+        let mut resultados: Vec<(String, bool)> = Vec::with_capacity(filas.len());
         for fila in filas {
-            let event_id = uuid_texto(&fila, "event_id").map_err(crate::inteligencia::error_db)?;
-            let payload = jsonb(&fila, "payload").map_err(crate::inteligencia::error_db)?;
+            let event_id: String = fila
+                .try_get("event_id")
+                .map_err(crate::inteligencia::error_db)?;
+            let payload: Value = fila
+                .try_get("payload")
+                .map_err(crate::inteligencia::error_db)?;
             let inicio_publicacion = std::time::Instant::now();
             let publicado = rabbit.publicar(&payload).await;
             metrics.observar_histograma(
                 METRICAS_OUTBOX[3],
                 inicio_publicacion.elapsed().as_secs_f64(),
             );
-            if publicado {
-                let sql_update = format!(
-                    "UPDATE {} SET estado = 'publicado', publicado_en = NOW()
-                     WHERE event_id = $1 AND estado = 'pendiente'",
-                    self.tabla
-                );
-                sqlx::query(&sql_update)
-                    .bind(crate::inteligencia::parsear_uuid(&event_id)?)
-                    .execute(&mut *tx)
-                    .await
-                    .map_err(crate::inteligencia::error_db)?;
-                metrics.incrementar_contador(METRICAS_OUTBOX[1]);
-            } else {
+            if !publicado {
                 crate::logs::error(
                     "outbox",
                     crate::campos! {
                         "msg": "Fallo al publicar evento outbox",
-                        "event_id": event_id.to_string(),
+                        "event_id": event_id,
                     },
                 );
                 metrics.incrementar_contador(METRICAS_OUTBOX[2]);
+            } else {
+                metrics.incrementar_contador(METRICAS_OUTBOX[1]);
             }
+            resultados.push((event_id, publicado));
         }
 
+        let mut tx = db
+            .transaccion_servicio()
+            .await
+            .map_err(crate::inteligencia::error_db)?;
+        for (event_id, publicado) in resultados {
+            let sql_update = if publicado {
+                format!(
+                    "UPDATE {} SET estado = 'publicado', publicado_en = NOW()
+                     WHERE event_id = $1::uuid AND estado = 'pendiente'",
+                    self.tabla
+                )
+            } else {
+                format!(
+                    "UPDATE {} SET publicado_en = NULL
+                     WHERE event_id = $1::uuid AND estado = 'pendiente'",
+                    self.tabla
+                )
+            };
+            sqlx::query(&sql_update)
+                .bind(&event_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(crate::inteligencia::error_db)?;
+        }
         tx.commit().await.map_err(crate::inteligencia::error_db)?;
         Ok(())
     }
