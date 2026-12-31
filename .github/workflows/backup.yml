@@ -28,7 +28,11 @@ jobs:
           BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
         run: |
           if [ -z "$BACKUP_DATABASE_URL" ]; then
-            echo "::warning::BACKUP_DATABASE_URL no configurado; se omite el backup diario."
+            if [ "${{ github.event_name }}" = "schedule" ]; then
+              echo "::error::BACKUP_DATABASE_URL no configurado; el backup diario programado no puede omitirse." >&2
+              exit 1
+            fi
+            echo "::warning::BACKUP_DATABASE_URL no configurado; se omite el backup manual."
             echo "enabled=false" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=true" >> "$GITHUB_OUTPUT"
@@ -100,6 +104,15 @@ jobs:
         run: |
           sh infra/db/restore-verify.sh "$(ls backups/*.dump | head -1)"
 
+  pitr-drill:
+    name: PITR restore drill
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Ejecutar ensayo PITR con PostgreSQL efímero
+        run: sh scripts/tools/pitr-drill.sh "postgis/postgis:16-3.4-alpine"
+
   minio:
     name: MinIO mirror
     runs-on: ubuntu-24.04
@@ -112,7 +125,11 @@ jobs:
           DESTINO: ${{ secrets.MINIO_BACKUP_DEST }}
         run: |
           if [ -z "$ORIGEN" ] || [ -z "$DESTINO" ]; then
-            echo "::warning::MINIO_BACKUP_SOURCE/DEST no configurados; se omite el espejo de MinIO."
+            if [ "${{ github.event_name }}" = "schedule" ]; then
+              echo "::error::MINIO_BACKUP_SOURCE/DEST no configurados; el espejo de MinIO programado no puede omitirse." >&2
+              exit 1
+            fi
+            echo "::warning::MINIO_BACKUP_SOURCE/DEST no configurados; se omite el espejo manual de MinIO."
             echo "enabled=false" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=true" >> "$GITHUB_OUTPUT"
@@ -133,3 +150,5 @@ jobs:
           mc alias set origen "$ORIGEN" "${{ secrets.MINIO_BACKUP_ACCESS_KEY }}" "${{ secrets.MINIO_BACKUP_SECRET_KEY }}"
           mc alias set destino "$DESTINO" "${{ secrets.MINIO_BACKUP_DEST_ACCESS_KEY }}" "${{ secrets.MINIO_BACKUP_DEST_SECRET_KEY }}"
           mc mirror --overwrite --remove origen destino/core-engine-minio
+          mc diff origen destino/core-engine-minio
+          mc ls --recursive destino/core-engine-minio | head -20
