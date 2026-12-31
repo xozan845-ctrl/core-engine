@@ -392,6 +392,7 @@ fn token_fresco(usuario: &Usuario, config: &Config) -> Result<(String, u64), Api
         tienda_id: usuario.tienda_id.clone(),
         logistics_company_id: usuario.logistics_company_id.clone(),
         permisos: usuario.permisos.clone(),
+        scopes: Vec::new(),
     };
     let access = crear_access_token(&token, &config.jwt_claves, ttl)?;
     Ok((access, ttl))

@@ -338,6 +338,7 @@ fn a_token(usuario: &Usuario) -> UsuarioToken {
         tienda_id: usuario.tienda_id.clone(),
         logistics_company_id: usuario.logistics_company_id.clone(),
         permisos: usuario.permisos.clone(),
+        scopes: Vec::new(),
     }
 }
 
