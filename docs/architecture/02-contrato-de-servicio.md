@@ -20,7 +20,7 @@ debe cumplir; la versión ejecutable vive en `packages/<servicio>/service.json` 
 | Perfil | `edge`/`core`/`transactional`/`consumer`/`olap` con módulos mínimos | estructura de `src/` | R-MS-10 |
 | Datos | Esquema propio, migración `CREATE SCHEMA`, sin SQL a esquemas ajenos | `schema`, `infra/db/init` | R-DB-1/R-MS-16 |
 | Eventos | Publica por outbox; consume idempotente; eventos declarados y con dueño | `events`, `outbox.rs`, `rabbit.rs` | R-AR-3/R-DI-4/R-MS-14 |
-| Salud | `/health` liveness y `/ready` readiness si usa BD | `http/mod.rs` | R-MS-11 |
+| Salud | `/health` liveness y `/ready` readiness profundo (DB + RabbitMQ + `schema_version`) si usa BD | `http/mod.rs` | R-MS-11 |
 | Métricas | `/metrics` con RED y métricas de negocio | `metrics.rs` | R-TM-1/R-TM-4 |
 | Logs | JSON estructurado, sin PII, con `request_id` | `logs.rs` | R-OB-1/R-OB-2/R-OB-5 |
 | Config | Fail-fast al arrancar; env sólo en `config.rs`/`db.rs` | `config.rs`, `main.rs` | R-MS-5 |
@@ -175,12 +175,12 @@ La suite comprueba que:
 | Secretos | Sólo entorno/gestor; nunca en repo ni imagen | R-DS-1/R-CD-7 |
 | PII | Sin PII en logs; cifrado en reposo para secretos | R-DS-2/R-OB-5 |
 | Entrada | Validación tipada + límites + mass assignment | R-DS-4 |
-| Rate limit | En el gateway, no en los servicios | R-DS-6 |
+| Rate limit | En el gateway (Redis compartido si `GATEWAY_REPLICAS > 1`), no en los servicios | R-DS-6 |
 | Dependencias | `cargo audit`/`cargo deny` y `npm audit` sin high/critical; excepciones con caducidad | R-DS-7/R-CD-15/R-QA-6 |
 
 ## 7. Observabilidad y SLO
 
-- `/health` liveness; `/ready` readiness con 503; `/metrics` Prometheus.
+- `/health` liveness; `/ready` readiness profundo con 503 y `checks` (DB, RabbitMQ, esquema); `/metrics` Prometheus.
 - RED + métricas de negocio relevantes (outbox pendiente, DLQ, pagos fallidos).
 - Logs JSON con `servicio`, `nivel`, `request_id`, `ruta`; sin tokens ni PII.
 - SLO por servicio en `spec.slo`, alineado con `docs/slo.md`; alertas con runbook.

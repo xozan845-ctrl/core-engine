@@ -68,7 +68,7 @@ Es la fitness function del contrato de servicio. Contraste:
 
 | Tipo | Entradas | Significado | Remedación |
 |---|---:|---|---|
-| `readiness` | 15 | Servicios con BD sin `/ready` | Añadir `/ready` con `SELECT 1` + ping a RabbitMQ; 503 si falla |
+| `readiness` | 0 | Servicios con BD sin `/ready` profundo | Resuelto: DB + RabbitMQ + `schema_version` en todos los servicios (ADR-0082) |
 | `env` | 6 | Lecturas de entorno fuera de `config.rs` | Mover a `Config`, inyectar por `AppState` |
 | `cross-schema` | 13 | SQL contra esquemas ajenos | API interna, evento + proyección o vista materializada propia |
 
@@ -82,8 +82,7 @@ si queda obsoleta. El objetivo es llegar a cero, no normalizar la deuda.
 
 1. **Cross-schema de escritura** (inventory → item, identity → inventory):
    mayor riesgo de acoplamiento y corrupción. Mover a API interna/evento.
-2. **`/ready` en servicios críticos** (orders, inventory, identity, finance):
-   evita enviar tráfico a un servicio sin BD.
+2. **`/ready` profundo**: ya cubierto en los 14 servicios (DB, RabbitMQ y versión de esquema); mantener la constante de versión al añadir migraciones.
 3. **Env fuera de config**: bajo riesgo, alta higiene; hacerlo al tocar cada
    módulo.
 4. **Cross-schema de lectura analítica** (analytics/commissions): reemplazar por
@@ -92,7 +91,7 @@ si queda obsoleta. El objetivo es llegar a cero, no normalizar la deuda.
 ## 5. Cómo ejecutar
 
 ```bash
-npm run rules:check                 # 24 suites, incluida services-contract
+npm run rules:check                 # 30 suites, incluida services-contract
 npm run architecture:check          # catálogo/matriz/deuda sin drift
 npm run architecture:report         # regenera los 3 documentos
 npm run architecture:baseline       # muestra el delta de deuda
