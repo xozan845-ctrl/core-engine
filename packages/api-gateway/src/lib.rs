@@ -13,4 +13,5 @@ pub mod policy;
 pub mod proxy;
 pub mod rate_limit;
 pub mod readiness;
+pub mod shared_store;
 pub mod state;

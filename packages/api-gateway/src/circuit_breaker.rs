@@ -9,6 +9,7 @@
 
 use crate::logs;
 use crate::metrics::Metrics;
+use crate::shared_store::SharedStore;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -199,6 +200,140 @@ impl CircuitBreakers {
             .unwrap_or(EstadoCircuito::Cerrado)
     }
 
+    /// Evalúa el circuito en Redis cuando hay almacén compartido; ante un
+    /// fallo de Redis degrada al estado local de la réplica.
+    pub async fn permitir_con(
+        &self,
+        shared: Option<&SharedStore>,
+        destino: &'static str,
+    ) -> Permiso {
+        if !self.habilitado {
+            return Permiso::Permitido;
+        }
+        let Some(store) = shared else {
+            return self.permitir(destino);
+        };
+        match store.circuit_permitir(destino, self.enfriamiento).await {
+            Ok(resultado) => {
+                let estado = estado_desde_valor(resultado.estado);
+                if resultado.cambio_estado {
+                    self.registrar_gauge(destino, estado);
+                    self.registrar_log_cambio(destino, estado_anterior(resultado.estado), estado);
+                }
+                if resultado.permitido {
+                    Permiso::Permitido
+                } else {
+                    self.metrics.incrementar_contador(CONTADOR_RECHAZADO);
+                    Permiso::Rechazado {
+                        reintento_en_seg: resultado.reintento_seg,
+                    }
+                }
+            }
+            Err(error) => {
+                logs::warn(
+                    crate::config::NOMBRE_SERVICIO,
+                    crate::campos! {
+                        "msg": "Fallo el circuit breaker compartido; se usa memoria local",
+                        "destino": destino,
+                        "err": error,
+                    },
+                );
+                self.permitir(destino)
+            }
+        }
+    }
+
+    pub async fn registrar_exito_con(&self, shared: Option<&SharedStore>, destino: &'static str) {
+        if !self.habilitado {
+            return;
+        }
+        let Some(store) = shared else {
+            self.registrar_exito(destino);
+            return;
+        };
+        match store.circuit_exito(destino).await {
+            Ok(anterior) => {
+                self.registrar_gauge(destino, EstadoCircuito::Cerrado);
+                if anterior != 0 {
+                    self.registrar_log_cambio(
+                        destino,
+                        estado_desde_valor(anterior),
+                        EstadoCircuito::Cerrado,
+                    );
+                }
+            }
+            Err(error) => {
+                logs::warn(
+                    crate::config::NOMBRE_SERVICIO,
+                    crate::campos! {
+                        "msg": "Fallo el circuit breaker compartido; se usa memoria local",
+                        "destino": destino,
+                        "err": error,
+                    },
+                );
+                self.registrar_exito(destino);
+            }
+        }
+    }
+
+    pub async fn registrar_fallo_con(&self, shared: Option<&SharedStore>, destino: &'static str) {
+        if !self.habilitado {
+            return;
+        }
+        let Some(store) = shared else {
+            self.registrar_fallo(destino);
+            return;
+        };
+        match store
+            .circuit_fallo(destino, self.umbral_fallos, self.enfriamiento)
+            .await
+        {
+            Ok((anterior, nuevo, abierto)) => {
+                let estado_anterior = estado_desde_valor(anterior);
+                let estado_nuevo = estado_desde_valor(nuevo);
+                self.registrar_gauge(destino, estado_nuevo);
+                if abierto {
+                    self.metrics.incrementar_contador(CONTADOR_ABIERTO);
+                    self.registrar_log_cambio(destino, estado_anterior, estado_nuevo);
+                }
+            }
+            Err(error) => {
+                logs::warn(
+                    crate::config::NOMBRE_SERVICIO,
+                    crate::campos! {
+                        "msg": "Fallo el circuit breaker compartido; se usa memoria local",
+                        "destino": destino,
+                        "err": error,
+                    },
+                );
+                self.registrar_fallo(destino);
+            }
+        }
+    }
+
+    fn registrar_log_cambio(
+        &self,
+        destino: &'static str,
+        anterior: EstadoCircuito,
+        nuevo: EstadoCircuito,
+    ) {
+        if anterior == nuevo {
+            return;
+        }
+        let campos = crate::campos! {
+            "msg": "circuit breaker cambio de estado",
+            "evento": "CIRCUIT_BREAKER",
+            "destino": destino,
+            "estado_anterior": anterior.nombre(),
+            "estado": nuevo.nombre(),
+        };
+        if nuevo == EstadoCircuito::Abierto {
+            logs::warn(crate::config::NOMBRE_SERVICIO, campos);
+        } else {
+            logs::info(crate::config::NOMBRE_SERVICIO, campos);
+        }
+    }
+
     fn cambiar_estado(
         &self,
         destino: &'static str,
@@ -231,6 +366,25 @@ impl CircuitBreakers {
             &[("destino", destino)],
             estado.valor(),
         );
+    }
+}
+
+fn estado_desde_valor(valor: u8) -> EstadoCircuito {
+    match valor {
+        1 => EstadoCircuito::Abierto,
+        2 => EstadoCircuito::Semiabierto,
+        _ => EstadoCircuito::Cerrado,
+    }
+}
+
+// `permitir_con` solo informa el estado nuevo; para el log inferimos el
+// anterior a partir del cambio permitido (abierto -> semiabierto) o del fallo
+// reportado por el script (semiabierto/cerrado -> abierto).
+fn estado_anterior(nuevo: u8) -> EstadoCircuito {
+    match nuevo {
+        2 => EstadoCircuito::Abierto,
+        1 => EstadoCircuito::Semiabierto,
+        _ => EstadoCircuito::Cerrado,
     }
 }
 
