@@ -80,6 +80,9 @@ Sí, con ADR y migración explícita. Ejemplos:
   `packages/idempotencia-http` (ADR-0033, R-DI-4).
 - **Capacidades:** el servicio valida la capacidad del tenant antes de operar;
   `403 CAPACIDAD_NO_ACTIVA` si no está activa.
+- **Scopes de API keys:** el gateway exige rol + scope y los servicios reaplican
+  `api_scopes::exigir_scopes` sobre `x-user-scopes`; la falta de scope responde
+  `403 SCOPE_INSUFICIENTE` (ADR-0083, R-GW-10).
 
 ### 3.3 Versionado y evolución
 
