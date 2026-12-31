@@ -74,6 +74,9 @@ export default defineSuite({
           'basebackup.sh',
           'minio-backup:',
           'minio-backup.sh',
+          'entrypoint: ["/bin/sh", "-c"]',
+          'command:\n      - while true; do sh /usr/local/bin/minio-backup.sh',
+          'minio/health/live',
         ]) {
           if (!contenido.includes(marcador)) problemas.push(`${rel}: falta ${marcador}`);
         }
@@ -91,6 +94,10 @@ export default defineSuite({
         } else if (!read(archivo).includes(marcador)) {
           problemas.push(`${archivo}: falta ${marcador}`);
         }
+      }
+      const minioBackup = read('infra', 'db', 'minio-backup.sh');
+      if (minioBackup.includes('find "$DIR"')) {
+        problemas.push('minio-backup.sh: la imagen de MinIO no incluye find; usar retención portable');
       }
       const backup = read('.github', 'workflows', 'backup.yml');
       for (const marcador of [
