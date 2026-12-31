@@ -2,6 +2,8 @@
 
 use crate::config::Config;
 use crate::errors::ApiError;
+use crate::logs;
+use crate::shared_store::SharedStore;
 use axum::http::{header, HeaderMap, HeaderValue};
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
@@ -125,6 +127,31 @@ impl RateLimit {
         Self {
             ventanas: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// Consume el límite en el almacén compartido cuando está configurado;
+    /// si Redis falla se degrada al contador local para no perder protección.
+    pub async fn consumir_compartido(
+        &self,
+        shared: Option<&SharedStore>,
+        sujeto: &str,
+        cubo: &str,
+        limite: u32,
+        ttl: Duration,
+    ) -> ResultadoLimite {
+        if let Some(store) = shared {
+            match store.consumir_rate_limit(cubo, sujeto, limite, ttl).await {
+                Ok(resultado) => return resultado,
+                Err(error) => logs::warn(
+                    crate::config::NOMBRE_SERVICIO,
+                    crate::campos! {
+                        "msg": "Fallo el rate limit compartido; se usa memoria local",
+                        "err": error,
+                    },
+                ),
+            }
+        }
+        self.consumir(sujeto, cubo, limite, ttl)
     }
 
     pub fn consumir(
