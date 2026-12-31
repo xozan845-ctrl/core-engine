@@ -6,8 +6,9 @@
 #   Producción:  docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d
 #   Desarrollo:  docker compose -f docker-compose.dev.yml -f docker-compose.observability.yml up -d --build
 #
-# Requiere en el .env: RABBITMQ_PASSWORD, POSTGRES_PASSWORD y
-# GRAFANA_ADMIN_PASSWORD (la contraseña del dashboard). Ver `.env.example`
+# Requiere en el .env: RABBITMQ_PASSWORD, POSTGRES_PASSWORD,
+# GRAFANA_ADMIN_PASSWORD y ALERTMANAGER_WEBHOOK_URL (sin esta última
+# Alertmanager no arranca para no perder alertas). Ver `.env.example`
 # (dev) y `.env.production.example` (producción).
 
 services:
@@ -50,10 +51,12 @@ services:
       - /proc:/proc:ro
       - /sys:/sys:ro
       - /:/rootfs:ro
+      - db_backups:/backups:ro
     command:
       - "--path.procfs=/proc"
       - "--path.sysfs=/sys"
       - "--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host)"
+      - "--collector.textfile.directory=/backups/metrics"
       - "--path.rootfs=/rootfs"
     networks:
       - core-engine
@@ -79,13 +82,14 @@ services:
 
   alertmanager:
     image: prom/alertmanager:v0.27.0
+    entrypoint: ["/bin/sh", "/etc/alertmanager/render-config.sh"]
     command:
-      - "--config.file=/etc/alertmanager/alertmanager.yml"
-      - "--config.expand-env"
+      - "--cluster.listen-address="
     environment:
-      ALERTMANAGER_WEBHOOK_URL: ${ALERTMANAGER_WEBHOOK_URL:-http://127.0.0.1:9095/alerts}
+      ALERTMANAGER_WEBHOOK_URL: ${ALERTMANAGER_WEBHOOK_URL:?ALERTMANAGER_WEBHOOK_URL requerida (ver docs/runbook-observabilidad.md)}
     volumes:
       - ./infra/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./infra/alertmanager/render-config.sh:/etc/alertmanager/render-config.sh:ro
     ports:
       - "127.0.0.1:9093:9093"
     depends_on:
