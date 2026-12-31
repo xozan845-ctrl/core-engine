@@ -98,3 +98,4 @@ este índice evita mezclar las decisiones nuevas con las ADR históricas.
 | [0079](./0079-workspace-rust-y-cadena-suministro.md) | Aceptado (implementado) | Workspace Rust virtual con `Cargo.lock` único, imágenes/Dockerfiles y Actions fijadas por digest/SHA, excepciones de advisories con caducidad y política trimestral |
 | [0081](./0081-backup-minio-pitr-alertas.md) | Aceptado (implementado) | PITR activo con archivo WAL y base backup, backup de MinIO, alertas de backup y entrega verificable de Alertmanager |
 | [0082](./0082-readiness-profundo-y-estado-compartido.md) | Aceptado (implementado) | Readiness profundo (DB + Rabbit + esquema), Redis compartido para rate limit/circuit breaker y outbox/DLQ sin locks durante la red |
+| [0083](./0083-api-key-scopes-auditoria.md) | Aceptado (implementado) | Scopes de API keys en JWT, enforcement en gateway y servicios, rotación atómica y auditoría de creación/rotación/revocación/uso |

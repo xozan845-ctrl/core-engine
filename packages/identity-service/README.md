@@ -204,10 +204,18 @@ resuelve el secreto por `kid` y rechaza los desconocidos.
 
 - Se crean con `POST /api/v2/api-keys`; el secreto se muestra **una vez**.
 - Se guarda solo el hash SHA-256 y un `prefijo` para identificarla.
+- `scopes` es opcional (lista no vacía de scopes conocidos; si se omite se
+  conceden todos para compatibilidad). La respuesta y el listado lo exponen.
 - `POST /api/v2/auth/token` intercambia `{api_key}` por un **JWT de acceso
-  corto** sin refresh. Roles permitidos: `empresario`, `vendedor`, `logistica`,
-  `coordinador`, `supervisor`, `operativo`.
+  corto** sin refresh, con el claim `scopes`. Roles permitidos: `empresario`,
+  `vendedor`, `logistica`, `coordinador`, `supervisor`, `operativo`.
+- `POST /api/v2/api-keys/{id}/rotar` crea una key nueva con el mismo
+  nombre/rol/scopes, revoca la anterior y devuelve el secreto una sola vez.
 - Revocación con `DELETE /api/v2/api-keys/{id}`.
+- `api_key.creada`, `api_key.rotada`, `api_key.revocada` y `api_key.uso` se
+  registran en `identity.auditoria` sin secretos ni hashes.
+- El gateway exige rol + scope y los servicios reaplican el middleware
+  `api_scopes::exigir_scopes` (`403 SCOPE_INSUFICIENTE`, ADR-0083/R-GW-10).
 - La key nunca se envía a los microservicios ni se acepta desde un navegador
   (R-GW-8).
 
@@ -455,7 +463,7 @@ Un esquema inválido devuelve `ESQUEMA_EXTENSION_INVALIDO`; datos inválidos,
 | Extensiones | `/empresas/{id}/extensiones/**` |
 | Configuración | `GET/PATCH /configuracion/sitio`; fondos y tema de plataforma |
 | Auditoría | `GET /empresas/{empresaId}/auditoria` |
-| API keys | `GET/POST /api-keys`, `DELETE /api-keys/{id}`, `POST /auth/token` |
+| API keys | `GET/POST /api-keys`, `POST /api-keys/{id}/rotar`, `DELETE /api-keys/{id}`, `POST /auth/token` |
 
 Roles: el gateway restringe por rol global; `identity` aplica además la
 autorización por tenant/negocio/permiso. Un empresario solo opera su empresa y
