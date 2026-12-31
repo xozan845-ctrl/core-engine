@@ -80,6 +80,18 @@ impl Db {
             .is_ok()
     }
 
+    /// Comprueba que la versión publicada por las migraciones coincida con la
+    /// esperada por este servicio (R-MS-11).
+    pub(crate) async fn esquema_migrado(&self, version: &str) -> bool {
+        sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM schema_version WHERE id = 1 AND version = $1)",
+        )
+        .bind(version)
+        .fetch_one(&self.pool)
+        .await
+        .unwrap_or(false)
+    }
+
     pub async fn cerrar(&self) {
         self.pool.close().await;
     }

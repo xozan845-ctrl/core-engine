@@ -63,6 +63,8 @@ const DOCS_HTML: &str = r#"<!doctype html>
 </html>
 "#;
 
+const ESQUEMA_VERSION_ESPERADA: &str = "20261230_02_invitaciones_tienda_consistencia.sql";
+
 pub fn build_router(state: AppState) -> Router {
     let router = Router::new()
         .route("/health", get(health))
@@ -481,16 +483,31 @@ async fn health(State(state): State<AppState>) -> Json<crate::metrics::MetricaSa
 }
 
 async fn ready(State(state): State<AppState>) -> impl IntoResponse {
-    let listo = match state.db() {
-        Ok(db) => db.ping().await,
-        Err(_) => false,
+    let (db_lista, esquema_listo) = match state.db() {
+        Ok(db) => (
+            db.ping().await,
+            db.esquema_migrado(ESQUEMA_VERSION_ESPERADA).await,
+        ),
+        Err(_) => (false, false),
     };
+    let listo = db_lista && esquema_listo;
     let status = if listo {
         StatusCode::OK
     } else {
         StatusCode::SERVICE_UNAVAILABLE
     };
-    (status, Json(serde_json::json!({ "listo": listo })))
+    (
+        status,
+        Json(serde_json::json!({
+            "listo": listo,
+            "checks": {
+                "db": db_lista,
+                "rabbitmq": true,
+                "esquema": esquema_listo
+            },
+            "esquema_version": ESQUEMA_VERSION_ESPERADA
+        })),
+    )
 }
 
 async fn metrics(State(state): State<AppState>) -> impl IntoResponse {

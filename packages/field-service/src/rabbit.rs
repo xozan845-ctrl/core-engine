@@ -81,6 +81,11 @@ impl Rabbit {
         Ok(())
     }
 
+    /// Indica si el cliente conserva una conexión activa (usado por `/ready`).
+    pub async fn disponible(&self) -> bool {
+        self.conectado.load(Ordering::SeqCst)
+    }
+
     pub async fn marcar_desconectado(&self) {
         let mut estado = self.estado.lock().await;
         estado.canal = None;
