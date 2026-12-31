@@ -1,9 +1,8 @@
 name: Database Backup
 
-# Backup lógico diario + verificación de restore (ADR-0044) y espejo de MinIO.
-# Si los secrets no están configurados, el run termina con warning y no falla
-# (para no romper el repositorio antes de la puesta en marcha); cuando existen,
-# la copia es diaria y obligatoria.
+# Backup lógico diario + verificación de restore (ADR-0044), ensayo PITR y
+# espejo de MinIO (ADR-0081). En ejecuciones programadas los secretos son
+# obligatorios y el job falla cerrado si faltan; en manual se omite con warning.
 on:
   schedule:
     - cron: '0 3 * * *'

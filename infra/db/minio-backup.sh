@@ -20,6 +20,15 @@ mkdir -p /backups/metrics
 printf 'backup_minio_last_success_timestamp_seconds %s\n' "$(date -u +%s)" > /backups/metrics/minio.prom.tmp
 mv /backups/metrics/minio.prom.tmp /backups/metrics/minio.prom
 if [ "$RETENCION" -gt 0 ] 2>/dev/null; then
-  find "$DIR" -mindepth 1 -maxdepth 1 -type d -name 'minio_*' -mtime "+${RETENCION}" -exec rm -rf {} +
+  # La imagen de MinIO no incluye `find`: retención portable con date/stat.
+  AHORA="$(date -u +%s)"
+  LIMITE=$((RETENCION * 86400))
+  for VIEJO in "$DIR"/minio_*; do
+    [ -d "$VIEJO" ] || continue
+    MTIME="$(date -u -r "$VIEJO" +%s 2>/dev/null || stat -c %Y "$VIEJO" 2>/dev/null || echo "$AHORA")"
+    if [ $((AHORA - MTIME)) -gt "$LIMITE" ]; then
+      rm -rf "$VIEJO"
+    fi
+  done
 fi
 echo "minio backup: ${DESTINO} (retención ${RETENCION}d)"
