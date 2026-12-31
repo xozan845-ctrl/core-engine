@@ -11,6 +11,7 @@ name = "storage-service"
 path = "src/main.rs"
 
 [dependencies]
+api-scopes = { version = "1.0.0", path = "../api-scopes" }
 aws-sdk-s3 = { version = "1", default-features = false, features = ["rustls", "rt-tokio"] }
 axum = "0.8"
 hex = "0.4"

@@ -11,6 +11,7 @@ name = "item-service"
 path = "src/main.rs"
 
 [dependencies]
+api-scopes = { version = "1.0.0", path = "../api-scopes" }
 async-trait = "0.1"
 axum = "0.8"
 hex = "0.4"
