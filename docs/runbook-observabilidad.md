@@ -2,6 +2,11 @@
 
 Procedimiento operativo para las alertas definidas en
 [`infra/prometheus/rules/alerts.yml`](../infra/prometheus/rules/alerts.yml).
+`ALERTMANAGER_WEBHOOK_URL` es obligatoria: `infra/alertmanager/render-config.sh`
+la valida y expande al arrancar (`--config.expand-env` no existe en
+Alertmanager 0.27); `npm run alerts:verify` verifica la entrega real al webhook
+en CI. Si Alertmanager no arranca o el webhook está vacío, las alertas no
+llegan a guardia y es un incidente de operación.
 Antes de intervenir, registrar la hora, la alerta, el servicio afectado y un
 `x-request-id` representativo. No copiar tokens, credenciales ni PII al ticket.
 
@@ -59,6 +64,26 @@ Antes de intervenir, registrar la hora, la alerta, el servicio afectado y un
    `POST /internal/<servicio>/dead-letters/{id}/replay` (idempotente: una fila
    `reprocesado` no se vuelve a publicar) y comprobar que backlog, DLQ y
    `core_engine_dlq_pending_messages` decrecen sin nuevos errores.
+
+## Backup y PITR
+
+1. Alertas `BackupSinExito` (> 26 h), `BaseBackupSinExito` (> 8 días) y
+   `MinIOBackupSinExito` (> 26 h) se basan en las marcas de frescura de
+   `/backups/metrics` (node-exporter textfile).
+2. Revisar `docker compose logs db-backup db-basebackup minio-backup` y el
+   último run de `Database Backup`; ejecutar el backup manualmente si aplica.
+3. Confirmar que `/wal-archive` crece y que `db-basebackup` guarda
+   `base.tar.gz` + `pg_wal.tar.gz`; ejecutar `sh scripts/tools/pitr-drill.sh`.
+4. Si el backup no se recupera, escalar como SEV-2; ver
+   [`runbook-backup-restore.md`](./runbook-backup-restore.md) y
+   [`runbook-pitr.md`](./runbook-pitr.md).
+
+## Alertas de DLQ
+
+Las alertas `RabbitMQDLQCrecimientoSostenido`, `RabbitMQDLQProfundidad`,
+`DLQDeadLettersMuertos` y `DLQDeadLettersPendientes` cubren la DLQ del broker y
+el parking durable `<schema>.dead_letters`; el procedimiento de reinserción
+idempotente está en la sección RabbitMQ/DLQ de este runbook.
 
 ## Errores HTTP
 

@@ -1,29 +1,38 @@
 # Runbook — backup, restore y recuperación
 
-Cubre el backup lógico diario, la verificación de restore y la respuesta ante
-pérdida o corrupción de datos. Decisión: [ADR-0044](./adr/0044-backup-restore-verificado.md).
+Cubre el backup lógico diario, el backup de MinIO, PITR, la verificación de
+restore y la respuesta ante pérdida o corrupción de datos. Decisiones:
+[ADR-0044](./adr/0044-backup-restore-verificado.md) y
+[ADR-0081](./adr/0081-backup-minio-pitr-alertas.md).
 
 ## 1. Objetivos
 
 | Métrica | Valor MVP | Nota |
 |---|---|---|
-| RPO | 24 h | Dump diario; el artifact de CI es una segunda copia |
-| RTO | 2 h | Restore de un dump reciente en un PostgreSQL equivalente |
-| Retención local | 14 días | `BACKUP_RETENCION_DIAS` |
-| Retención offsite | 30 días | Artifact del workflow |
-| Verificación | Cada backup manual/CI | `restore-verify.sh` |
+| RPO | < 15 min | PITR con WAL archivado (`archive_timeout=60`) + base backup semanal; el dump lógico diario es copia adicional |
+| RTO | 2 h | Restore de dump o de base backup + WAL en un PostgreSQL equivalente |
+| Retención local | 14 días | `BACKUP_RETENCION_DIAS` (dump), 30 días base backup (`BACKUP_BASE_RETENCION_DIAS`) y MinIO (`MINIO_BACKUP_RETENCION_DIAS`) |
+| Retención offsite | 30 días | Artifact del workflow + bucket destino MinIO |
+| Verificación | Cada backup manual/CI | `restore-verify.sh`, `pitr-drill.sh`, `alerts:verify` |
 
-**PITR no está activo.** El dump lógico recupera hasta el último backup, no
-hasta el último segundo. Ver §7.
+**PITR activo** en dev, stage y producción: `archive_mode=on`, archivo WAL en
+`pg_wal_archive`, base backup en `db-basebackup` y ensayo `pitr-drill.sh` en
+`backup.yml`. Ver [`runbook-pitr.md`](./runbook-pitr.md).
 
 ## 2. Componentes
 
-- `infra/db/backup.sh`: dump custom + SHA-256 + retención.
-- `infra/db/restore-verify.sh`: restore en base temporal + validación.
-- Sidecar `db-backup` en `docker-compose{,.dev,.stage}.yml`: ejecuta el dump
-  cada `BACKUP_INTERVALO_SEGUNDOS` (24 h por defecto) en el volumen `db_backups`.
-- `.github/workflows/backup.yml`: copia offsite y restore drill en un runner.
-- `docs/adr/0044-backup-restore-verificado.md`: decisión y límites.
+- `infra/db/backup.sh`: dump custom + SHA-256 + retención + métrica de frescura.
+- `infra/db/basebackup.sh`: base backup físico (para PITR) + checksums + retención.
+- `infra/db/minio-backup.sh`: snapshot diario de MinIO con retención y métrica.
+- `infra/db/restore-verify.sh`: restore de dump en base temporal + validación.
+- `infra/db/restore-pitr.sh` y `scripts/tools/pitr-drill.sh`: restore PITR y
+  ensayo reproducible en PostgreSQL efímero.
+- Sidecars `db-backup`, `db-basebackup` y `minio-backup` en
+  `docker-compose{,.dev,.stage}.yml`; volúmenes `db_backups`, `pg_wal_archive`
+  y `minio_backups`.
+- `.github/workflows/backup.yml`: dump/restore, PITR drill, MinIO mirror offsite
+  con `mc diff`; en `schedule` falla cerrado si faltan secretos.
+- `docs/adr/0044-backup-restore-verificado.md` y `docs/adr/0081-backup-minio-pitr-alertas.md`.
 
 ## 3. Verificación diaria
 
@@ -87,31 +96,38 @@ docker compose exec -e RESTORE_KEEP=1 db-backup \
 7. **Preservar** la base dañada para análisis; no borrarla hasta cerrar el
    postmortem.
 
-## 6. Copia fuera del host
+## 6. Copia fuera del host y MinIO
 
-El volumen `db_backups` está en el mismo VPS: no protege contra pérdida del
-host. Para producción hay que elegir una:
+Los volúmenes locales (`db_backups`, `pg_wal_archive`, `minio_backups`) viven en
+el mismo VPS y no protegen por sí solos contra pérdida del host. El workflow
+`Database Backup` (`schedule` diario + `workflow_dispatch`) es la copia offsite:
 
-- ejecutar el workflow `Database Backup` (requiere `BACKUP_DATABASE_URL` y
-  acceso de red desde el runner; si la BD es privada, usar un runner
-  self-hosted en la red), o
-- sincronizar `db_backups` a un bucket/S3 compatible con `rclone`/`mc` desde
-  operación.
+- `backup`: `BACKUP_DATABASE_URL` → dump + artifact 30 días.
+- `restore-verify`: restaura el artifact en PostgreSQL efímero.
+- `pitr-drill`: ejecuta `scripts/tools/pitr-drill.sh` en PostgreSQL efímero.
+- `minio`: `mc mirror --overwrite --remove origen destino/core-engine-minio` y
+  `mc diff` para verificar el espejo con `MINIO_BACKUP_*`.
 
-Sin una de las dos, el backup no cumple DR.
+En ejecuciones `schedule` el preflight falla cerrado si faltan
+`BACKUP_DATABASE_URL` o los secretos de MinIO; en `workflow_dispatch` se avisa y
+se omite para no publicar antes de configurar los secretos. Sin esos secretos
+configurados en el environment de producción, el backup no cumple DR y las
+alertas `BackupSinExito`/`BaseBackupSinExito`/`MinIOBackupSinExito` avisan.
 
-## 7. PITR (pendiente)
+### Restaurar MinIO
 
-Para reducir el RPO a minutos hace falta:
+1. Elegir el snapshot local `minio_backups/minio_<timestamp>/` o el bucket
+   destino del espejo offsite.
+2. Con `mc` (sin sobrescribir el bucket actual sin ventana):
+   `mc alias set destino <url> <user> <pass> && mc mirror <snapshot> destino/core-engine`.
+3. Verificar `mc diff <snapshot> destino/core-engine` y un `HEAD` de un objeto
+   existente desde `storage-service`.
 
-1. `wal_level=replica` y `archive_mode=on` en PostgreSQL.
-2. `archive_command` que copie WAL a un volumen/objeto fuera del host.
-3. `pg_basebackup` periódico (o pgBackRest).
-4. Un restore drill que aplique base + WAL hasta un timestamp.
+## 7. PITR activo
 
-No se activa en el MVP porque cambia la configuración del PostgreSQL existente y
-exige una ventana de mantenimiento. Está en
-[`docs/backlog-plataforma.md`](./backlog-plataforma.md).
+El detalle operativo, el restore a timestamp y el ensayo reproducible están en
+[`docs/runbook-pitr.md`](./runbook-pitr.md). El dump lógico se conserva para
+restore selectivo y como segunda copia; no sustituye al PITR.
 
 ## 8. Fallos frecuentes
 
@@ -125,8 +141,9 @@ exige una ventana de mantenimiento. Está en
 
 ## 9. Responsabilidad
 
-- **Operación:** revisar el sidecar y el artifact; ejecutar el restore drill
-  mensual.
+- **Operación:** revisar sidecars `db-backup`, `db-basebackup` y `minio-backup`,
+  el artifact y las alertas `BackupSinExito`/`BaseBackupSinExito`/`MinIOBackupSinExito`;
+  ejecutar `pitr-drill.sh` y `restore-verify.sh` mensualmente.
 - **Backend:** mantener scripts/workflow y actualizar este runbook si cambia el
   esquema o el proveedor de PostgreSQL.
 - **Antes de producción:** el restore drill debe estar ejecutado y documentado en
