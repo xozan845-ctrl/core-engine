@@ -266,30 +266,35 @@ impl Rabbit {
             loop {
                 ticker.tick().await;
                 let colas = rabbit.colas.lock().await.clone();
+                // Cada cola tiene su propia tarea: una DLQ lenta o bloqueada
+                // no retrasa el reintento de las demás colas del servicio.
                 for cola in colas {
-                    match tokio::time::timeout(
-                        TIMEOUT_SONDA_DLQ,
-                        rabbit.reintentar_desde_dlq(&cola.nombre),
-                    )
-                    .await
-                    {
-                        Ok(Ok(_)) => {}
-                        Ok(Err(error)) => logs::error(
-                            "rabbitmq",
-                            campos! {
-                                "msg": "Fallo el poller de reintento DLQ",
-                                "cola": cola.nombre,
-                                "err": error,
-                            },
-                        ),
-                        Err(_) => logs::error(
-                            "rabbitmq",
-                            campos! {
-                                "msg": "Timeout en el poller de reintento DLQ",
-                                "cola": cola.nombre,
-                            },
-                        ),
-                    }
+                    let rabbit_cola = Arc::clone(&rabbit);
+                    tokio::spawn(async move {
+                        match tokio::time::timeout(
+                            TIMEOUT_SONDA_DLQ,
+                            rabbit_cola.reintentar_desde_dlq(&cola.nombre),
+                        )
+                        .await
+                        {
+                            Ok(Ok(_)) => {}
+                            Ok(Err(error)) => logs::error(
+                                "rabbitmq",
+                                campos! {
+                                    "msg": "Fallo el poller de reintento DLQ",
+                                    "cola": cola.nombre,
+                                    "err": error,
+                                },
+                            ),
+                            Err(_) => logs::error(
+                                "rabbitmq",
+                                campos! {
+                                    "msg": "Timeout en el poller de reintento DLQ",
+                                    "cola": cola.nombre,
+                                },
+                            ),
+                        }
+                    });
                 }
             }
         });
