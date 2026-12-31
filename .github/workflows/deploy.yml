@@ -126,12 +126,10 @@ jobs:
           URL="http://localhost:${{ steps.cfg.outputs.port }}"
           for i in $(seq 1 90); do
             if curl -fsS "$URL/health" >/dev/null; then
-              # En prod /ready exige clave interna y puede no estar configurada
-              # en el runner; alli basta el liveness del gateway.
-              if [ "${{ github.event.inputs.environment }}" = "prod" ]; then
-                echo "healthy"
-                exit 0
-              fi
+              # Liveness es solo precondición: el gate de despliegue exige
+              # /ready (DB, RabbitMQ y versión de esquema de cada servicio),
+              # también en producción. Si /ready no es público, usa la clave
+              # interna del environment y falla cerrado si falta.
               if [ -n "${INTERNAL_KEY:-}" ]; then
                 READY=$(curl -sS -H "x-internal-key: $INTERNAL_KEY" "$URL/ready" || true)
               else
@@ -141,11 +139,11 @@ jobs:
                 echo "ready: $READY"
                 exit 0
               fi
-              echo "esperando servicios: $READY"
+              echo "esperando /ready: $READY"
             fi
             sleep 5
           done
-          echo "unhealthy"
+          echo "readiness no alcanzada"
           docker compose ${{ steps.cfg.outputs.files }} logs
           exit 1
 

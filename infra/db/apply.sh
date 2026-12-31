@@ -34,6 +34,11 @@ $PSQL -q -c "
     nombre      text PRIMARY KEY,
     checksum    text NOT NULL,
     aplicado_en timestamptz NOT NULL DEFAULT NOW()
+  );
+  CREATE TABLE IF NOT EXISTS public.schema_version (
+    id             smallint PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    version        text NOT NULL,
+    actualizado_en timestamptz NOT NULL DEFAULT NOW()
   );"
 
 # `authenticated` agrupa las políticas RLS; los roles por servicio se crean y
@@ -203,4 +208,17 @@ done
 # con RLS/FORCE y las políticas normalizadas de `platform_admin`.
 reaplicar_endurecimiento
 
-echo "migraciones: OK ($aplicadas aplicadas)"
+VERSION_ESQUEMA=""
+for archivo in "$RLS_MIGRATIONS_DIR"/*.sql; do
+  [ -f "$archivo" ] || continue
+  VERSION_ESQUEMA="$(basename "$archivo")"
+done
+$PSQL -q -c "
+  INSERT INTO public.schema_version (id, version, actualizado_en)
+  VALUES (1, '${VERSION_ESQUEMA}', NOW())
+  ON CONFLICT (id) DO UPDATE
+  SET version = EXCLUDED.version, actualizado_en = NOW();
+  REVOKE ALL ON public.schema_version FROM PUBLIC;
+  GRANT SELECT ON public.schema_version TO authenticated;"
+
+echo "migraciones: OK ($aplicadas aplicadas; esquema=$VERSION_ESQUEMA)"
