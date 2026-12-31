@@ -11,6 +11,7 @@ name = "identity-service"
 path = "src/main.rs"
 
 [dependencies]
+api-scopes = { version = "1.0.0", path = "../api-scopes" }
 idempotencia-http = { version = "1.0.0", path = "../idempotencia-http" }
 axum = "0.8"
 hex = "0.4"
