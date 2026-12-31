@@ -56,6 +56,7 @@ services:
   # ── Datos y BaaS (AD-08: Supabase-compatible, SQL estandar en Docker) ──
   postgres:
     image: postgis/postgis:16-3.4-alpine
+    entrypoint: ["/usr/local/bin/postgres-wal-entrypoint.sh"]
     command:
       - "postgres"
       - "-c"
@@ -69,7 +70,11 @@ services:
       - "-c"
       - "wal_level=replica"
       - "-c"
-      - "archive_mode=off"
+      - "archive_mode=on"
+      - "-c"
+      - "archive_timeout=60"
+      - "-c"
+      - "archive_command=sh /usr/local/bin/archive-wal.sh %p %f"
     shm_size: 256mb
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-core_engine}
@@ -77,6 +82,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD requerida en .env}
     volumes:
       - pg_data:/var/lib/postgresql/data
+      - pg_wal_archive:/wal-archive
+      - ./infra/db/postgres-wal-entrypoint.sh:/usr/local/bin/postgres-wal-entrypoint.sh:ro
+      - ./infra/db/archive-wal.sh:/usr/local/bin/archive-wal.sh:ro
       # Solo el esquema estandar entra en Docker local; 99_rls.sql (Supabase)
       # vive en infra/db/supabase/ y se aplica manualmente en staging/prod.
       - ./infra/db/init:/docker-entrypoint-initdb.d:ro
@@ -152,6 +160,32 @@ services:
       - core-engine
     restart: unless-stopped
 
+  # ── Base backup físico para PITR (ADR-0082) ────────────────────────────
+  db-basebackup:
+    image: postgres:16-alpine
+    environment:
+      PGHOST: postgres
+      PGPORT: 5432
+      PGDATABASE: ${POSTGRES_DB:-core_engine}
+      PGUSER: ${POSTGRES_USER:-core_engine}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD requerida}
+      BACKUP_DIR: /backups
+      BACKUP_BASE_RETENCION_DIAS: ${BACKUP_BASE_RETENCION_DIAS:-30}
+      BACKUP_BASE_INTERVALO_SEGUNDOS: ${BACKUP_BASE_INTERVALO_SEGUNDOS:-604800}
+    volumes:
+      - ./infra/db/basebackup.sh:/usr/local/bin/basebackup.sh:ro
+      - db_backups:/backups
+    command:
+      - sh
+      - -c
+      - while true; do sh /usr/local/bin/basebackup.sh || true; sleep "$$BACKUP_BASE_INTERVALO_SEGUNDOS"; done
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - core-engine
+    restart: unless-stopped
+
   # ── Broker de mensajeria (AD-02: RabbitMQ con DLQ) ─────────────────────
   rabbitmq:
     image: rabbitmq:3.13-management-alpine
@@ -170,6 +204,23 @@ services:
       retries: 12
     networks:
       - core-engine
+
+  # ── Estado compartido del gateway (rate limit / circuit breaker) ───────
+  redis:
+    image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD}"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD requerida en .env}
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks:
+      - core-engine
+    restart: unless-stopped
 
   # ── Almacenamiento de objetos (ADR-24: un bucket por tenant) ───────────
   # El puerto 9000 se publica porque es el host FIRMADO en las URLs
@@ -193,6 +244,31 @@ services:
       - core-engine
       - edge
 
+  # ── Backup diario de objetos MinIO (ADR-0082) ──────────────────────────
+  minio-backup:
+    image: elestio/minio@sha256:25348a257f1ece1b192f25f6cd9854618fa86422ac87b494b5d4e629c556d4bd
+    entrypoint: ["/bin/sh", "/usr/local/bin/minio-backup.sh"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-core-engine-minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD requerida}
+      MINIO_BACKUP_DIR: /backups/minio
+      MINIO_BACKUP_RETENCION_DIAS: ${MINIO_BACKUP_RETENCION_DIAS:-30}
+      MINIO_BACKUP_INTERVALO_SEGUNDOS: ${MINIO_BACKUP_INTERVALO_SEGUNDOS:-86400}
+    volumes:
+      - ./infra/db/minio-backup.sh:/usr/local/bin/minio-backup.sh:ro
+      - minio_backups:/backups/minio
+      - db_backups:/backups
+    command:
+      - sh
+      - -c
+      - while true; do sh /usr/local/bin/minio-backup.sh || true; sleep "$$MINIO_BACKUP_INTERVALO_SEGUNDOS"; done
+    depends_on:
+      minio:
+        condition: service_started
+    networks:
+      - core-engine
+    restart: unless-stopped
+
   # ── API Gateway (punto de entrada unico) ───────────────────────────────
   gateway:
     <<: *servicio-base
@@ -208,6 +284,9 @@ services:
       INTERNAL_API_KEY: ${INTERNAL_API_KEY}
       CORS_ORIGINS: ${CORS_ORIGINS}
       DIAGNOSTICOS_PUBLICOS: ${DIAGNOSTICOS_PUBLICOS}
+      READY_PROBE_TIMEOUT_MS: ${READY_PROBE_TIMEOUT_MS:-1500}
+      GATEWAY_REPLICAS: ${GATEWAY_REPLICAS:-1}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
       READY_PUBLIC: ${READY_PUBLIC}
       READY_CACHE_MS: ${READY_CACHE_MS}
       TRUST_FORWARDED_FOR: ${TRUST_FORWARDED_FOR}
@@ -665,6 +744,9 @@ volumes:
   rabbitmq_data:
   minio_data:
   db_backups:
+  pg_wal_archive:
+  minio_backups:
+  redis_data:
 
 networks:
   core-engine:

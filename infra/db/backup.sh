@@ -49,4 +49,8 @@ if [ "${BACKUP_RETENCION_DIAS}" -gt 0 ] 2>/dev/null; then
     -mtime "+${BACKUP_RETENCION_DIAS}" -delete
 fi
 
+mkdir -p "${BACKUP_DIR}/metrics"
+printf 'backup_last_success_timestamp_seconds %s\n' "$(date -u +%s)" > "${BACKUP_DIR}/metrics/backup.prom.tmp"
+mv "${BACKUP_DIR}/metrics/backup.prom.tmp" "${BACKUP_DIR}/metrics/backup.prom"
+
 echo "backup: ${DESTINO} ($(du -h "$DESTINO" | cut -f1), retención ${BACKUP_RETENCION_DIAS}d)"
