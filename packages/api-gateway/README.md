@@ -32,7 +32,7 @@ reescritura y sus invariantes están en
 | Único puerto publicado al host | Sí (`8080:8080`; en stage/prod solo loopback `127.0.0.1:8080:8080`) |
 | Esquema de BD | Ninguno: el gateway es *stateless* |
 | Outbox / RabbitMQ | No participa |
-| Readiness | Agrega en paralelo `GET /ready` de los 14 servicios downstream (15 servicios desplegables incluyendo el gateway) en producción y stage |
+| Readiness | Agrega en paralelo `GET /ready` profundo (DB + RabbitMQ + versión de esquema) de los 14 servicios downstream (15 servicios desplegables incluyendo el gateway) en producción y stage; `deploy.yml` espera `/ready` en prod (ADR-0082) |
 | Documentación | `/docs` autocontenida (CSS, JS y OpenAPI incrustados con nonce CSP, sin CDN ni subpeticiones), `/docs/assets/docs.css`, `/docs/assets/docs.js`, `/docs-json`, `/docs-yaml` (privadas fuera de dev) |
 | Métricas | `/metrics` (formato Prometheus) |
 | Apagado | Ordenado ante `SIGINT` / `SIGTERM` |
@@ -72,6 +72,9 @@ reescritura y sus invariantes están en
 | `RATE_LIMIT_REENVIAR_VERIFICACION` | No | `5` | Límite por IP de `POST /api/v2/auth/reenviar-verificacion` |
 | `RATE_LIMIT_USUARIO` | No | `300` | Límite post-auth por `x-user-id` (`sub` del JWT/API key) |
 | `READY_CACHE_MS` | No | `5000` | TTL de la caché del resultado de `/ready` |
+| `READY_PROBE_TIMEOUT_MS` | No | `1500` | Timeout por sonda del fan-out de `/ready` (`100`–`10000`) |
+| `GATEWAY_REPLICAS` | No | `1` | Réplicas del gateway; si es `> 1` exige `REDIS_URL` al arrancar |
+| `REDIS_URL` | Sí si `GATEWAY_REPLICAS > 1` | — | Redis compartido (`redis://:password@redis:6379/0`) para rate limit y circuit breaker entre réplicas (ADR-0082) |
 | `IDENTITY_SERVICE_URL` | No | `http://identity-service:3001` | Destino |
 | `ITEM_SERVICE_URL` | No | `http://item-service:3015` | Destino |
 | `INVENTORY_SERVICE_URL` | No | `http://inventory-service:3013` | Destino |
@@ -321,10 +324,11 @@ familias más relevantes:
 
 ## 7. Rate limiting
 
-Implementación **en memoria por proceso**, con ventana fija configurable
-(`RATE_LIMIT_WINDOW_SEC`, 60 s por defecto) y clave `<cubo>:<sujeto>`. Todos
-los límites se leen de variables de entorno y un valor inválido impide el
-arranque (`fail-fast`).
+Ventana fija configurable (`RATE_LIMIT_WINDOW_SEC`, 60 s por defecto) y clave
+`<cubo>:<sujeto>`. Con `REDIS_URL` el contador es atómico y compartido entre
+réplicas (script Lua); sin Redis (una réplica/tests) vive en memoria por
+proceso. Todos los límites se leen de variables de entorno y un valor inválido
+impide el arranque (`fail-fast`).
 
 | Cubo | Límite por defecto | Rutas |
 |---|---|---|
@@ -360,9 +364,10 @@ arranque (`fail-fast`).
   `x-ratelimit-limit` y `x-ratelimit-remaining` con el cupo del cubo de borde;
   las cabeceras no se inyectan en la petición al upstream.
 - Cada rechazo incrementa `core_engine_gateway_rate_limit_rejected_total{cubo}`.
-- Al reiniciar el gateway se reinician los contadores; con varias réplicas cada
-  una limita por separado. Para límites distribuidos haría falta un backend
-  compartido (Redis), hoy fuera de alcance.
+- Con `REDIS_URL` las réplicas comparten ventanas y contadores; si Redis falla
+  temporalmente se registra un warning y se degrada al contador local para no
+  perder protección. Con `GATEWAY_REPLICAS > 1` el arranque falla si falta
+  `REDIS_URL`; con una sola réplica el estado local es válido.
 - Respuesta al exceder: `429 DEMASIADAS_PETICIONES` con
   `detalles: {limite, ventana_seg, reintente_en_seg}`, `Retry-After`,
   `x-ratelimit-limit`, `x-ratelimit-remaining: 0` y `x-request-id`.
@@ -407,7 +412,8 @@ arranque (`fail-fast`).
   (`{"identity":5000,"orders":10000}`). Al expirar: `504 DESTINO_TIMEOUT` con
   `{servicio, timeout_ms}`. Cualquier otro error de red: `502
   DESTINO_NO_DISPONIBLE` con `{servicio}`.
-- **Circuit breaker por destino** en memoria (ADR-0056). Cerrado → abierto tras
+- **Circuit breaker por destino** (ADR-0056) con estado compartido en Redis
+  cuando `REDIS_URL` está configurado (ADR-0082); sin Redis usa memoria local. Cerrado → abierto tras
   `CIRCUIT_BREAKER_FAILURES` fallos de transporte/timeout consecutivos; abierto
   rechaza en caliente con `503 CIRCUITO_ABIERTO` + `Retry-After` durante
   `CIRCUIT_BREAKER_COOLDOWN_MS`; después permite una sonda y se cierra si
@@ -462,7 +468,10 @@ cuerpo y status), de modo que el contrato de dominio se mantiene.
 
 `GET /ready` consulta **en paralelo** (`futures_util::future::join_all`) el
 `GET <url-del-destino>/ready` de los servicios downstream, reutilizando el
-`reqwest::Client` de `AppState`, con timeout de **1500 ms** por servicio. La
+`reqwest::Client` de `AppState`, con timeout configurable (`READY_PROBE_TIMEOUT_MS`,
+**1500 ms** por defecto) por servicio. Cada servicio expone readiness profundo
+(DB + RabbitMQ + `schema_version`); el gateway devuelve `503` si cualquiera no
+está listo y `deploy.yml` espera `/ready` también en producción. La
 lista y las URLs se derivan de `proxy::destinos(config)` (sin una segunda lista
 hardcodeada) y el resultado se cachea `READY_CACHE_MS`. Las peticiones
 concurrentes que llegan con la caché vencida se serializan con un lock
@@ -632,17 +641,18 @@ hay que reconstruir la imagen**; en CI lo verifica el gate G-8.
       rollback temporal.
 - [ ] TLS terminado antes del gateway (Traefik/Dockploy); el gateway no hace
       TLS.
-- [ ] Una sola réplica o límites aceptados como “por réplica” (rate limit en
-      memoria).
+- [ ] Con `GATEWAY_REPLICAS > 1`, `REDIS_URL` configurado y Redis comprobado;
+      con una réplica, estado local aceptado y documentado.
 
 ---
 
 ## 15. Límites conocidos y deudas
 
-- **Rate limit no distribuido** y en memoria: se reinicia con el proceso.
-- **Circuit breaker no distribuido**: cada réplica mantiene su propio estado.
-  Con varias réplicas haría falta un backend compartido, igual que para el
-  rate limit.
+- **Dependencia de Redis para réplicas**: con `REDIS_URL`, si Redis cae se
+  degrada al estado local (warning) hasta que vuelva; una sola réplica no
+  necesita Redis.
+- **Rate limit y circuit breaker** comparten backend Redis (ADR-0082); la caché
+  de lectura distribuida no forma parte de este alcance.
 - **Reintentos solo de transporte idempotente**: no cubren `5xx` de aplicación
   ni `POST`/`PATCH`; la idempotencia de negocio sigue viviendo en cada
   servicio (`Idempotency-Key`).
