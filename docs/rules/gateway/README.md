@@ -9,7 +9,7 @@ de rutas (`/api/v2/`).
 
 | Archivo | Contenido | Sufijo |
 |---|---|---|
-| `01-auth.md` | Single entry point, edge offloading, JWT + scrub de headers, TTLs, errores, versionamiento, credenciales de máquina, especificidad y contrato de roles | `R-GW` (1–9) |
+| `01-auth.md` | Single entry point, edge offloading, JWT + scrub de headers, TTLs, errores, versionamiento, credenciales de máquina, especificidad, contrato de roles y scopes de API keys | `R-GW` (1–10) |
 
 > Los documentos derivados de este área (**AUDIT, CHECKLIST, historiales**) no
 > viven aquí: están en [`../_meta/`](../_meta/README.md). Un área de reglas solo
@@ -19,7 +19,7 @@ de rutas (`/api/v2/`).
 
 | Prefijo | Rango | Archivo | Ámbito |
 |---|---|---|---|
-| `R-GW-*` | 1–9 | `01-auth.md` | Perímetro, autenticación y contrato externo |
+| `R-GW-*` | 1–10 | `01-auth.md` | Perímetro, autenticación y contrato externo |
 
 ## Reglas de otras áreas que exige esta (cross-refs)
 
@@ -31,6 +31,7 @@ de rutas (`/api/v2/`).
 | `R-GW-7` | Prefijo `/api/v2/` en todas las rutas (ver `README.md` raíz del repo) |
 | `R-GW-8` | API keys → JWT corto (`identity`); privacidad de staging en el borde externo (ver ADR-0005) |
 | `R-GW-9` | Gateway como borde y contrato de roles con los servicios → `R-DS-3` (`../data/02-seguridad.md`), ADR-0078 y `tests/matriz_roles.rs` |
+| `R-GW-10` | Scopes de API keys (catálogo compartido, JWT, gateway + middleware en servicios) y auditoría de eventos → `R-DS-3`, ADR-0083 y `packages/api-scopes` |
 
 ## Pendientes
 

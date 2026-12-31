@@ -91,7 +91,7 @@ si queda obsoleta. El objetivo es llegar a cero, no normalizar la deuda.
 ## 5. Cómo ejecutar
 
 ```bash
-npm run rules:check                 # 30 suites, incluida services-contract
+npm run rules:check                 # 31 suites, incluida services-contract
 npm run architecture:check          # catálogo/matriz/deuda sin drift
 npm run architecture:report         # regenera los 3 documentos
 npm run architecture:baseline       # muestra el delta de deuda

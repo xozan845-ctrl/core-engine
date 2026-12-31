@@ -159,3 +159,9 @@ Verificación:
 **Pendiente operativo:** configurar el control de acceso externo de `staging`
 (Cloudflare Access/VPN/allowlist) antes de desplegar; el gateway ya no protege
 el entorno. Ver [`../runbook-gateway-auth.md`](../runbook-gateway-auth.md).
+
+## Evolución (2026-12-31)
+
+Los scopes por endpoint, la rotación atómica y la auditoría de eventos de API
+keys se incorporan en [ADR-0083](./0083-api-key-scopes-auditoria.md). Elija
+sigue siendo la única forma de intercambiar una key por JWT corto.
