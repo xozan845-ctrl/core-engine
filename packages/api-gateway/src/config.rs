@@ -84,6 +84,12 @@ pub struct Config {
     pub rate_limit_reenviar_verificacion: u32,
     pub rate_limit_usuario: u32,
     pub ready_cache_ms: u64,
+    /// Timeout por sonda del fan-out de `/ready`.
+    pub ready_probe_timeout_ms: u64,
+    /// Número de réplicas del gateway; con más de una exige `REDIS_URL`.
+    pub gateway_replicas: u32,
+    /// Redis compartido para rate limit y circuit breaker entre réplicas.
+    pub redis_url: Option<String>,
     /// Si el gateway está detrás de un proxy de confianza, usa
     /// `X-Forwarded-For` para resolver la IP del cliente. Si no, ignora esa
     /// cabecera para evitar spoofing.
@@ -213,6 +219,19 @@ impl Config {
             limite_rate_limit(&leer, "RATE_LIMIT_REENVIAR_VERIFICACION", 5)?;
         let rate_limit_usuario = limite_rate_limit(&leer, "RATE_LIMIT_USUARIO", 300)?;
         let ready_cache_ms = entero_positivo(leer("READY_CACHE_MS"), 5_000, "READY_CACHE_MS")?;
+        let ready_probe_timeout_ms = entero_en_rango(
+            leer("READY_PROBE_TIMEOUT_MS"),
+            1_500,
+            100,
+            10_000,
+            "READY_PROBE_TIMEOUT_MS",
+        )?;
+        let gateway_replicas =
+            entero_en_rango(leer("GATEWAY_REPLICAS"), 1, 1, 1_000, "GATEWAY_REPLICAS")? as u32;
+        let redis_url = leer("REDIS_URL");
+        if gateway_replicas > 1 && redis_url.is_none() {
+            return Err(ConfigError::Faltante("REDIS_URL"));
+        }
         let confiar_en_forwarded = leer("TRUST_FORWARDED_FOR")
             .map(|valor| valor.eq_ignore_ascii_case("true"))
             .unwrap_or(false);
@@ -260,6 +279,9 @@ impl Config {
             rate_limit_reenviar_verificacion,
             rate_limit_usuario,
             ready_cache_ms,
+            ready_probe_timeout_ms,
+            gateway_replicas,
+            redis_url,
             confiar_en_forwarded,
             identity_url: url_servicio(&leer, "IDENTITY_SERVICE_URL", "identity", 3001),
             storage_url: url_servicio(&leer, "STORAGE_SERVICE_URL", "storage", 3010),
@@ -415,6 +437,9 @@ mod tests {
         assert_eq!(config.circuito_enfriamiento_ms, 30_000);
         assert_eq!(config.timeout_para("orders"), 30_000);
         assert_eq!(config.ready_cache_ms, 5_000);
+        assert_eq!(config.ready_probe_timeout_ms, 1_500);
+        assert_eq!(config.gateway_replicas, 1);
+        assert!(config.redis_url.is_none());
         assert_eq!(config.rate_limit_window_sec, 60);
         assert_eq!(config.rate_limit_global, 300);
         assert_eq!(config.rate_limit_login, 10);
@@ -541,6 +566,31 @@ mod tests {
             error,
             ConfigError::Invalida("CIRCUIT_BREAKER_ENABLED", _)
         ));
+    }
+
+    #[test]
+    fn debe_exigir_redis_con_multiples_replicas_y_parsear_ready_timeout() {
+        assert_eq!(
+            Config::from_pairs([("GATEWAY_REPLICAS", "2")]).expect_err("redis"),
+            ConfigError::Faltante("REDIS_URL")
+        );
+        let config = Config::from_pairs([
+            ("GATEWAY_REPLICAS", "2"),
+            ("REDIS_URL", "redis://redis:6379/0"),
+            ("READY_PROBE_TIMEOUT_MS", "900"),
+        ])
+        .expect("config");
+        assert_eq!(config.gateway_replicas, 2);
+        assert_eq!(config.redis_url.as_deref(), Some("redis://redis:6379/0"));
+        assert_eq!(config.ready_probe_timeout_ms, 900);
+        for valor in ["0", "99", "10001", "lento"] {
+            let error = Config::from_pairs([("READY_PROBE_TIMEOUT_MS", valor)])
+                .expect_err("timeout invalido");
+            assert!(matches!(
+                error,
+                ConfigError::Invalida("READY_PROBE_TIMEOUT_MS", _)
+            ));
+        }
     }
 
     #[test]

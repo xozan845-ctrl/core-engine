@@ -4,6 +4,7 @@ use api_gateway::config::Config;
 use api_gateway::http::build_router;
 use api_gateway::logs;
 use api_gateway::metrics::Metrics;
+use api_gateway::shared_store::SharedStore;
 use api_gateway::state::AppState;
 
 #[tokio::main]
@@ -17,7 +18,20 @@ async fn main() {
     };
     let puerto = config.puerto;
     let servicio = config.servicio.clone();
-    let estado = AppState::nueva(config, Metrics::nueva(servicio.clone()));
+    let shared = match config.redis_url.as_deref() {
+        Some(url) => match SharedStore::conectar(url).await {
+            Ok(shared) => Some(shared),
+            Err(error) => {
+                eprintln!("No se pudo conectar al estado compartido Redis: {error}");
+                std::process::exit(1);
+            }
+        },
+        None => None,
+    };
+    let mut estado = AppState::nueva(config, Metrics::nueva(servicio.clone()));
+    if let Some(shared) = shared {
+        estado = estado.con_shared(shared);
+    }
     let app = build_router(estado);
     let listener = match tokio::net::TcpListener::bind(("0.0.0.0", puerto)).await {
         Ok(listener) => listener,

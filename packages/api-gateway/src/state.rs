@@ -6,6 +6,7 @@ use crate::metrics::Metrics;
 use crate::proxy::{destinos, Destino};
 use crate::rate_limit::RateLimit;
 use crate::readiness::EstadoReadiness;
+use crate::shared_store::SharedStore;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -15,6 +16,7 @@ pub struct AppState {
     pub metrics: Arc<Metrics>,
     pub rate: Arc<RateLimit>,
     pub circuito: Arc<CircuitBreakers>,
+    pub shared: Option<SharedStore>,
     pub http: reqwest::Client,
     pub destinos: Arc<Vec<Destino>>,
     pub ready_cache: Arc<Mutex<Option<(Instant, EstadoReadiness)>>>,
@@ -45,10 +47,16 @@ impl AppState {
             metrics,
             rate: Arc::new(RateLimit::nueva()),
             circuito,
+            shared: None,
             http,
             destinos,
             ready_cache: Arc::new(Mutex::new(None)),
             ready_lock: Arc::new(tokio::sync::Mutex::new(())),
         }
+    }
+
+    pub fn con_shared(mut self, shared: SharedStore) -> Self {
+        self.shared = Some(shared);
+        self
     }
 }
