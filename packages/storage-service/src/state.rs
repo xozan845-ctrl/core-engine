@@ -2,6 +2,7 @@
 
 use crate::config::Config;
 use crate::metrics::Metrics;
+use crate::rabbit::Rabbit;
 use crate::storage::buckets::Buckets;
 use crate::storage::objetos::Objetos;
 use std::sync::Arc;
@@ -11,6 +12,7 @@ use std::time::Instant;
 pub struct AppState {
     pub config: Arc<Config>,
     pub metrics: Arc<Metrics>,
+    pub rabbit: Option<Arc<Rabbit>>,
     pub buckets: Option<Arc<Buckets>>,
     pub objetos: Option<Arc<Objetos>>,
     pub inicio: Instant,
@@ -22,6 +24,7 @@ impl AppState {
         Self {
             config: Arc::new(config),
             metrics: Arc::new(metrics),
+            rabbit: None,
             buckets: None,
             objetos: None,
             inicio: Instant::now(),
@@ -37,10 +40,16 @@ impl AppState {
         Self {
             config: Arc::new(config),
             metrics,
+            rabbit: None,
             buckets: Some(buckets),
             objetos: Some(objetos),
             inicio: Instant::now(),
         }
+    }
+
+    pub fn con_rabbit(mut self, rabbit: Arc<Rabbit>) -> Self {
+        self.rabbit = Some(rabbit);
+        self
     }
 
     pub fn buckets(&self) -> Result<&Arc<Buckets>, crate::errors::ApiError> {

@@ -124,7 +124,8 @@ async fn main() {
         series,
         componentes,
         operaciones,
-    );
+    )
+    .con_rabbit(Arc::clone(&rabbit));
     let app = build_router(estado);
 
     let listener = match tokio::net::TcpListener::bind(("0.0.0.0", puerto)).await {
