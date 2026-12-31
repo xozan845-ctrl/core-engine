@@ -11,6 +11,7 @@ name = "field-service"
 path = "src/main.rs"
 
 [dependencies]
+api-scopes = { version = "1.0.0", path = "../api-scopes" }
 axum = "0.8"
 hex = "0.4"
 hmac = "0.13"
