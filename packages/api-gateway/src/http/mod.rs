@@ -91,7 +91,12 @@ async fn ready(State(state): State<AppState>) -> Response {
             cacheado
         } else {
             let inicio = Instant::now();
-            let estado = readiness::evaluar(&state.config, &state.http, 1500).await;
+            let estado = readiness::evaluar(
+                &state.config,
+                &state.http,
+                state.config.ready_probe_timeout_ms,
+            )
+            .await;
             let duracion_ms = inicio.elapsed().as_millis() as u64;
             logs::info(
                 &state.config.servicio,
@@ -380,7 +385,14 @@ async fn borde(State(state): State<AppState>, mut request: Request, next: Next) 
             let ventana_seg = state.config.rate_limit_window_sec;
             match state
                 .rate
-                .consumir(&ip, cubo.nombre(), limite, Duration::from_secs(ventana_seg))
+                .consumir_compartido(
+                    state.shared.as_ref(),
+                    &ip,
+                    cubo.nombre(),
+                    limite,
+                    Duration::from_secs(ventana_seg),
+                )
+                .await
             {
                 ResultadoLimite::Permitido { restantes } => {
                     cabeceras_rate_limit = Some((limite, restantes));

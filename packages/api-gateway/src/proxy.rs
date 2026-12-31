@@ -517,12 +517,17 @@ pub async fn reenviar(State(state): State<AppState>, request: Request) -> Respon
             let cubo = Cubo::Usuario;
             let limite = cubo.limite(&state.config);
             let ventana_seg = state.config.rate_limit_window_sec;
-            match state.rate.consumir(
-                usuario_id,
-                cubo.nombre(),
-                limite,
-                Duration::from_secs(ventana_seg),
-            ) {
+            match state
+                .rate
+                .consumir_compartido(
+                    state.shared.as_ref(),
+                    usuario_id,
+                    cubo.nombre(),
+                    limite,
+                    Duration::from_secs(ventana_seg),
+                )
+                .await
+            {
                 ResultadoLimite::Permitido { .. } => {}
                 ResultadoLimite::Excedido {
                     reintento_seg,
@@ -642,7 +647,11 @@ pub async fn reenviar(State(state): State<AppState>, request: Request) -> Respon
     let url = format!("{}{}", destino.url, ruta_query);
     let timeout_ms = state.config.timeout_para(destino.nombre);
     let timeout = Duration::from_millis(timeout_ms);
-    if let Permiso::Rechazado { reintento_en_seg } = state.circuito.permitir(destino.nombre) {
+    if let Permiso::Rechazado { reintento_en_seg } = state
+        .circuito
+        .permitir_con(state.shared.as_ref(), destino.nombre)
+        .await
+    {
         logs::warn(
             &state.config.servicio,
             crate::campos! {
@@ -701,7 +710,10 @@ pub async fn reenviar(State(state): State<AppState>, request: Request) -> Respon
     };
     match resultado {
         Ok(respuesta) => {
-            state.circuito.registrar_exito(destino.nombre);
+            state
+                .circuito
+                .registrar_exito_con(state.shared.as_ref(), destino.nombre)
+                .await;
             let estado = respuesta.status();
             let cabeceras = respuesta.headers().clone();
             let cuerpo = respuesta.bytes_stream();
@@ -726,7 +738,10 @@ pub async fn reenviar(State(state): State<AppState>, request: Request) -> Respon
             salida
         }
         Err(error) if error.is_timeout() => {
-            state.circuito.registrar_fallo(destino.nombre);
+            state
+                .circuito
+                .registrar_fallo_con(state.shared.as_ref(), destino.nombre)
+                .await;
             logs::error(
                 &state.config.servicio,
                 crate::campos! {
@@ -748,7 +763,10 @@ pub async fn reenviar(State(state): State<AppState>, request: Request) -> Respon
             .into_response()
         }
         Err(_) => {
-            state.circuito.registrar_fallo(destino.nombre);
+            state
+                .circuito
+                .registrar_fallo_con(state.shared.as_ref(), destino.nombre)
+                .await;
             logs::error(
                 &state.config.servicio,
                 crate::campos! {
